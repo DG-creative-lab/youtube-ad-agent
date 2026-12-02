@@ -10,7 +10,7 @@ from campaign_agent.access import LOCAL_CONTEXT, LOCAL_OPERATOR
 from campaign_agent.adapters import demo_delivery, sqlite_planner_startup as startup
 from campaign_agent.adapters.catalogue_cache import CatalogueCache
 from campaign_agent.adapters.local_access import LocalDemoAccess
-from campaign_agent.adapters.local_media import BoundLocalMedia
+from campaign_agent.adapters.local_media import BoundLocalMedia, LocalMedia
 from campaign_agent.adapters.openrouter_instructions import OpenRouterInstructions
 from campaign_agent.adapters.openrouter_reviews import OpenRouterPlanner, OpenRouterReviews
 from campaign_agent.adapters.simulated_setup import SimulatedCampaignSetup
@@ -30,6 +30,7 @@ from campaign_agent.agent.planner import PlacementAgent
 from campaign_agent.agent.planning_models import SimulatedPlanner, planner_request_body
 from campaign_agent.agent.run import AgentRuntime, RecordedInference
 from campaign_agent.application.campaigns import BRIEF, POLICY, DEFAULT_DRAFT_PATH, CampaignDrafts
+from campaign_agent.application.contextual_ranking import ContextualRecommendations
 from campaign_agent.assets import AssetStore
 from campaign_agent.bootstrap.evidence import create_experiments, create_performance as create_performance
 from campaign_agent.campaign_setup import CampaignSetup
@@ -210,6 +211,8 @@ def create_runtime(path=DEFAULT_DRAFT_PATH, operator=LOCAL_OPERATOR, model=None,
     )
     # Only the native adapters this root constructed are qualified for foreground.
     runtime.planner.foreground_compatible = planner_model is None
+    runtime.contextual_recommendations = ContextualRecommendations(drafts, SQLiteCatalogStorage(path),
+                                                                  LocalMedia(drafts.media_dir))
     runtime.structured_foreground_compatible = instruction_reviewer is None and instruction_drafter is None
     return runtime
 

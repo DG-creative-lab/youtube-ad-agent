@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from campaign_agent.application.campaigns import DEFAULT_DRAFT_PATH
 from campaign_agent.bootstrap.local import create_local_planner as create_local_planner
-from campaign_agent.bootstrap.runtime import DEMO_CATALOG, create_provider_sessions as _provider_sessions
+from campaign_agent.bootstrap.runtime import DEMO_CATALOG, create_runtime, create_provider_sessions as _provider_sessions
 from campaign_agent.ports.storage_errors import StorageError
 
 
@@ -28,6 +28,10 @@ def main(argv=None):
     server.add_argument('--viewer-port', type=int, default=8000)
     resume = sub.add_parser('resume')
     resume.add_argument('run_id')
+    ranking = sub.add_parser('rank')
+    ranking.add_argument('--catalog-id', required=True)
+    ranking.add_argument('--revision', required=True, type=int)
+    sub.add_parser('catalogs')
     args = parser.parse_args(argv)
     try:
         if args.command == 'serve':
@@ -35,6 +39,14 @@ def main(argv=None):
             serve(args.port, False, args.store, viewer_port=args.viewer_port,
                   runtime_factory=create_local_planner, provider_sessions_factory=_provider_sessions,
                   media_dir=args.media_dir)
+            return 0
+        if args.command in {'rank', 'catalogs'}:
+            if not args.store.is_file():
+                raise ValueError('Open an existing campaign store; ranking does not initialize one.')
+            runtime = create_runtime(args.store, media_dir=args.media_dir, initialize=False)
+            result = (runtime.rank_contextual_creatives(args.catalog_id, args.revision)
+                      if args.command == 'rank' else runtime.planner.catalogs.list())
+            print(json.dumps(result, ensure_ascii=False))
             return 0
         runtime = create_local_planner(args.store, media_dir=args.media_dir)
         if args.command == 'demo':

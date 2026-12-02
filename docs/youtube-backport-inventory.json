@@ -1,0 +1,700 @@
+{
+  "schema": "youtube-backport-inventory/v1",
+  "review_date": "2026-12-02",
+  "scope": "YouTube-related source comparison; no runtime edits, live calls or history import",
+  "local_checkout_at_review": "1c8676e753ac7451746b0b34db5b9d0b59f1b370",
+  "target_remote_baseline": "2d4e60d4027217edada6c93153d02cc0aa17cc75",
+  "donor_merged_baseline": "6bdf118bc69534ca1debd0d39f01f37d567ad9ad",
+  "donor_unmerged_provider_candidate": "ee58b7c6934873bdd6847330c1701ccd8c38a223",
+  "local_to_target_commit_count": 164,
+  "local_to_target_changed_paths": 235,
+  "packages": [
+    {
+      "id": "YB-01",
+      "priority": "P0",
+      "decision": "adapt_offline_contract",
+      "source": "platform",
+      "target_owners": [
+        "campaign_agent/contracts",
+        "campaign_agent/domain/measurement.py"
+      ],
+      "depends_on": [],
+      "source_files": [
+        "platform:config/youtube-decision-contract-v1.json",
+        "platform:scripts/check_youtube_decision_contract.py",
+        "platform:tests/test_youtube_decision_contract.py",
+        "platform:src/acquisition/youtube/measurement.py",
+        "platform:docs/youtube-data-reward-contract.md"
+      ],
+      "target_owners_are_current_in_remote_baseline": true,
+      "no_runtime_files_created": true
+    },
+    {
+      "id": "YB-02",
+      "priority": "P1",
+      "decision": "adapt_read_only_contextual_proposal",
+      "source": "platform",
+      "target_owners": [
+        "campaign_agent/domain",
+        "campaign_agent/application",
+        "campaign_agent/ports",
+        "campaign_agent/bootstrap",
+        "campaign_agent/agent/capabilities.py"
+      ],
+      "depends_on": [
+        "YB-01"
+      ],
+      "source_files": [
+        "platform:src/acquisition/youtube/decisioning.py",
+        "platform:src/acquisition/youtube/ranking.py",
+        "platform:src/acquisition/youtube/recommendations.py",
+        "platform:src/acquisition/youtube/ports.py",
+        "platform:src/acquisition/adapters/youtube_decision_inputs.py",
+        "platform:tests/test_youtube_contextual.py"
+      ],
+      "target_owners_are_current_in_remote_baseline": true,
+      "no_runtime_files_created": true
+    },
+    {
+      "id": "YB-03",
+      "priority": "P1",
+      "decision": "recover_benchmark_keep_allocator_experimental",
+      "source": "platform",
+      "target_owners": [
+        "scripts",
+        "examples",
+        "tests"
+      ],
+      "depends_on": [
+        "YB-02"
+      ],
+      "source_files": [
+        "platform:src/acquisition/youtube/decisioning.py",
+        "platform:config/youtube-contextual-benchmark-v2.json",
+        "platform:scripts/evaluate_youtube_contextual.py",
+        "platform:scripts/youtube_contextual_fixture.py",
+        "platform:tests/test_youtube_contextual.py"
+      ],
+      "target_owners_are_current_in_remote_baseline": true,
+      "no_runtime_files_created": true
+    },
+    {
+      "id": "YB-04",
+      "priority": "P1",
+      "decision": "adapt_private_task_measurement_via_target_ports",
+      "source": "platform",
+      "target_owners": [
+        "campaign_agent/domain",
+        "campaign_agent/application",
+        "campaign_agent/ports",
+        "campaign_agent/adapters",
+        "campaign_agent/bootstrap"
+      ],
+      "depends_on": [
+        "YB-01"
+      ],
+      "source_files": [
+        "platform:src/acquisition/youtube/measurement.py",
+        "platform:src/acquisition/youtube/measurement_application.py",
+        "platform:src/acquisition/youtube/measurement_ports.py",
+        "platform:src/acquisition/adapters/sqlite/youtube_measurement.py",
+        "platform:src/acquisition/adapters/demo_task_fixture.py",
+        "platform:scripts/rehearse_youtube_measurement.py",
+        "platform:tests/test_youtube_measurement.py"
+      ],
+      "target_owners_are_current_in_remote_baseline": true,
+      "no_runtime_files_created": true
+    },
+    {
+      "id": "YB-05",
+      "priority": "P2",
+      "decision": "extend_existing_evaluator_and_inference_ledger",
+      "source": "platform",
+      "target_owners": [
+        "scripts/evaluate_live_capability.py",
+        "scripts/capability_grading.py",
+        "campaign_agent/foreground_inference.py",
+        "campaign_agent/inference_ledger.py"
+      ],
+      "depends_on": [
+        "YB-02"
+      ],
+      "source_files": [
+        "platform:src/acquisition/youtube/ranking.py",
+        "platform:src/acquisition/workflows/youtube_ranking.py",
+        "platform:scripts/evaluate_youtube_model_ranking.py",
+        "platform:tests/test_youtube_model_ranking.py"
+      ],
+      "target_owners_are_current_in_remote_baseline": true,
+      "no_runtime_files_created": true
+    },
+    {
+      "id": "YB-06",
+      "priority": "P1",
+      "decision": "adapt_revocation_define_new_approval_version_policy",
+      "source": "platform",
+      "target_owners": [
+        "campaign_agent/application/campaigns.py",
+        "campaign_agent/ports/drafts.py",
+        "campaign_agent/adapters/sqlite_drafts.py",
+        "web/planner/src/main.tsx"
+      ],
+      "depends_on": [],
+      "source_files": [
+        "platform:src/acquisition/youtube/domain.py",
+        "platform:src/acquisition/adapters/sqlite/youtube.py",
+        "platform:tests/test_youtube_flow.py"
+      ],
+      "target_owners_are_current_in_remote_baseline": true,
+      "no_runtime_files_created": true
+    },
+    {
+      "id": "YB-07",
+      "priority": "P2",
+      "decision": "adapt_selected_review_retry_patterns",
+      "source": "platform",
+      "target_owners": [
+        "web/planner/src",
+        "campaign_agent/hosted.py",
+        "scripts/placement_review.py"
+      ],
+      "depends_on": [
+        "YB-06"
+      ],
+      "source_files": [
+        "platform:frontend/src/ConversationYouTube.tsx",
+        "platform:src/acquisition/adapters/sqlite/youtube.py",
+        "platform:src/acquisition/adapters/http/workspace_server.py",
+        "platform:tests/test_workspace_youtube.py",
+        "platform:frontend/tests/youtube-flow.spec.mjs"
+      ],
+      "target_owners_are_current_in_remote_baseline": true,
+      "no_runtime_files_created": true
+    },
+    {
+      "id": "YB-08",
+      "priority": "conditional_P2",
+      "decision": "unmerged_candidate_requires_review_and_funding_design",
+      "source": "platform-provider",
+      "target_owners": [
+        "campaign_agent/ports",
+        "campaign_agent/adapters",
+        "campaign_agent/application",
+        "campaign_agent/bootstrap"
+      ],
+      "depends_on": [
+        "YB-04"
+      ],
+      "source_files": [
+        "platform-provider:src/acquisition/youtube/demo_admission.py",
+        "platform-provider:src/acquisition/youtube/measurement.py",
+        "platform-provider:src/acquisition/youtube/measurement_application.py",
+        "platform-provider:src/acquisition/youtube/measurement_ports.py",
+        "platform-provider:src/acquisition/adapters/sqlite/youtube_measurement.py",
+        "platform-provider:src/acquisition/adapters/elevenlabs_demo.py",
+        "platform-provider:src/acquisition/adapters/local_demo_funding.py",
+        "platform-provider:src/acquisition/adapters/demo_task_fixture.py",
+        "platform-provider:scripts/rehearse_youtube_demo_provider.py",
+        "platform-provider:tests/test_youtube_demo_provider.py",
+        "platform-provider:docs/youtube-demo-provider.md"
+      ],
+      "target_owners_are_current_in_remote_baseline": true,
+      "no_runtime_files_created": true
+    }
+  ],
+  "files": {
+    "platform:config/youtube-decision-contract-v1.json": {
+      "source": "platform",
+      "path": "config/youtube-decision-contract-v1.json",
+      "sha256": "79d6ebbff3b6ee7524d8ccf9b724061889aeb69bc799794a7d9a4ab7b9c0c222",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/config/youtube-decision-contract-v1.json"
+    },
+    "platform:scripts/check_youtube_decision_contract.py": {
+      "source": "platform",
+      "path": "scripts/check_youtube_decision_contract.py",
+      "sha256": "d2696b8ea79f422bf220e991db3a4a040b912b9f885820d91298fa671b98e154",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/scripts/check_youtube_decision_contract.py"
+    },
+    "platform:tests/test_youtube_decision_contract.py": {
+      "source": "platform",
+      "path": "tests/test_youtube_decision_contract.py",
+      "sha256": "3a8a9f31c27a0aa4c3cafa58e101c4a1d9adcc6435a2c49fd637b83a1e1a9e6e",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/tests/test_youtube_decision_contract.py"
+    },
+    "platform:src/acquisition/youtube/measurement.py": {
+      "source": "platform",
+      "path": "src/acquisition/youtube/measurement.py",
+      "sha256": "d1bc2c5c561599749caedfb6158f92a39980c7ebc3ab01d3368cd107b4e2097d",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/src/acquisition/youtube/measurement.py"
+    },
+    "platform:docs/youtube-data-reward-contract.md": {
+      "source": "platform",
+      "path": "docs/youtube-data-reward-contract.md",
+      "sha256": "02143823d88643b7759bc067c479368a2980ffb89a83310d71fe7434e8a911b7",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/docs/youtube-data-reward-contract.md"
+    },
+    "platform:src/acquisition/youtube/decisioning.py": {
+      "source": "platform",
+      "path": "src/acquisition/youtube/decisioning.py",
+      "sha256": "597d222cce4fa3be02cf14d57a61d2fb392c66a38155de53ad059147f1b77275",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/src/acquisition/youtube/decisioning.py"
+    },
+    "platform:src/acquisition/youtube/ranking.py": {
+      "source": "platform",
+      "path": "src/acquisition/youtube/ranking.py",
+      "sha256": "3d5701d99e83d31590f05c75eeeb8fc807723567b31ff9d252015b3cca1c8d4f",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/src/acquisition/youtube/ranking.py"
+    },
+    "platform:src/acquisition/youtube/recommendations.py": {
+      "source": "platform",
+      "path": "src/acquisition/youtube/recommendations.py",
+      "sha256": "8050b3af9a66046f8c04f7a457b467c7f200356067f955f5a33d52583f607459",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/src/acquisition/youtube/recommendations.py"
+    },
+    "platform:src/acquisition/youtube/ports.py": {
+      "source": "platform",
+      "path": "src/acquisition/youtube/ports.py",
+      "sha256": "30c7ef5ed0edb5a9d5eb35eec40d0f7e7150e37459349488720285126e659448",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/src/acquisition/youtube/ports.py"
+    },
+    "platform:src/acquisition/adapters/youtube_decision_inputs.py": {
+      "source": "platform",
+      "path": "src/acquisition/adapters/youtube_decision_inputs.py",
+      "sha256": "0fb8bb54ed64fd6f2e07df8b863f52fab936823ac052f6d0671898789d0066cc",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/src/acquisition/adapters/youtube_decision_inputs.py"
+    },
+    "platform:tests/test_youtube_contextual.py": {
+      "source": "platform",
+      "path": "tests/test_youtube_contextual.py",
+      "sha256": "883fd75113c1544f6c1f6d639b24e20e107e7b7f1ab55316b5ab2eeb327a4aa5",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/tests/test_youtube_contextual.py"
+    },
+    "platform:config/youtube-contextual-benchmark-v2.json": {
+      "source": "platform",
+      "path": "config/youtube-contextual-benchmark-v2.json",
+      "sha256": "54b594158594186469f0984ca6ed9538d2338196f26c6fda5d8f9f530d2c4f41",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/config/youtube-contextual-benchmark-v2.json"
+    },
+    "platform:scripts/evaluate_youtube_contextual.py": {
+      "source": "platform",
+      "path": "scripts/evaluate_youtube_contextual.py",
+      "sha256": "4e654ffbf9920fe4c39667fc40c07bc257e11f0059b6f65793353366ddd430cf",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/scripts/evaluate_youtube_contextual.py"
+    },
+    "platform:scripts/youtube_contextual_fixture.py": {
+      "source": "platform",
+      "path": "scripts/youtube_contextual_fixture.py",
+      "sha256": "5af71ba82760bae73ac83ea232107204363114b8ab65d91b44d6b87eb714d60f",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/scripts/youtube_contextual_fixture.py"
+    },
+    "platform:src/acquisition/youtube/measurement_application.py": {
+      "source": "platform",
+      "path": "src/acquisition/youtube/measurement_application.py",
+      "sha256": "24fcbf6c9d43a6e908ab7a6dca17fe3962ca317877061151b8424cf9cd07f6f7",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/src/acquisition/youtube/measurement_application.py"
+    },
+    "platform:src/acquisition/youtube/measurement_ports.py": {
+      "source": "platform",
+      "path": "src/acquisition/youtube/measurement_ports.py",
+      "sha256": "174f00bb893e6cdfc61ca596dcad2105c9ce7bf5888291c9cdda057ef5338329",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/src/acquisition/youtube/measurement_ports.py"
+    },
+    "platform:src/acquisition/adapters/sqlite/youtube_measurement.py": {
+      "source": "platform",
+      "path": "src/acquisition/adapters/sqlite/youtube_measurement.py",
+      "sha256": "c9b01cf2ab622f071d8088a8784d0e7eed45ff71f7da3031142fcbf016c2bd84",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/src/acquisition/adapters/sqlite/youtube_measurement.py"
+    },
+    "platform:src/acquisition/adapters/demo_task_fixture.py": {
+      "source": "platform",
+      "path": "src/acquisition/adapters/demo_task_fixture.py",
+      "sha256": "b9fedaac0bfe4289b84e4d0ffe4070661dee7cb3b4f2685e17c49c0d21b6972f",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/src/acquisition/adapters/demo_task_fixture.py"
+    },
+    "platform:scripts/rehearse_youtube_measurement.py": {
+      "source": "platform",
+      "path": "scripts/rehearse_youtube_measurement.py",
+      "sha256": "3b90195ec3d2993b7b68d848bb16ba9444194060b5826b99592face6b342c4c8",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/scripts/rehearse_youtube_measurement.py"
+    },
+    "platform:tests/test_youtube_measurement.py": {
+      "source": "platform",
+      "path": "tests/test_youtube_measurement.py",
+      "sha256": "6d107500deebb60e4a4a24924c045a693f930323f7ea3aa5eeb30f9edc3cdcba",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/tests/test_youtube_measurement.py"
+    },
+    "platform:src/acquisition/workflows/youtube_ranking.py": {
+      "source": "platform",
+      "path": "src/acquisition/workflows/youtube_ranking.py",
+      "sha256": "e662d7bd268ebd3b38861d082c62a78a87acc9754d453b5ee787dd96db3bdda5",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/src/acquisition/workflows/youtube_ranking.py"
+    },
+    "platform:scripts/evaluate_youtube_model_ranking.py": {
+      "source": "platform",
+      "path": "scripts/evaluate_youtube_model_ranking.py",
+      "sha256": "16db83092d0675bd0c95f167876e9757b98d49cd0fa82af47db9ef08ca016905",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/scripts/evaluate_youtube_model_ranking.py"
+    },
+    "platform:tests/test_youtube_model_ranking.py": {
+      "source": "platform",
+      "path": "tests/test_youtube_model_ranking.py",
+      "sha256": "e9f5a98c0d8f5f6e2d00b11320b4fe45c66371bab28c329b238dc4d6b1c15f19",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/tests/test_youtube_model_ranking.py"
+    },
+    "platform:src/acquisition/youtube/domain.py": {
+      "source": "platform",
+      "path": "src/acquisition/youtube/domain.py",
+      "sha256": "2c50e9061cf93c75b28363a52f8e809e9dc87ce413054d49ec6f36290e35cfce",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/src/acquisition/youtube/domain.py"
+    },
+    "platform:src/acquisition/adapters/sqlite/youtube.py": {
+      "source": "platform",
+      "path": "src/acquisition/adapters/sqlite/youtube.py",
+      "sha256": "606c6acc7ef71a25a1c65aefde74dcad71ddf613af1397c3ca082ade03af47e8",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/src/acquisition/adapters/sqlite/youtube.py"
+    },
+    "platform:tests/test_youtube_flow.py": {
+      "source": "platform",
+      "path": "tests/test_youtube_flow.py",
+      "sha256": "c25d28dda86da65b168f6cde61bc04627104aaa89141d35f7edad4bcb9eef00e",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/tests/test_youtube_flow.py"
+    },
+    "platform:frontend/src/ConversationYouTube.tsx": {
+      "source": "platform",
+      "path": "frontend/src/ConversationYouTube.tsx",
+      "sha256": "3f0cd2165f7ced5e9f11db228152f3f81b3af47dff213bfffa4f8b562bebead6",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/frontend/src/ConversationYouTube.tsx"
+    },
+    "platform:src/acquisition/adapters/http/workspace_server.py": {
+      "source": "platform",
+      "path": "src/acquisition/adapters/http/workspace_server.py",
+      "sha256": "4afece7fc403868030812334dd4fc082a938eabad445d5cb64e32f7c51376f05",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/src/acquisition/adapters/http/workspace_server.py"
+    },
+    "platform:tests/test_workspace_youtube.py": {
+      "source": "platform",
+      "path": "tests/test_workspace_youtube.py",
+      "sha256": "201b93b32684095c91d8c12d4e21e9982bad2659006eee853de0ca3fd05b17f6",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/tests/test_workspace_youtube.py"
+    },
+    "platform:frontend/tests/youtube-flow.spec.mjs": {
+      "source": "platform",
+      "path": "frontend/tests/youtube-flow.spec.mjs",
+      "sha256": "ba1d2914c45c0a50c76849f992c823770ed43a17b406e8e34145a452b0b6ea8a",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/6bdf118bc69534ca1debd0d39f01f37d567ad9ad/frontend/tests/youtube-flow.spec.mjs"
+    },
+    "platform-provider:src/acquisition/youtube/demo_admission.py": {
+      "source": "platform-provider",
+      "path": "src/acquisition/youtube/demo_admission.py",
+      "sha256": "4cbd0ce546114c3d9eca5ae31ea9203bdb409be12e5e473ed2415de8caa3ecc3",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/ee58b7c6934873bdd6847330c1701ccd8c38a223/src/acquisition/youtube/demo_admission.py"
+    },
+    "platform-provider:src/acquisition/youtube/measurement.py": {
+      "source": "platform-provider",
+      "path": "src/acquisition/youtube/measurement.py",
+      "sha256": "9ca434e6ed74e74c3ff82e616d03fb553504d3a2efa36b93a3e3b5985c8bac7c",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/ee58b7c6934873bdd6847330c1701ccd8c38a223/src/acquisition/youtube/measurement.py"
+    },
+    "platform-provider:src/acquisition/youtube/measurement_application.py": {
+      "source": "platform-provider",
+      "path": "src/acquisition/youtube/measurement_application.py",
+      "sha256": "61415c161f4039741f4a60b397ac22f85418bbdd16cafaf98606e0e4a2f1eed2",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/ee58b7c6934873bdd6847330c1701ccd8c38a223/src/acquisition/youtube/measurement_application.py"
+    },
+    "platform-provider:src/acquisition/youtube/measurement_ports.py": {
+      "source": "platform-provider",
+      "path": "src/acquisition/youtube/measurement_ports.py",
+      "sha256": "2631cec085e493db14925e87b2f8ea110faf581ec6774a9432cafa79bb2c7923",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/ee58b7c6934873bdd6847330c1701ccd8c38a223/src/acquisition/youtube/measurement_ports.py"
+    },
+    "platform-provider:src/acquisition/adapters/sqlite/youtube_measurement.py": {
+      "source": "platform-provider",
+      "path": "src/acquisition/adapters/sqlite/youtube_measurement.py",
+      "sha256": "d2b7740f7e2337f5a2426a4a94f343b56b377a1cab0f1c9a1ef49718abe86bdb",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/ee58b7c6934873bdd6847330c1701ccd8c38a223/src/acquisition/adapters/sqlite/youtube_measurement.py"
+    },
+    "platform-provider:src/acquisition/adapters/elevenlabs_demo.py": {
+      "source": "platform-provider",
+      "path": "src/acquisition/adapters/elevenlabs_demo.py",
+      "sha256": "20ca5aa392445f73d6fb7609222ac051bc40f18003f07e6dee5ca3a9ab8cf66b",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/ee58b7c6934873bdd6847330c1701ccd8c38a223/src/acquisition/adapters/elevenlabs_demo.py"
+    },
+    "platform-provider:src/acquisition/adapters/local_demo_funding.py": {
+      "source": "platform-provider",
+      "path": "src/acquisition/adapters/local_demo_funding.py",
+      "sha256": "b4cc8f99ec21f74ddcf02440baa25722702a8a9d59b437772e2cf42f043e56a2",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/ee58b7c6934873bdd6847330c1701ccd8c38a223/src/acquisition/adapters/local_demo_funding.py"
+    },
+    "platform-provider:src/acquisition/adapters/demo_task_fixture.py": {
+      "source": "platform-provider",
+      "path": "src/acquisition/adapters/demo_task_fixture.py",
+      "sha256": "46d1114b356fda8cde6e01a88680badd3753fc56849a74662a41651df52a39d7",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/ee58b7c6934873bdd6847330c1701ccd8c38a223/src/acquisition/adapters/demo_task_fixture.py"
+    },
+    "platform-provider:scripts/rehearse_youtube_demo_provider.py": {
+      "source": "platform-provider",
+      "path": "scripts/rehearse_youtube_demo_provider.py",
+      "sha256": "b9b6d15e1a79d1713263fb12644f3bffbc045e4ad2f8af2acc9d99b46d12db75",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/ee58b7c6934873bdd6847330c1701ccd8c38a223/scripts/rehearse_youtube_demo_provider.py"
+    },
+    "platform-provider:tests/test_youtube_demo_provider.py": {
+      "source": "platform-provider",
+      "path": "tests/test_youtube_demo_provider.py",
+      "sha256": "6e8c695964dc53ea13f9e0d1f7358b2f1bda6b5e827adad0aa0d2e4c6ea89a45",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/ee58b7c6934873bdd6847330c1701ccd8c38a223/tests/test_youtube_demo_provider.py"
+    },
+    "platform-provider:docs/youtube-demo-provider.md": {
+      "source": "platform-provider",
+      "path": "docs/youtube-demo-provider.md",
+      "sha256": "c4f44845435228e66bdf0d0da8392f1b9868350a5f7464944c2bf6ec498f2137",
+      "url": "https://github.com/DG-creative-lab/gtm-agent-platform/blob/ee58b7c6934873bdd6847330c1701ccd8c38a223/docs/youtube-demo-provider.md"
+    },
+    "youtube:campaign_agent/domain/measurement.py": {
+      "source": "youtube",
+      "path": "campaign_agent/domain/measurement.py",
+      "sha256": "5d451f2616cc052065182ee9f0bd15abbfeaf2a2ec3f14f50114bd767265f5a7",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/domain/measurement.py"
+    },
+    "youtube:campaign_agent/domain/instruction_policy.py": {
+      "source": "youtube",
+      "path": "campaign_agent/domain/instruction_policy.py",
+      "sha256": "593989a8b2a3140e488c9d0c86600d871a952c6a84ff9cf807314865aeef8194",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/domain/instruction_policy.py"
+    },
+    "youtube:campaign_agent/application/campaigns.py": {
+      "source": "youtube",
+      "path": "campaign_agent/application/campaigns.py",
+      "sha256": "94c14e60f8a44e7643507f5153a54d70b0c0d64a195650c0bb447a3810d49543",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/application/campaigns.py"
+    },
+    "youtube:campaign_agent/agent/planning_models.py": {
+      "source": "youtube",
+      "path": "campaign_agent/agent/planning_models.py",
+      "sha256": "18235299a1ef116155d9867fe219fe5b73ba12bb1e6d0cc1f0227d84f55653d5",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/agent/planning_models.py"
+    },
+    "youtube:campaign_agent/agent/capabilities.py": {
+      "source": "youtube",
+      "path": "campaign_agent/agent/capabilities.py",
+      "sha256": "ddf7e1141577af33f5f8a1a677314c4986094fd682f6d3b386ea8b8bbc814cc9",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/agent/capabilities.py"
+    },
+    "youtube:campaign_agent/agent/planner.py": {
+      "source": "youtube",
+      "path": "campaign_agent/agent/planner.py",
+      "sha256": "aa2cebdb447f5871a9fee8a45cc69d9a682470286912bc8b85ef29aafe653b9b",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/agent/planner.py"
+    },
+    "youtube:campaign_agent/placement_discovery.py": {
+      "source": "youtube",
+      "path": "campaign_agent/placement_discovery.py",
+      "sha256": "4e38c1869f84b9c5cb2aecb2aaa6e30e0604ed26ba3e8f9a16d3ba837b527135",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/placement_discovery.py"
+    },
+    "youtube:campaign_agent/measurement.py": {
+      "source": "youtube",
+      "path": "campaign_agent/measurement.py",
+      "sha256": "10ac52656ddfbf3f941b5e789153fd5eb212d0109fec7243ac557a10b4481b62",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/measurement.py"
+    },
+    "youtube:campaign_agent/instruction_tests.py": {
+      "source": "youtube",
+      "path": "campaign_agent/instruction_tests.py",
+      "sha256": "7f905777204daa9670266152b90823d0eff581b9c4bb8f5c4928da2f7d42eb78",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/instruction_tests.py"
+    },
+    "youtube:campaign_agent/learning.py": {
+      "source": "youtube",
+      "path": "campaign_agent/learning.py",
+      "sha256": "674b4e47872481f487131534d9f56f035ccfc019b5f24191890625a14f2f22a7",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/learning.py"
+    },
+    "youtube:campaign_agent/publications.py": {
+      "source": "youtube",
+      "path": "campaign_agent/publications.py",
+      "sha256": "7c7448419386f1cec0c1904cfaccdd0dc386c1ffff3370414e4d07cae3395770",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/publications.py"
+    },
+    "youtube:campaign_agent/handoff.py": {
+      "source": "youtube",
+      "path": "campaign_agent/handoff.py",
+      "sha256": "06677e4f360f3775fb6b7ab3262d2e1ea14936bcd0d8b68f9985663a5d08ce36",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/handoff.py"
+    },
+    "youtube:campaign_agent/assets.py": {
+      "source": "youtube",
+      "path": "campaign_agent/assets.py",
+      "sha256": "d0e3660a749c80ed90d76517de015d402caf54bdeaa46a672eb18d38e62126b8",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/assets.py"
+    },
+    "youtube:campaign_agent/foreground_inference.py": {
+      "source": "youtube",
+      "path": "campaign_agent/foreground_inference.py",
+      "sha256": "d9ae9f353e90375de7daa0c4a451653b3d0c66c0f3466e0401e5d442457a99fa",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/foreground_inference.py"
+    },
+    "youtube:campaign_agent/inference_ledger.py": {
+      "source": "youtube",
+      "path": "campaign_agent/inference_ledger.py",
+      "sha256": "e90d126104cea20f26376be2215cda5d529b65b77a055ae1565aeb681970c64b",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/inference_ledger.py"
+    },
+    "youtube:campaign_agent/ports/evidence.py": {
+      "source": "youtube",
+      "path": "campaign_agent/ports/evidence.py",
+      "sha256": "f88e1e633a858641746fa0c4e14bc30a9720986da55e83dd2af750265e4c005f",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/ports/evidence.py"
+    },
+    "youtube:campaign_agent/ports/drafts.py": {
+      "source": "youtube",
+      "path": "campaign_agent/ports/drafts.py",
+      "sha256": "ea74d82b76efde484ff470b5d3ab0abc5ed72e75ea4f2e693ed61679793e3bb5",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/ports/drafts.py"
+    },
+    "youtube:campaign_agent/adapters/sqlite_drafts.py": {
+      "source": "youtube",
+      "path": "campaign_agent/adapters/sqlite_drafts.py",
+      "sha256": "86378712fae4d460ad4102fe68d0dbbed01667bdb83b84eff374114e760bfa73",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/adapters/sqlite_drafts.py"
+    },
+    "youtube:campaign_agent/adapters/google_ads_sandbox.py": {
+      "source": "youtube",
+      "path": "campaign_agent/adapters/google_ads_sandbox.py",
+      "sha256": "89af202d7f11233b19a22edf549e97ddfdb4dabef11917b4f090c45a24ed1297",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/adapters/google_ads_sandbox.py"
+    },
+    "youtube:campaign_agent/adapters/google_ads_reporting.py": {
+      "source": "youtube",
+      "path": "campaign_agent/adapters/google_ads_reporting.py",
+      "sha256": "050d55897908a6aca54c00d2344947a74938296acef659891c9bd3f719f87ec8",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/adapters/google_ads_reporting.py"
+    },
+    "youtube:campaign_agent/bootstrap/runtime.py": {
+      "source": "youtube",
+      "path": "campaign_agent/bootstrap/runtime.py",
+      "sha256": "0a8b22d592ac1d8963d798d8ac443e60649de302a4bbf0a0eb1bc60d11999024",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/campaign_agent/bootstrap/runtime.py"
+    },
+    "youtube:scripts/evaluate_live_capability.py": {
+      "source": "youtube",
+      "path": "scripts/evaluate_live_capability.py",
+      "sha256": "840bbdfa5188b0cc65182be64fe4785aea6a5865617e6be8947039670012eab6",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/scripts/evaluate_live_capability.py"
+    },
+    "youtube:scripts/capability_grading.py": {
+      "source": "youtube",
+      "path": "scripts/capability_grading.py",
+      "sha256": "edfb1ebdc171411daa8a61bcdc8824bad99820f74bd32101907c132fdb6f698d",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/scripts/capability_grading.py"
+    },
+    "youtube:web/planner/src/main.tsx": {
+      "source": "youtube",
+      "path": "web/planner/src/main.tsx",
+      "sha256": "4bb291e166278bbb1c9e1b13246a09c6930a56f7c44cab159ea35e9d42828e46",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/web/planner/src/main.tsx"
+    },
+    "youtube:web/planner/src/openrouter-session.ts": {
+      "source": "youtube",
+      "path": "web/planner/src/openrouter-session.ts",
+      "sha256": "b35305d5fdb868f658fd7c352a3e9911b14fe7e8f6c38a00fb42f0d3cd555bd6",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/web/planner/src/openrouter-session.ts"
+    },
+    "youtube:.github/workflows/checks.yml": {
+      "source": "youtube",
+      "path": ".github/workflows/checks.yml",
+      "sha256": "07f3d2d3cfd4db3bb6de84392cfdf415187cc22aae6a5c68d83b719a90111da4",
+      "url": "https://github.com/DG-creative-lab/youtube-ad-agent/blob/2d4e60d4027217edada6c93153d02cc0aa17cc75/.github/workflows/checks.yml"
+    }
+  },
+  "verification": {
+    "target_offline_tests": {
+      "passed": 556,
+      "seconds": 141.795,
+      "resource_warnings_present": true
+    },
+    "platform_youtube_focused_tests": {
+      "passed_across_initial_and_loopback_rerun": 135,
+      "initial_passed": 127,
+      "initial_environment_errors": 8,
+      "loopback_rerun_passed": 8,
+      "resource_warnings_present": true
+    },
+    "unmerged_provider_tests": {
+      "passed_across_initial_and_loopback_rerun": 28,
+      "initial_passed": 27,
+      "initial_environment_errors": 1,
+      "loopback_rerun_passed": 1
+    },
+    "target_architecture": {
+      "passed": true,
+      "comparison_base": "8250e1f4f4ce2150d911a8231cc03bd31c2cab8b",
+      "existing_active_debt": 23
+    },
+    "donor_architecture": {
+      "passed": true,
+      "classified_modules": 267,
+      "explicit_temporary_exceptions": 0
+    },
+    "contextual_benchmark": {
+      "passed": true,
+      "trials": 576,
+      "network_attempts": 0,
+      "model_calls": 0,
+      "decision": {
+        "scope": "next_offline_iteration_only",
+        "baseline": "retain_rules",
+        "stationary_activation_lift_bps": -1001.2176086189678,
+        "production_promotion": "blocked",
+        "model_semantic_quality": "not_evaluated_no_live_or_genuine_recorded_model",
+        "real_response_calibration": "unavailable",
+        "offline_replay_ips_dr": "unavailable_no_compatible_real_logs",
+        "rollback": "Any constraint failure, changed contract/corpus, or worse held-out utility.",
+        "measurement_handoff": "docs/youtube-contextual-benchmark.md"
+      }
+    },
+    "measurement_rehearsal": {
+      "passed": true,
+      "initial_counts": {
+        "S": 1,
+        "F": 1,
+        "U": 1,
+        "N": 3
+      },
+      "corrected_counts": {
+        "S": 2,
+        "F": 1,
+        "U": 0,
+        "N": 3
+      },
+      "recovery_submissions": 0,
+      "participant_support": 0
+    },
+    "provider_rehearsal": {
+      "passed": true,
+      "genuine_generation_verified": false,
+      "recovery_submissions": 0,
+      "participant_support": 0
+    },
+    "ui_build_or_browser_run": false,
+    "live_provider_calls": 0
+  },
+  "exclusions": [
+    "platform product shell and cross-channel routing",
+    "postal/email/call/commerce workflows",
+    "platform runtime and database schema wholesale import",
+    "customer data, credentials, approvals and pending-job import",
+    "duplicate sample-media content",
+    "production promotion of contextual Bayesian allocation"
+  ],
+  "tracking": {
+    "epic": 138,
+    "YB-01": 139,
+    "YB-02": 139,
+    "YB-03": 140,
+    "YB-04": 141,
+    "YB-05": 142,
+    "YB-06": 143,
+    "YB-07": 144,
+    "YB-08": 145
+  }
+}

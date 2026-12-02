@@ -6,6 +6,30 @@ Placement discovery, draft saving, export and the two-take comparison run locall
 
 Start with the [product brief](docs/product-brief.md), [architecture](docs/architecture-plan.md), [design direction](docs/design-direction.md) and [build plan](docs/build-plan.md).
 
+## Read-only contextual ranking
+
+The rules-only ranking compares a registered, permitted catalog with the current
+campaign's exact comparison creatives. It returns every placement/creative pair,
+source references and media/input fingerprints. Scores describe text relevance;
+generation, qualified-action collection and advertising allocation remain unavailable.
+
+Prepare an authored store, list its catalog IDs, then rank the current revision:
+
+```sh
+python3 -m campaign_agent.bootstrap.planner --store /tmp/youtube-ranking.sqlite3 demo
+python3 -m campaign_agent.bootstrap.planner --store /tmp/youtube-ranking.sqlite3 catalogs
+python3 -m campaign_agent.bootstrap.planner --store /tmp/youtube-ranking.sqlite3 rank --catalog-id CATALOG_ID --revision 2
+python3 -m scripts.check_qualified_action_contract
+```
+
+Use the actual catalog ID from `catalogs` and current revision from the saved
+campaign. `rank` and `catalogs` require an existing store and perform no native
+writes or provider calls. The authenticated local/staff API exposes the same
+ranking command at `GET /api/campaign/contextual-ranking?catalog_id=ID&revision=N`.
+Public viewers cannot call it. No model tool or planner prompt was added.
+See [the contract and acceptance](docs/contextual-ranking.md) and
+[remaining backports](https://github.com/DG-creative-lab/youtube-ad-agent/issues/138).
+
 ## Run the planner
 
 Use Python 3.12 or newer, Node 22.12 or newer, and pnpm 10.33.0 to run the React planner. After building the frontend, start the Python server and open the private planner link printed in the terminal.
