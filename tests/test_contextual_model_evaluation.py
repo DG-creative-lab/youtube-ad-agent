@@ -186,6 +186,7 @@ class ContextualModelEvaluationTests(unittest.TestCase):
     def test_plan_label_and_membership_changes_cannot_be_self_certified_by_rehashing(self):
         for change in (lambda p: p['cases'][0]['positive_pairs'].clear(),
                        lambda p: p['cases'][0]['native_input']['placements'].pop(),
+                       lambda p: p['cases'][0]['rules_relevance'].update(ndcg_at_3=0),
                        lambda p: p['cases'].append(deepcopy(p['cases'][0]))):
             plan = deepcopy(self.plan)
             change(plan)

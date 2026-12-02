@@ -65,6 +65,8 @@ Plans bind corpus, code revision/Python hashes, native input, prompt, model and
 request-body identities. Each native run additionally pins the exact selected
 settings and full encoded wire hash, which are checked against the saved ledger.
 The inspector reparses retained receipts rather than trusting edited scores.
+It also recomputes the pinned v1 rules grade from the complete authored population;
+editing a baseline grade and rehashing the surrounding JSON cannot certify it.
 
 Source is checked before and after inference and at finalization. Unknown billing,
 over-budget usage, malformed/missing/duplicate/foreign scores or execution errors

@@ -12,6 +12,7 @@ from campaign_agent.adapters.fixture_access import AuthoredProviderMetadata
 from campaign_agent.bootstrap.contextual_evaluation import create_contextual_evaluation
 from campaign_agent.bootstrap.runtime import create_runtime, create_provider_sessions
 from campaign_agent.domain.contextual_model_ranking import PROMPT, ranking_request, ranking_response
+from campaign_agent.domain.contextual_ranking import rank_contextual_input
 from campaign_agent.domain.fingerprints import package_fingerprint
 from campaign_agent.application.catalogue_policy import fingerprint
 from campaign_agent.foreground_inference import ForegroundInference
@@ -101,6 +102,10 @@ def validate_plan(plan, *, current=True):
                 or case['request_body'] != ranking_request(case['native_input'])
                 or case['request_body_sha256'] != digest(case['request_body'])):
             raise ValueError('contextual_model_plan_changed')
+        native_rules = rank_contextual_input(case['native_input'])
+        scores = {'scores': [{'cell_id': p['id'], 'fit': p['fit']} for p in native_rules['pairs']]}
+        if case['rules_relevance'] != contextual_relevance_grade(case['native_input'], scores, task['positive_pairs']):
+            raise ValueError('contextual_model_baseline_changed')
     if current and make_plan(plan['model'], cases=[c['case_id'] for c in plan['cases']]) != plan:
         raise ValueError('contextual_model_plan_changed')
 
@@ -238,8 +243,8 @@ def inspect_sample(directory):
     stable = source_state() == plan['code'] == IMPORTED_SOURCE
     complete = (manifest['finalized'] and stable and len(observed) == len(expected)
         and not any(manifest.get('outbound_attempts', {}).values()) and all(
-            r['status'] == 'answered' and r['evidence']['result']['source_validated']
-            and not r['evidence']['result']['recovered'] and r['evidence']['observation'] is not None
+            r['status'] == 'answered' and r['evidence']['result']['source_validated'] is True
+            and r['evidence']['result']['recovered'] is False and r['evidence']['observation'] is not None
             and r['evidence']['observation']['actual_cost'] is not None
             and not r['evidence']['observation']['anomaly'] for r in rows))
     certified = bool(complete and plan['code']['dirty'] is False)
@@ -280,5 +285,7 @@ def compare(reports):
     if any(signature(r) != signature(reports[0]) for r in reports[1:]):
         raise ValueError('incomparable_contextual_model_reports')
     return {'schema': 'contextual-model-comparison/v1', 'complete': all(r['certified'] for r in reports),
-            'models': [{'model': r['model'], 'summary': r['summary'] if r['certified'] else None} for r in reports],
+            'models': [{'model': r['model'], 'summary': r['summary'] if r['certified'] else None,
+                        'known_fixture_reported_cost_usd': r['known_fixture_reported_cost_usd'],
+                        'fixture_billing_complete': r['fixture_billing_complete']} for r in reports],
             'model_quality': 'not_evaluated_authored_responses_only', 'production_promotion': 'blocked'}
