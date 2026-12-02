@@ -1,5 +1,14 @@
 # Source-code map
 
+The [read-only contextual ranking slice](contextual-ranking.md) is owned by
+`domain/contextual_ranking.py`, `ports/contextual_ranking.py` and
+`application/contextual_ranking.py`. `bootstrap/runtime.py` supplies existing
+native catalog/media readers; `AgentRuntime.rank_contextual_creatives` is the
+shared CLI/local/staff command. It is not a model tool and saves no domain record.
+`domain/qualified_actions.py` and `contracts/qualified-demo-action-v1.json` own a
+separate specified task outcome; `scripts/check_qualified_action_contract.py`
+checks that artifact. Participant collection and generation remain unavailable.
+
 The [live capability benchmark](live-capability-benchmark.md) is owned by
 `scripts/evaluate_live_capability.py` (planning, isolated preview command trials,
 private evidence and CLI) and `scripts/capability_grading.py` (frozen task contract,

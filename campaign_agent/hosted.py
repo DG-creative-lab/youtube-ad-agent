@@ -280,6 +280,9 @@ class HostedApplication:
         if path == '/api/agent/capabilities':
             fields(q, set())
             return r.capabilities()
+        if path == '/api/campaign/contextual-ranking':
+            fields(q, {'catalog_id', 'revision'})
+            return r.rank_contextual_creatives(q['catalog_id'], int(q['revision']))
         if path == '/api/agent/conversations':
             return r.planner.conversations.list()
         if path in {'/api/agent/conversation', '/api/agent/run'}:

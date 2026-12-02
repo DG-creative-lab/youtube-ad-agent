@@ -563,6 +563,31 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                                      for item in EXAMPLES],
                     })
                 return
+            if url.path == '/api/campaign/contextual-ranking':
+                if not self.check_operator():
+                    return
+                try:
+                    query = parse_qs(url.query, keep_blank_values=True, strict_parsing=True)
+                    if set(query) != {'catalog_id', 'revision'} or any(len(v) != 1 for v in query.values()):
+                        raise ValueError('Use one catalog_id and revision.')
+                    if agent is None:
+                        raise LookupError('Contextual ranking is unavailable in this mode.')
+                    result = agent.rank_contextual_creatives(query['catalog_id'][0], int(query['revision'][0]))
+                except AccessUnavailable:
+                    self.send(503, {'error': 'Current workspace authority is unavailable.'})
+                except PermissionError:
+                    self.send(403, {'error': 'Contextual ranking is unavailable in this workspace.'})
+                except PackageConflict as error:
+                    self.send(409, {'error': str(error)})
+                except LookupError:
+                    self.send(404, {'error': 'Contextual ranking is unavailable in this mode.'})
+                except (ValueError, TypeError):
+                    self.send(400, {'error': 'Use a current revision, scoped catalog and available media.'})
+                except (sqlite3.Error, StorageError):
+                    self.send(503, {'error': 'Could not load contextual ranking.'})
+                else:
+                    self.send(200, result)
+                return
             if url.path == '/api/agent/capabilities':
                 if not self.check_operator():
                     return

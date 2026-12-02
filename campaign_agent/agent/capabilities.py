@@ -71,10 +71,19 @@ CAPABILITIES = (
         'Planned creative production; no generation tool is implemented in this catalogue.',
         ('external',), ('reviewed_creative_brief', 'generation_budget', 'permitted_assets'),
         (READ,), kind='planned', mode='unimplemented'),
+    Capability('rank_contextual_creatives', 'Compare contextual creative relevance',
+        'Read a rules-only ranking of permitted catalog placements and current campaign creatives.',
+        ('read', 'compute'), ('registered_catalog', 'current_revision', 'available_media'),
+        (READ,), kind='workspace_action', mode='offline_contextual_rules'),
+    Capability('measure_qualified_demo_actions', 'Measure qualified product-demo actions',
+        'Specified task-outcome protocol; generation and participant collection are not installed.',
+        ('none',), ('trusted_assignment_and_verified_task',), (READ,), kind='planned', mode='unimplemented'),
 )
 
 
 def _mode(definition, runtime):
+    if definition.mode == 'offline_contextual_rules' and runtime.contextual_recommendations is None:
+        return [], False
     if definition.mode == 'delivery':
         if runtime.delivery.reporting is not None:
             return ['configured_reporting', 'local_viewer_activity'], False
@@ -85,7 +94,7 @@ def _mode(definition, runtime):
         return ['sample_delivery', 'local_viewer_activity'], True
     if definition.mode == 'unimplemented':
         return [], False
-    return [definition.mode], definition.mode in {'simulated_specialist', 'simulated_setup'}
+    return [definition.mode], definition.mode in {'simulated_specialist', 'simulated_setup', 'offline_contextual_rules'}
 
 
 def catalogue(runtime):
@@ -110,6 +119,8 @@ def catalogue(runtime):
         if item.kind == 'planned':
             state, reasons = 'planned', ['not_implemented']
         else:
+            if not modes:
+                reasons.append('not_implemented')
             if any(not allowed[permission] for permission in item.required_capabilities):
                 reasons.append('permission_denied')
             if item.required_draft_permission is not None:

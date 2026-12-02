@@ -58,6 +58,7 @@ class AgentRuntime:
                  instruction_tests, instruction_findings, reviewer, drafter, demo_catalog, web,
                  run_storage: AgentRunStorage, new_run_id: Callable[[], str]):
         self.foreground = None
+        self.contextual_recommendations = None
         self.web = web
         self.structured_foreground_compatible = False
         self.operator = drafts.operator
@@ -86,6 +87,14 @@ class AgentRuntime:
     def capabilities(self):
         from .capabilities import catalogue
         return catalogue(self)
+
+    def rank_contextual_creatives(self, catalog_id, expected_revision):
+        self.require('youtube:campaign.read')
+        if self.contextual_recommendations is None:
+            raise ValueError('Contextual ranking is unavailable in this composition.')
+        result = self.contextual_recommendations.prepare(catalog_id, expected_revision)
+        self.require('youtube:campaign.read')
+        return result
 
     def start(self, request, *, run_id=None):
         self.require("youtube:agent.run")

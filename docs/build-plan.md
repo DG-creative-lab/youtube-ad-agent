@@ -1,5 +1,20 @@
 # Campaign agent build plan
 
+## Standalone backports · 2 December 2026
+
+The owner retained an independent YouTube product. [Epic #138](https://github.com/DG-creative-lab/youtube-ad-agent/issues/138)
+supersedes the combined-product migration direction. The first slice
+[#139](https://github.com/DG-creative-lab/youtube-ad-agent/issues/139) defines the
+qualified-action contract and rules-only read-only contextual ranking.
+[Contract, entrypoints and acceptance](contextual-ranking.md) · [Source comparison and remaining work](youtube-backport-map.md).
+It adds no collection, generation, allocation or new model tool. Existing
+campaign/viewer/instruction learning and historical provider requests remain native.
+
+Remaining slices are #140 contextual evaluation, #141 trusted task measurement,
+#142 specialized model evaluation, #143 approval lifecycle, #144 selected review
+controls and conditional #145 owner-funded generation. The original milestones
+below retain their historical dates; they are not current release evidence.
+
 ## Current demo slice · #123 measurement context, 20 November 2026
 
 Campaign advice needs the application's measurement contract to distinguish
