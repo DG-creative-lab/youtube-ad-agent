@@ -69,3 +69,14 @@ check consistency, not issuer authenticity. This stateless module has no trusted
 allocation journal, atomic reservation, production-price discovery or receipt
 verification, and cannot authorize real spend. A future runtime integration would
 need those separately designed and tested boundaries.
+
+## Target sampler compatibility
+
+The target uses `allocation-prefix-sha256/v2`: pure SHA-256 namespaced draws
+with rejection sampling, replacing the donor's seeded `random.Random` stream.
+This preserves replay/partition invariants without importing process RNG services
+into the domain or adding an architecture exception. A ten-way draw supplies
+exact epsilon .1 under the pseudorandom-hash assumption; candidate selection
+rejects the incomplete modulo tail. Earlier sampler receipts are rejected and
+the target corpus is separately pinned. Target outcomes and allocation IDs are
+therefore not a byte-for-byte reproduction of the donor benchmark.

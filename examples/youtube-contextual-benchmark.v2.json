@@ -319,7 +319,7 @@
     "cold_start": "unlearned_actions_consume_exploration",
     "response_cohort": "frozen_cell_day_all_allocations",
     "traffic_cohort": "complete_closed_cell_day_all_allocations",
-    "sampling": "allocation-prefix-sha256/v1"
+    "sampling": "allocation-prefix-sha256/v2"
   },
   "simulation_assumptions": {
     "days": 7,

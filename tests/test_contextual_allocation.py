@@ -1,10 +1,11 @@
 """Known synthetic counts, complete membership and allocation continuation invariants."""
 from copy import deepcopy
 import unittest
+from unittest.mock import patch
 
 from campaign_agent.domain.contextual_allocation import (
     DECISION_CONTRACT, POLICIES, REWARD, SAMPLING, SimulationError, allocate_batch,
-    beliefs_for, history_for, outcome_summary, rules_ranking, simulation_input, summarize_cohort,
+    beliefs_for, draw_index, history_for, outcome_summary, rules_ranking, simulation_input, summarize_cohort,
 )
 from campaign_agent.domain.contextual_ranking import contextual_input, rank_contextual_input
 from campaign_agent.domain.fingerprints import package_fingerprint as digest
@@ -58,6 +59,12 @@ class ContextualAllocationTests(unittest.TestCase):
         with self.assertRaises(SimulationError) as error:
             callback()
         self.assertEqual(error.exception.code, code)
+
+    def test_namespaced_sampler_rejects_biased_tail_instead_of_using_modulo(self):
+        with patch('campaign_agent.domain.contextual_allocation.digest', side_effect=['f' * 64, '0' * 64]):
+            self.assertEqual(draw_index('authored-prefix', 'candidate', 10), 0)
+        self.assertEqual(draw_index('authored-prefix', 'candidate', 10),
+                         draw_index('authored-prefix', 'candidate', 10))
 
     def test_freeze_binds_native_source_current_pairs_prices_and_qualified_contract(self):
         native = native_ranking()
@@ -211,7 +218,7 @@ class ContextualAllocationTests(unittest.TestCase):
     def test_version_foreign_input_invalid_count_and_unknown_as_complete_are_rejected(self):
         first, row = self.ledger[0], self.cohort()
         for change in ({'policy_version': 'contextual-bayes-epsilon/v1'}, {'input_id': 'foreign'},
-                       {'sampling': 'old-sampling'}, {'reward_version': 'instruction-beta-v1'},
+                       {'sampling': 'allocation-prefix-sha256/v1'}, {'reward_version': 'instruction-beta-v1'},
                        {'cost_pence': True}, {'decision_seed': True}):
             with self.subTest(change=change), self.assertRaises(SimulationError):
                 history_for(self.frozen, [first | change], [], 1)

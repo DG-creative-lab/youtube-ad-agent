@@ -41,7 +41,7 @@ from campaign_agent.domain.contextual_allocation import (DECISION_CONTRACT, REWA
     simulation_input, allocate_batch, rules_ranking, checked_ranking, outcome_summary, history_for)
 
 CORPUS = ROOT / 'examples/youtube-contextual-benchmark.v2.json'
-CORPUS_SHA256 = 'c20109db737f9b3f07890a2f759a93d07a7f3fad0f967e4c3677eb7be94297dc'
+CORPUS_SHA256 = '914a48f201a0ce3c5eae8eeef274dd5feccb5d19dc178cf533767c249ef973ed'
 EXPECTED_TRIALS = 576
 
 

@@ -4,7 +4,6 @@ Adapted from donor decisioning v2 at 6bdf118. Native ranking identities and the
 qualified-action protocol replace the donor platform's scope/reward contracts.
 """
 from math import isfinite
-from random import Random
 from re import fullmatch
 
 from campaign_agent.domain.fingerprints import package_fingerprint as digest
@@ -15,7 +14,7 @@ from campaign_agent.domain.qualified_actions import (
 DECISION_CONTRACT = digest(qualified_action_contract())
 REWARD = QUALIFIED_ACTION_VERSION
 POLICIES = ('contextual-rules/v2', 'contextual-bayes-epsilon/v2', 'contextual-recorded/v2')
-SAMPLING = 'allocation-prefix-sha256/v1'
+SAMPLING = 'allocation-prefix-sha256/v2'
 MATURITY_SECONDS = (WINDOW_MS + GRACE_MS) // 1000
 
 
@@ -32,6 +31,22 @@ def check(condition, code):
 
 def integer(value, minimum=0):
     return type(value) is int and minimum <= value < 2**53
+
+
+def draw_index(namespace, label, size):
+    """Pure namespaced SHA-256 draw with rejection to avoid modulo bias.
+
+    Version 2 replaces the donor's seeded random.Random stream. Every draw
+    depends on the frozen allocation prefix, never mutable process RNG state.
+    """
+    check(integer(size, 1), 'invalid_sampling_population')
+    ceiling = 2**256 - (2**256 % size)
+    attempt = 0
+    while True:
+        value = int(digest([SAMPLING, namespace, label, attempt]), 16)
+        if value < ceiling:
+            return value % size
+        attempt += 1
 
 
 def unique(rows, key):
@@ -335,9 +350,8 @@ def allocate_batch(frozen, ranking, allocations, cohorts, *, policy, day, seed):
             'sampling': SAMPLING, 'input_id': frozen['id'], 'policy': policy, 'day': day,
             'seed': seed, 'ranking_sha256': digest(ranking), 'supported': supported,
             'issued_fingerprints': sorted(issued_fingerprints)})
-        rng = Random(int(decision_id.removeprefix('decision_'), 16))
-        exploring = rng.random() < epsilon
-        selected = alternatives[rng.randrange(len(alternatives))] if exploring else greedy
+        exploring = bool(epsilon == 1 or (epsilon == .1 and draw_index(decision_id, 'epsilon', 10) == 0))
+        selected = alternatives[draw_index(decision_id, 'candidate', len(alternatives))] if exploring else greedy
         probability = epsilon / len(alternatives) if exploring else 1 - epsilon
         cost = selected['cost_per_batch_pence']
         row = {'input_id': frozen['id'], 'cell_id': selected['id'], 'day': day,
