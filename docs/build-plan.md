@@ -1,5 +1,17 @@
 # Campaign agent build plan
 
+## Private trusted task measurement · #141
+
+PR #147 was human-merged at `13eda8e298bfc7ad7be109e259a1366d1e31cfd6`.
+This slice adapts trusted assignment/job/result lineage and unknown-result
+recovery through native typed storage and application commands. The
+[state/recovery contract](trusted-task-measurement.md) requires complete frozen
+cell/day manifests, clock fences, explicit corrections, account-wide receipt
+ownership and initial/recovery capacity reservation before fake effects.
+This is a private fake-provider rehearsal, not participant collection or live
+generation. The user requested direct implementation/review/verification without
+subagents. Human merge and any later live-provider scope remain separate.
+
 ## Contextual evaluation · #140
 
 PR #146 was human-merged at `fce07a43c50839e6fd568fc9226ad393ee4609bd`.
