@@ -94,6 +94,12 @@ its entire independently declared task population; subsets do not certify a full
 split or full corpus. Fixture completion never establishes real model quality,
 participant outcomes, causal lift or production policy promotion.
 
+Certification requires both outbound-attempt counters (`external_transport_calls`
+and `effect_provider_calls`) as integer zeros, and a receipt-validated, independently
+graded ranking for every answered case. Missing, partial or malformed counters and
+missing or null rankings remain inspectable but withhold completion, certification
+and aggregate grades. Missing counter evidence is reported as unknown, never zero.
+
 ## Acceptance and remaining work
 
 Native temporary-store tests cover shared-ledger admission, no campaign/approval

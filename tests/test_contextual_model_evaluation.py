@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import sqlite3
+import socket
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -316,6 +317,69 @@ class ContextualModelEvaluationTests(unittest.TestCase):
             foreground.completion_transport = lambda *_a, **_k: (_ for _ in ()).throw(AssertionError('Live'))
             with self.assertRaisesRegex(ValueError, 'live_execution_not_installed'):
                 create_contextual_evaluation(runtime, foreground, validate_code=evaluation.validate_code)
+
+    def test_missing_or_malformed_outbound_counters_cannot_erase_blocked_attempts(self):
+        identity = evaluation.source_state() | {'dirty': False}
+        def attempted(response):
+            try:
+                socket.create_connection(('example.invalid', 443))
+            except Exception:
+                pass
+            return response
+        transport = AuthoredRankingTransport(response_filter=attempted)
+        with patch.object(evaluation, 'source_state', return_value=identity), \
+             patch.object(evaluation, 'IMPORTED_SOURCE', identity):
+            plan = evaluation.make_plan(cases=['YTMR142-001'])
+            report = self.run_batch(transport, plan=plan)
+            self.assertEqual(report['outbound_attempts']['external_transport_calls'], 1)
+            self.assertFalse(report['certified'])
+            path = self.root / 'run' / 'report.json'
+            original = evaluation.read_json(path)
+            zero = {'external_transport_calls': 0, 'effect_provider_calls': 0}
+            missing = object()
+            variants = [missing, None, {}, {'external_transport_calls': 0}, {'effect_provider_calls': 0},
+                        zero | {'external_transport_calls': -1}, zero | {'external_transport_calls': False},
+                        zero | {'effect_provider_calls': 0.0}, zero | {'effect_provider_calls': '0'},
+                        zero | {'unsupported_channel': 0}]
+            with patch.object(AuthoredRankingTransport, '__call__', side_effect=AssertionError('Inspection cannot infer')):
+                for counters in variants:
+                    changed = deepcopy(original)
+                    if counters is missing:
+                        changed.pop('outbound_attempts')
+                    else:
+                        changed['outbound_attempts'] = counters
+                    path.write_text(json.dumps(changed))
+                    with self.subTest(counters='missing' if counters is missing else counters):
+                        observed = evaluation.inspect_sample(self.root / 'run')
+                        self.assertFalse(observed['complete'])
+                        self.assertFalse(observed['certified'])
+                        self.assertTrue(all(s['mean_ndcg_at_3'] is None for s in observed['summary']))
+            self.assertEqual(len(transport.requests), 1)
+
+    def test_single_answered_case_requires_a_validated_and_graded_ranking(self):
+        identity = evaluation.source_state() | {'dirty': False}
+        with patch.object(evaluation, 'source_state', return_value=identity), \
+             patch.object(evaluation, 'IMPORTED_SOURCE', identity):
+            plan = evaluation.make_plan(cases=['YTMR142-001'])
+            report = self.run_batch(plan=plan)
+            self.assertTrue(report['certified'])
+            saved = evaluation.read_json(self.root / 'run' / 'report.json')['cases'][0]
+            path = self.root / 'run' / saved['case_id'] / 'authored.sqlite3'
+            with closing(sqlite3.connect(path)) as db, db:
+                original = json.loads(db.execute('SELECT result FROM agent_steps WHERE run_id=?',
+                                                 (saved['run_id'],)).fetchone()[0])
+            variants = [original | {'ranking': None}, {k: v for k, v in original.items() if k != 'ranking'}]
+            with patch.object(AuthoredRankingTransport, '__call__', side_effect=AssertionError('Inspection cannot infer')):
+                for result in variants:
+                    with closing(sqlite3.connect(path)) as db, db:
+                        db.execute('UPDATE agent_steps SET result=? WHERE run_id=?',
+                                   (json.dumps(result), saved['run_id']))
+                    with self.subTest(ranking='null' if 'ranking' in result else 'missing'):
+                        observed = evaluation.inspect_sample(self.root / 'run')
+                        self.assertIsNone(observed['cases'][0]['relevance'])
+                        self.assertFalse(observed['complete'])
+                        self.assertFalse(observed['certified'])
+                        self.assertTrue(all(s['mean_ndcg_at_3'] is None for s in observed['summary']))
 
 
 if __name__ == '__main__':

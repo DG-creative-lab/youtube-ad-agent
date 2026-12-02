@@ -232,7 +232,8 @@ def inspect_sample(directory):
                     or observation['settings_hash'] != fingerprint(result['settings'])):
                 raise ValueError('contextual_model_evidence_changed')
             row.update(status=result['status'], evidence=result)
-            if result['result'] and result['result']['ranking'] is not None:
+            if (result['result'] and result['result'].get('ranking') is not None
+                    and observation is not None):
                 receipt = observation['receipt']
                 if (receipt['inference']['evidence_id'] != package_fingerprint(result['source'])
                         or receipt['inference'] != result['result']['inference']
@@ -241,9 +242,14 @@ def inspect_sample(directory):
                 row['relevance'] = contextual_relevance_grade(case['native_input'], result['result']['ranking'], case['positive_pairs'])
         rows.append(row)
     stable = source_state() == plan['code'] == IMPORTED_SOURCE
+    outbound_attempts = manifest.get('outbound_attempts')
+    zero_outbound = (type(outbound_attempts) is dict
+        and set(outbound_attempts) == {'external_transport_calls', 'effect_provider_calls'}
+        and all(type(value) is int and value == 0 for value in outbound_attempts.values()))
     complete = (manifest['finalized'] and stable and len(observed) == len(expected)
-        and not any(manifest.get('outbound_attempts', {}).values()) and all(
-            r['status'] == 'answered' and r['evidence']['result']['source_validated'] is True
+        and zero_outbound and all(
+            r['status'] == 'answered' and r['relevance'] is not None
+            and r['evidence']['result']['source_validated'] is True
             and r['evidence']['result']['recovered'] is False and r['evidence']['observation'] is not None
             and r['evidence']['observation']['actual_cost'] is not None
             and not r['evidence']['observation']['anomaly'] for r in rows))
@@ -271,7 +277,7 @@ def inspect_sample(directory):
             'full_corpus_complete': certified and len(rows) == len(corpus['tasks']),
             'production_promotion': 'blocked', 'participant_support': 0,
             'cases': rows, 'summary': splits, 'error': manifest['error'],
-            'outbound_attempts': manifest.get('outbound_attempts', {}),
+            'outbound_attempts': outbound_attempts,
             'fixture_inference_records': len(observations),
             'known_fixture_reported_cost_usd': str(known_cost),
             'fixture_billing_complete': bool(complete),
