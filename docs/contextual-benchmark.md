@@ -45,3 +45,27 @@ Implementation owners: pure synthetic policy in
 corpus under `scripts`/`examples`; regression tests at the respective boundaries.
 The two native comparison creative contexts remain the candidates. Consequently
 results are not numerically interchangeable with the donor's four-variant study.
+
+## Run and interpret
+
+```sh
+python3 -B scripts/evaluate_youtube_contextual.py --output /tmp/youtube-contextual.json
+```
+
+Use a clean committed checkout. The report pins the target corpus, native source,
+qualified-action contract and input/trace identities. Partial reports preserve
+completed work and not-run counts but cannot certify complete results. Source
+changes and attempted network/provider operations fail the run even if a caller
+catches an exception. The normal command uses temporary authored database/media
+and writes only the requested report.
+
+Treat policy promotion as a separate decision: stationary improvement alone
+cannot outweigh regressions across the predeclared scenarios. Even a passing
+candidate only informs the next offline iteration; production promotion remains
+blocked. The authored response fixture tests conformance, not model quality.
+
+Allocation and cohort histories are authored simulation data. Content fingerprints
+check consistency, not issuer authenticity. This stateless module has no trusted
+allocation journal, atomic reservation, production-price discovery or receipt
+verification, and cannot authorize real spend. A future runtime integration would
+need those separately designed and tested boundaries.
