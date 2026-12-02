@@ -300,9 +300,13 @@ def run(corpus_path=CORPUS):
             base = next(row for row in tasks if row['id'] == 'two-contexts-development')
             topics = next(t['video_topics'] for t in corpus['tasks'] if t['id'] == base['id'])
             native = base['native_ranking']
+            expected_candidates = frozenset(
+                (c['video_id'], c['creative_version'], c['context'])
+                for c in base['recommendation']['input']['candidates'])
             for scenario in corpus['scenarios']:
                 frozen = (simulation_input(native, {p['id']: None for p in native['pairs']})
                           if scenario.get('hide_costs') else base['recommendation']['input'])
+                require_candidate_membership(frozen['candidates'], expected_candidates)
                 for policy in corpus['policies']:
                     ranking = (authored_ranking(frozen, native) if policy == 'contextual-recorded/v2'
                                else rules_ranking(frozen))

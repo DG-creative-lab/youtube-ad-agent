@@ -62,7 +62,9 @@ and writes only the requested report.
 Before grading or simulation, the evaluator independently checks the full
 authored catalog against the native input and compares creative versions with
 the saved campaign's destination references. Both native and simulation
-candidates must equal that complete video/creative cross product. Missing
+candidates must equal that complete video/creative cross product. Inputs rebuilt
+for any scenario, including missing prices, are checked again against the frozen
+validated population before simulation. Missing
 positives, negatives or creatives invalidate the run before a smaller oracle
 can be evaluated. Ideal relevance uses all authored positives, including any
 absent from a returned ranking.

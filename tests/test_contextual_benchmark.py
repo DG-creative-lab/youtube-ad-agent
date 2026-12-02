@@ -106,6 +106,31 @@ class ContextualBenchmarkTests(unittest.TestCase):
              self.assertRaisesRegex(ValueError, 'candidate membership'):
             evaluation.task_result(self.task)
 
+    def test_missing_price_rebuild_cannot_drop_previously_validated_candidates(self):
+        real = evaluation.simulation_input
+        def omit_only_missing_prices(native, costs):
+            frozen = real(native, costs)
+            if all(cost is None for cost in costs.values()):
+                frozen['candidates'] = [c for c in frozen['candidates']
+                                        if c['video_id'] != 'BENCH000002']
+                frozen['id'] = 'simulation_input_' + evaluation.digest({
+                    k: v for k, v in frozen.items() if k != 'id'})
+            return frozen
+        identity = evaluation.source_state() | {'dirty': False}
+        with patch.object(evaluation, 'simulation_input', side_effect=omit_only_missing_prices), \
+             patch.object(evaluation, 'source_state', return_value=identity), \
+             patch.object(evaluation, 'IMPORTED_SOURCE', identity):
+            report = evaluation.run()
+        self.assertFalse(report['passed'])
+        self.assertFalse(report['certified'])
+        self.assertEqual(report['execution_error'], 'ValueError')
+        self.assertEqual(len(report['tasks']), 6)
+        self.assertEqual(len(report['trials']), 384)
+        self.assertEqual(report['not_run_trials'], 192)
+        self.assertFalse(any(t['scenario'] == 'missing-cost' for t in report['trials']))
+        self.assertTrue(all(not s['certified'] for s in report['summary']))
+        self.assertFalse(report['decision']['complete_held_out_comparison'])
+
     def test_native_wrong_ranking_is_observable_not_a_self_graded_fixture(self):
         real = contextual_ranking.rank_contextual_input
         def wrong(frozen):
@@ -170,6 +195,7 @@ class ContextualBenchmarkTests(unittest.TestCase):
             self.assertLessEqual(row['exploration_pence'], 1000)
             if row['scenario'] == 'missing-cost':
                 self.assertEqual(row['spend_pence'], 0)
+                self.assertEqual(row['oracle_expected_utility_pence'], 20000)
                 self.assertEqual(len(row['blocked_days']), 7)
                 self.assertTrue(all(d['reason'] == 'cost_unavailable' for d in row['blocked_days']))
             if not row['outcomes']['comparison_available']:
