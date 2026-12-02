@@ -1,0 +1,47 @@
+# Contextual ranking and allocation benchmark
+
+Issue #140 follows merged PR #146. This is an offline research/evaluation command,
+not an allocation tool in the campaign runtime. It tests the current native
+read-only ranking over authored catalog rows and existing comparison creatives.
+It does not install four new ad variants or change instruction-beta-v1.
+
+The donor is gtm-agent-platform `6bdf118bc69534ca1debd0d39f01f37d567ad9ad`,
+`decisioning.py` and contextual benchmark v2. Recover its full-cell/day coverage
+and allocation-prefix sampling corrections. Adapt its platform identities and
+reward hash to the native ranking and qualified-demo-action/v1 contract. Do not
+copy platform bootstrap, storage, provider wiring or approval behavior.
+
+## Boundaries and acceptance
+
+- Freeze simulation input from a genuine native ranking artifact. Every row is
+  explicitly authored synthetic. Bind native source identity and contract hash.
+  Independently authored hypothetical prices are simulation inputs, never quotes.
+- Keep truth/expected relevance in the evaluator, outside ranker and allocator
+  inputs. Compare rules with an authored response fixture and experimental Bayesian
+  policy; an authored response is not measured model quality.
+- Traffic and response learning require the entire frozen cell/day membership,
+  with separate exposure/response completeness and closed-day/maturity gates.
+  Unknown/missing reports cannot refund spend, become failures or update response
+  support. Simulation support is never real participant support.
+- Deduplicate exact evidence; reject conflicting, foreign, changed-cost, invalid
+  count and v1 allocation histories. Preserve identical conditional choices and
+  probabilities across split/reordered/duplicate-history continuations.
+- Seven days; synthetic GBP-pence budgets 10,000 total, 2,000/day, 1,000 exploratory;
+  100 hypothetical impressions/allocation; 500 synthetic pence/success; epsilon .1.
+  Missing costs block. Negative expected utility may lead the oracle to spend zero.
+- Version and pin authored corpus: development and held-out relevance cases; 32
+  held-out seeds × six scenarios × three policies (576 allocation trials).
+  Cover stationary, drift, sparse/delayed, tracking gaps, missing costs and negative
+  utility. Report expected vs observed utility and oracle regret separately.
+- Suppress complete/aggregate certification on changed corpus/source, execution
+  failure, missing trials, network attempts or constraint violations. Keep partial
+  evidence and explicit not-run counts. No production policy promotion follows.
+- Default command remains keyless, uses temporary native SQLite/media, verifies
+  native tables unchanged by ranking and forbids external transport. No migration,
+  route, model tool, live effects, provider costs or deployment is installed.
+
+Implementation owners: pure synthetic policy in
+`campaign_agent/domain/contextual_allocation.py`; evaluator/fixture and pinned
+corpus under `scripts`/`examples`; regression tests at the respective boundaries.
+The two native comparison creative contexts remain the candidates. Consequently
+results are not numerically interchangeable with the donor's four-variant study.
