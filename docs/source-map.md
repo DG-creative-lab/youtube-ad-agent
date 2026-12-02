@@ -11,6 +11,8 @@ explicitly installs the offline service and shared foreground ledger bridge;
 web/runtime factories do not install it. The pinned eight-case corpus is
 `examples/contextual-model-ranking.v1.json`; native regressions are in
 `tests/test_contextual_model_evaluation.py`.
+Both evaluation runners share private artifact helpers in
+`scripts/evaluation_artifacts.py`; CLI compatibility aliases remain available.
 
 The [private trusted-task rehearsal](trusted-task-measurement.md) is owned by
 `domain/task_measurement.py` (binding and complete-cohort rules),

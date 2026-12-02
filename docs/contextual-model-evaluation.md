@@ -52,6 +52,8 @@ enable contextual ranking inference.
 - `scripts/contextual_model_evaluation.py` owns plans, source validation, batch
   stopping and reports. `capability_grading.py` independently grades relevance
   against the eight authored tasks in `contextual-model-ranking.v1.json`.
+  `scripts/evaluation_artifacts.py` owns the unchanged exclusive private-file,
+  checkpoint and redaction helpers shared with the existing capability runner.
 
 The feedback loop is: authored catalog/current creatives → frozen prompt →
 shared foreground reservation/dispatch/receipt → validated ranking → independent

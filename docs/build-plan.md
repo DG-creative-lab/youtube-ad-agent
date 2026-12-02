@@ -5,7 +5,7 @@
 PR #148 was human-merged at `557c683c05457fe8e9f4ee7ce0bb8e4e6c38cf6e`.
 The next slice adds [offline model-ranking evaluation](contextual-model-evaluation.md)
 through the existing capability evaluator, native run records and foreground
-inference ledger. Eight independently authored development/holdout cases bind
+inference ledger. Eight authored development/holdout cases with independent labels bind
 exact candidate/request/source identities. Authored responses exercise parsing,
 grading, billing stop conditions and keyless receipt recovery without a genuine
 model/provider call. No live ranking command or public tool is installed.

@@ -20,6 +20,7 @@ from campaign_agent.ports.inference import model_id
 from scripts.capability_grading import digest, contextual_relevance_grade
 from scripts.evaluate_agent_behavior import unique_fields
 from scripts.evaluate_demo_release import offline_guard
+from scripts.evaluation_artifacts import private_directory, checkpoint, write_new
 from scripts.evaluate_youtube_contextual import source_state, task_result
 from scripts.youtube_contextual_fixture import seed_native_campaign
 
@@ -136,7 +137,6 @@ def _selection(providers, context, access):
 
 
 def rehearse(plan, output, *, transport=None):
-    from scripts.evaluate_live_capability import private_directory, checkpoint, write_new
     validate_plan(plan)
     if plan['model'] != FIXTURE_MODEL:
         raise ValueError('ranking_live_execution_not_installed')

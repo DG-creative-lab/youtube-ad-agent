@@ -144,6 +144,7 @@
     "scripts/evaluate_demo_release.py": "support",
     "scripts/evaluate_live_capability.py": "support",
     "scripts/evaluate_youtube_contextual.py": "support",
+    "scripts/evaluation_artifacts.py": "support",
     "scripts/google_ads_sandbox.py": "inbound",
     "scripts/hosted_access_fixture.py": "bootstrap",
     "scripts/placement_review.py": "bootstrap",
