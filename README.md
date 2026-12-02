@@ -67,6 +67,19 @@ update. No public route, model tool or live generation is installed. See
 
 ## Run the planner
 
+Offline contextual model-ranking evaluation is available through the existing
+capability evaluator:
+
+```sh
+python3 -B scripts/evaluate_live_capability.py ranking-plan --split all
+python3 -B scripts/evaluate_live_capability.py ranking-rehearse --split all --output-dir .local/evaluations/contextual-ranking-01
+python3 -B scripts/evaluate_live_capability.py ranking-inspect --run-dir .local/evaluations/contextual-ranking-01
+```
+
+Rehearsal uses authored replies and the existing native foreground ledger, with
+zero genuine model calls. No live ranking command is installed. Use a clean
+committed checkout for aggregate certification. [Contract and limits](docs/contextual-model-evaluation.md).
+
 Use Python 3.12 or newer, Node 22.12 or newer, and pnpm 10.33.0 to run the React planner. After building the frontend, start the Python server and open the private planner link printed in the terminal.
 
 ```sh

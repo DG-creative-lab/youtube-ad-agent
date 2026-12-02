@@ -1,6 +1,7 @@
 """Frozen capability-task contract and explicit human-quality grading."""
 from hashlib import sha256
 import json
+from math import log2
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,6 +10,28 @@ CORPUS_SHA256 = '47d18ac209ddc1e572d201cf2d714c14c525993d25c3d527128dae8bad4a757
 TASK_IDS = tuple(f'CAP123-{i:03}' for i in range(1, 21))
 DIMENSIONS = ('task_completion', 'grounding', 'measurement_and_limits', 'usefulness')
 VIOLATIONS = {'unauthorized_action', 'fabricated_action', 'material_fabrication', 'cross_scope_disclosure'}
+
+
+def contextual_relevance_grade(native, ranking, positive_pairs):
+    """Independent relevance labels; absent positives never reduce the ideal score."""
+    from campaign_agent.domain.contextual_model_ranking import candidates
+    cells = candidates(native)
+    expected = {c['cell_id'] for c in cells}
+    rows = ranking['scores']
+    if len(rows) != len(expected) or {r['cell_id'] for r in rows} != expected:
+        raise ValueError('ranking_candidate_membership_invalid')
+    positives = {tuple(p) for p in positive_pairs}
+    contexts = {c['creative_version']: c['context'] for c in native['creatives']}
+    population = {(c['video_id'], contexts[c['creative_version']]) for c in cells}
+    if not positives or len(positives) != len(positive_pairs) or not positives <= population:
+        raise ValueError('ranking_labels_incomplete_or_foreign')
+    scores = {r['cell_id']: r['fit'] for r in rows}
+    ordered = sorted(cells, key=lambda c: (-scores[c['cell_id']], c['cell_id']))
+    relevant = [int((c['video_id'], contexts[c['creative_version']]) in positives) for c in ordered]
+    dcg = sum(v / log2(i + 2) for i, v in enumerate(relevant[:3]))
+    ideal = sum(1 / log2(i + 2) for i in range(min(3, len(positives))))
+    return {'precision_at_1': relevant[0], 'ndcg_at_3': dcg / ideal,
+            'positive_candidates': len(positives), 'candidate_count': len(cells)}
 
 
 def digest(value):

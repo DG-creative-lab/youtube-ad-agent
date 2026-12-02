@@ -1,5 +1,17 @@
 # Campaign agent build plan
 
+## Contextual model evaluation · #142
+
+PR #148 was human-merged at `557c683c05457fe8e9f4ee7ce0bb8e4e6c38cf6e`.
+The next slice adds [offline model-ranking evaluation](contextual-model-evaluation.md)
+through the existing capability evaluator, native run records and foreground
+inference ledger. Eight independently authored development/holdout cases bind
+exact candidate/request/source identities. Authored responses exercise parsing,
+grading, billing stop conditions and keyless receipt recovery without a genuine
+model/provider call. No live ranking command or public tool is installed.
+The user requested direct work without subagents. Human merge and genuine model
+quality/cost sampling remain separate.
+
 ## Private trusted task measurement · #141
 
 PR #147 was human-merged at `13eda8e298bfc7ad7be109e259a1366d1e31cfd6`.

@@ -433,8 +433,38 @@ def main(argv=None):
     command = sub.add_parser('compare')
     command.add_argument('--baseline', type=Path, required=True)
     command.add_argument('--candidate', type=Path, required=True)
+    for name in ('ranking-plan', 'ranking-rehearse'):
+        command = sub.add_parser(name, help='Offline contextual relevance evaluation; no live calls.')
+        command.add_argument('--split', choices=('development', 'holdout', 'all'), default='development')
+        command.add_argument('--case', action='append', dest='cases')
+        command.add_argument('--model', default='fixture/tool-model')
+        if name == 'ranking-plan':
+            command.add_argument('--output', type=Path)
+        else:
+            command.add_argument('--output-dir', type=Path, required=True)
+    command = sub.add_parser('ranking-inspect', help='Read saved native receipts without inference.')
+    command.add_argument('--run-dir', type=Path, required=True)
+    command = sub.add_parser('ranking-compare', help='Compare independently inspected offline batches.')
+    command.add_argument('--baseline-dir', type=Path, required=True)
+    command.add_argument('--candidate-dir', type=Path, required=True)
     args = parser.parse_args(['plan'] if argv == [] or argv is None and len(sys.argv) == 1 else argv)
     try:
+        if args.command.startswith('ranking-'):
+            from scripts import contextual_model_evaluation as contextual
+            if args.command == 'ranking-plan':
+                value = contextual.make_plan(args.model, args.split, args.cases)
+                if args.output:
+                    write_new(args.output, value)
+            elif args.command == 'ranking-rehearse':
+                plan = contextual.make_plan(args.model, args.split, args.cases)
+                value = contextual.rehearse(plan, args.output_dir)
+            elif args.command == 'ranking-inspect':
+                value = contextual.inspect_sample(args.run_dir)
+            else:
+                value = contextual.compare([contextual.inspect_sample(args.baseline_dir),
+                                            contextual.inspect_sample(args.candidate_dir)])
+            print(json.dumps(value, indent=2, sort_keys=True))
+            return 1 if value.get('complete') is False else 0
         corpus = grading.load_corpus()
         if args.command in ('plan', 'run-live'):
             plan = build_plan(corpus, args.split, args.cases, args.trials, args.model, args.max_run_cost_usd, args.max_total_cost_usd)

@@ -11,6 +11,7 @@ from campaign_agent.ports.evidence import EvidenceReader, EvidenceWriter
 from campaign_agent.ports.planning import STRUCTURED_MAX_OUTPUT_TOKENS
 from campaign_agent.creatives import render_instruction_choices
 from campaign_agent.domain.errors import PackageConflict
+from campaign_agent.domain.contextual_model_ranking import EVALUATION_REQUEST
 from campaign_agent.placements import read_catalog, rule_assignment
 from campaign_agent.handoff import package_fingerprint
 from campaign_agent.instruction_tests import ASSESSMENT_VERSION, recorded_assessment
@@ -59,6 +60,7 @@ class AgentRuntime:
                  run_storage: AgentRunStorage, new_run_id: Callable[[], str]):
         self.foreground = None
         self.contextual_recommendations = None
+        self.contextual_evaluation = None
         self.web = web
         self.structured_foreground_compatible = False
         self.operator = drafts.operator
@@ -260,6 +262,8 @@ class AgentRuntime:
             with self._run_storage.write() as unit:
                 runs = unit.runs
                 request, status = self._owned_run_from(runs, run_id)
+                if request == EVALUATION_REQUEST:
+                    raise ValueError('Use the private contextual evaluation command.')
                 if (self.foreground and status != "running") or status in {"ready_for_review", "waiting_for_evidence"}:
                     return self._read_run(runs, run_id)
                 history = self._step_history(runs, run_id)
@@ -434,6 +438,10 @@ class AgentRuntime:
         return True
 
     def _inference_context_from(self, evidence: EvidenceReader, request, source):
+        if request == EVALUATION_REQUEST:
+            if self.contextual_evaluation is None:
+                raise ValueError('Contextual evaluation is unavailable in this composition.')
+            return self.contextual_evaluation.current_context(source)
         if request == REVIEW_TEST_REQUEST:
             self.instruction_tests.require_review_context_from(evidence, source)
             return source
