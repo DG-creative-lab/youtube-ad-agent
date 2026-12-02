@@ -1,10 +1,12 @@
 """Native read-only proposals, source changes, scope and supported entrypoints."""
 from contextlib import closing, redirect_stdout
+from email.message import Message
 import io
 import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -17,6 +19,7 @@ from campaign_agent.access import LOCAL_CONTEXT, LOCAL_OPERATOR
 from campaign_agent.creatives import EXAMPLES
 from campaign_agent.domain.errors import PackageConflict
 from campaign_agent.agent.run import DEMO_REQUEST
+from scripts import placement_review
 
 
 CATALOG = [
@@ -146,6 +149,40 @@ class ContextualRankingTests(unittest.TestCase):
             self.assertEqual(planner_main(['--store', str(missing), 'rank', '--catalog-id', self.catalog,
                                           '--revision', '1']), 1)
         self.assertFalse(missing.exists())
+
+    def test_local_ranking_catalog_read_failure_returns_json_503_without_writes(self):
+        handler_type = placement_review.build_handler(
+            False, self.path, operator_token='authored-operator',
+            runtime_factory=lambda *args, **kwargs: self.runtime,
+            initialize=False, register_catalogs=False,
+        )
+
+        def get():
+            handler = handler_type.__new__(handler_type)
+            handler.server = SimpleNamespace(request_origin='http://127.0.0.1:8765', viewer_request=False)
+            handler.path = '/api/campaign/contextual-ranking?catalog_id=' + self.catalog + '&revision=1'
+            handler.command = 'GET'
+            handler.request_version = 'HTTP/1.0'
+            handler.requestline = 'GET ' + handler.path + ' HTTP/1.0'
+            handler.headers = Message()
+            handler.headers['Host'] = '127.0.0.1:8765'
+            handler.headers['X-Local-Operator'] = 'authored-operator'
+            handler.wfile = io.BytesIO()
+            handler.do_GET()
+            headers, body = handler.wfile.getvalue().split(b'\r\n\r\n', 1)
+            return headers, json.loads(body)
+
+        headers, _ = get()
+        self.assertIn(b'200 OK', headers)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('ALTER TABLE placement_catalogs RENAME TO unavailable_catalogs')
+        before = dump(self.path)
+        headers, body = get()
+        self.assertIn(b'503 Service Unavailable', headers)
+        self.assertIn(b'Content-Type: application/json', headers)
+        self.assertIn(b'Cache-Control: no-store', headers)
+        self.assertEqual(body, {'error': 'Could not load contextual ranking.'})
+        self.assertEqual(dump(self.path), before)
 
     def test_catalogue_describes_installed_read_without_advertising_a_model_tool(self):
         rows = {c['id']: c for c in self.runtime.capabilities()['capabilities']}

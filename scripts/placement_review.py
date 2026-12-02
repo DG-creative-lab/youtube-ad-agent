@@ -583,7 +583,7 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                     self.send(404, {'error': 'Contextual ranking is unavailable in this mode.'})
                 except (ValueError, TypeError):
                     self.send(400, {'error': 'Use a current revision, scoped catalog and available media.'})
-                except (sqlite3.Error, StorageError):
+                except (sqlite3.Error, StorageError, CatalogStorageError):
                     self.send(503, {'error': 'Could not load contextual ranking.'})
                 else:
                     self.send(200, result)
