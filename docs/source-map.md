@@ -1,5 +1,15 @@
 # Source-code map
 
+The [offline contextual benchmark](contextual-benchmark.md) is owned by
+`domain/contextual_allocation.py` (pure synthetic policy),
+`scripts/youtube_contextual_fixture.py` (temporary native authored inputs) and
+`scripts/evaluate_youtube_contextual.py` (independent grading, hidden truth,
+oracle and guarded report). The frozen corpus is
+`examples/youtube-contextual-benchmark.v2.json`; its regressions live in
+`tests/test_contextual_allocation.py` and `tests/test_contextual_benchmark.py`.
+This command is not installed in runtime routes, tools, budget journals or the
+instruction-beta-v1 experiment.
+
 The [read-only contextual ranking slice](contextual-ranking.md) is owned by
 `domain/contextual_ranking.py`, `ports/contextual_ranking.py` and
 `application/contextual_ranking.py`. `bootstrap/runtime.py` supplies existing

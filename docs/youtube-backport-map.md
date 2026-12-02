@@ -6,8 +6,10 @@ The initial investigation below is retained against its named baselines. The
 checkout has since been reconciled onto `feature/qualified-actions-contextual-ranking`
 from YouTube main `2d4e60d`. [#139](https://github.com/DG-creative-lab/youtube-ad-agent/issues/139)
 implements YB-01 and the smallest rules-only YB-02 through the
-[qualified-action/ranking contract](contextual-ranking.md). It is pending review
-and human merge; the donor allocator, generation and task collection are not installed.
+[qualified-action/ranking contract](contextual-ranking.md). It was human-merged in PR #146 at `fce07a43c50839e6fd568fc9226ad393ee4609bd`.
+Issue #140 now adapts the [offline contextual benchmark](contextual-benchmark.md)
+into a separate feature branch. Production allocation, generation and task
+collection remain uninstalled.
 
 | Package | Tracker | Dependency |
 | --- | --- | --- |

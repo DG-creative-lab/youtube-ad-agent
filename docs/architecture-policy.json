@@ -64,6 +64,7 @@
     "campaign_agent/delivery_next_test.py": "application",
     "campaign_agent/domain/__init__.py": "marker",
     "campaign_agent/domain/access_binding.py": "domain",
+    "campaign_agent/domain/contextual_allocation.py": "domain",
     "campaign_agent/domain/contextual_ranking.py": "domain",
     "campaign_agent/domain/delivery_next_test.py": "domain",
     "campaign_agent/domain/errors.py": "domain",
@@ -129,11 +130,13 @@
     "scripts/evaluate_agent_behavior.py": "support",
     "scripts/evaluate_demo_release.py": "support",
     "scripts/evaluate_live_capability.py": "support",
+    "scripts/evaluate_youtube_contextual.py": "support",
     "scripts/google_ads_sandbox.py": "inbound",
     "scripts/hosted_access_fixture.py": "bootstrap",
     "scripts/placement_review.py": "bootstrap",
     "scripts/prepare_openai_samples.py": "developer_tool",
     "scripts/prepare_viewer_media.py": "developer_tool",
-    "scripts/product_storage.py": "inbound"
+    "scripts/product_storage.py": "inbound",
+    "scripts/youtube_contextual_fixture.py": "support"
   }
 }

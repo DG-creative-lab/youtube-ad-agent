@@ -1,5 +1,16 @@
 # Campaign agent build plan
 
+## Contextual evaluation · #140
+
+PR #146 was human-merged at `fce07a43c50839e6fd568fc9226ad393ee4609bd`.
+The next slice recovers an offline contextual benchmark and corrected synthetic
+allocation v2 over native current comparison creatives. Its
+[acceptance and boundaries](contextual-benchmark.md) require independent relevance
+labels, hidden response truth, no-spend oracle, complete cell/day evidence and
+partition-stable sampling. All production allocation and real support remain
+unavailable; instruction learning is unchanged. Review, verification and human
+merge apply separately to this feature branch.
+
 ## Standalone backports · 2 December 2026
 
 The owner retained an independent YouTube product. [Epic #138](https://github.com/DG-creative-lab/youtube-ad-agent/issues/138)

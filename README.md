@@ -30,6 +30,23 @@ Public viewers cannot call it. No model tool or planner prompt was added.
 See [the contract and acceptance](docs/contextual-ranking.md) and
 [remaining backports](https://github.com/DG-creative-lab/youtube-ad-agent/issues/138).
 
+## Offline contextual benchmark
+
+Evaluate the native read-only ranking and experimental synthetic allocation
+policies without a key or campaign write:
+
+```sh
+python3 -B scripts/evaluate_youtube_contextual.py --output /tmp/youtube-contextual.json
+```
+
+Run from a clean committed checkout for a certifiable complete report. The
+versioned corpus covers relevance plus 576 authored allocation trials: changing
+responses, delayed/sparse reports, tracking gaps, missing prices and negative
+utility. Its hypothetical GBP-pence prices and known-truth oracle are simulation
+assumptions. Results cannot promote a production policy or establish real model
+quality, participant support or commercial returns. See
+[the benchmark contract](docs/contextual-benchmark.md).
+
 ## Run the planner
 
 Use Python 3.12 or newer, Node 22.12 or newer, and pnpm 10.33.0 to run the React planner. After building the frontend, start the Python server and open the private planner link printed in the terminal.
