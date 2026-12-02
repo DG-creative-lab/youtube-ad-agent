@@ -52,12 +52,19 @@ def grade_ranking(frozen, ranking, positive_pairs):
     scores = {row['cell_id']: row['fit'] for row in ranking['scores']}
     ordered = sorted(frozen['candidates'], key=lambda cell: (-scores[cell['id']], cell['id']))
     relevant = [int((cell['video_id'], cell['context']) in positives) for cell in ordered]
-    ideal = sorted(relevant, reverse=True)
     dcg = sum(value / log2(index + 2) for index, value in enumerate(relevant[:3]))
-    idcg = sum(value / log2(index + 2) for index, value in enumerate(ideal[:3]))
+    # A missing positive must not shrink the ideal denominator with the result.
+    idcg = sum(1 / log2(index + 2) for index in range(min(3, len(positives))))
     return {'precision_at_1': relevant[0] if relevant else 0,
             'ndcg_at_3': dcg / idcg if idcg else None,
-            'candidate_count': len(ordered), 'positive_candidates': sum(relevant)}
+            'candidate_count': len(ordered), 'positive_candidates': len(positives),
+            'returned_positive_candidates': sum(relevant)}
+
+
+def require_candidate_membership(candidates, expected):
+    actual = [(c['video_id'], c['creative_version'], c['context']) for c in candidates]
+    if len(actual) != len(expected) or set(actual) != expected:
+        raise ValueError('Benchmark candidate membership differs from authored catalog and current creatives.')
 
 
 def authored_ranking(frozen, native):
@@ -185,6 +192,14 @@ def simulate(frozen, ranking, scenario, policy, seed, *, video_topics, retain_tr
 def task_result(task):
     with native_campaign(task['catalog_rows']) as (runtime, catalog, path):
         before = native_snapshot(path)
+        # Use saved source facts, independently of contextual input/ranking output.
+        draft = runtime.drafts.read()
+        examples = {e.ref: e for e in runtime.drafts.examples}
+        creatives = [(context, examples[brief['destination_ref'] + '-v1'].creative_ref,
+                      examples[brief['destination_ref'] + '-v1'].ref)
+                     for context, brief in draft['brief']['contexts'].items()]
+        expected = {(row['video_id'], version, context)
+                    for row in task['catalog_rows'] for context, version, _ in creatives}
         started = time.perf_counter()
         native = runtime.rank_contextual_creatives(catalog, 1)
         replay = runtime.rank_contextual_creatives(catalog, 1)
@@ -193,15 +208,25 @@ def task_result(task):
             raise AssertionError('Native ranking changed state or failed replay')
         if native['provider_effects'] or native['participant_support']:
             raise AssertionError('Native ranking claimed effects or participant support')
+        returned_creatives = [(c['context'], c['creative_version'], c['comparison_version'])
+                              for c in native['input']['creatives']]
+        if (sorted(native['input']['placements'], key=lambda r: r['video_id'])
+                != sorted(task['catalog_rows'], key=lambda r: r['video_id'])
+                or len(returned_creatives) != len(creatives)
+                or set(returned_creatives) != set(creatives)):
+            raise ValueError('Native candidate membership differs from authored catalog and current creatives.')
+        require_candidate_membership(native['pairs'], expected)
         costs = {pair['id']: 50 if pair['context'] == 'video-editing' else 100
                  for pair in native['pairs']}
         frozen = simulation_input(native, costs)
+        require_candidate_membership(frozen['candidates'], expected)
         ranking, fixture = rules_ranking(frozen), authored_ranking(frozen, native)
         return {'id': task['id'], 'split': task['split'],
                 'rules_relevance': grade_ranking(frozen, ranking, task['positive_pairs']),
                 'fixture_conformance': grade_ranking(frozen, fixture, task['positive_pairs']),
                 'model_semantic_quality': 'not_evaluated_authored_response_only',
                 'latency_seconds': elapsed, 'native_state_unchanged': True,
+                'candidate_membership_verified': True,
                 'recorded_model_calls': 0, 'native_ranking': native,
                 'recommendation': {'input': frozen, 'ranking': ranking, 'fixture': fixture}}
 

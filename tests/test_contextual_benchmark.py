@@ -1,6 +1,7 @@
 """Independent native relevance and truthful synthetic evaluation evidence."""
 from copy import deepcopy
 import json
+from math import log2
 from pathlib import Path
 import socket
 from tempfile import TemporaryDirectory
@@ -46,6 +47,64 @@ class ContextualBenchmarkTests(unittest.TestCase):
         grade = evaluation.grade_ranking(self.frozen, ranking, self.task['positive_pairs'])
         self.assertEqual(grade['precision_at_1'], 0)
         self.assertEqual(grade['ndcg_at_3'], 0)
+
+    def test_missing_positive_remains_in_the_ideal_relevance_denominator(self):
+        frozen = deepcopy(self.frozen)
+        frozen['candidates'] = [c for c in frozen['candidates'] if c['video_id'] != 'BENCH000002']
+        frozen['id'] = 'simulation_input_' + evaluation.digest({
+            k: v for k, v in frozen.items() if k != 'id'})
+        grade = evaluation.grade_ranking(frozen, rules_ranking(frozen), self.task['positive_pairs'])
+        self.assertEqual(grade['precision_at_1'], 1)
+        self.assertAlmostEqual(grade['ndcg_at_3'], 1 / (1 + 1 / log2(3)))
+        self.assertEqual(grade['positive_candidates'], 2)
+
+    def test_omitted_best_video_cannot_certify_trials_or_shrink_the_oracle(self):
+        real = contextual_ranking.contextual_input
+        def omit_video(**kwargs):
+            kwargs['catalog_rows'] = [r for r in kwargs['catalog_rows'] if r['video_id'] != 'BENCH000002']
+            return real(**kwargs)
+        identity = evaluation.source_state() | {'dirty': False}
+        with patch.object(contextual_ranking, 'contextual_input', side_effect=omit_video), \
+             patch.object(evaluation, 'source_state', return_value=identity), \
+             patch.object(evaluation, 'IMPORTED_SOURCE', identity), \
+             patch.object(evaluation, 'simulate', wraps=evaluation.simulate) as simulate:
+            report = evaluation.run()
+        self.assertFalse(report['certified'])
+        self.assertFalse(report['passed'])
+        self.assertEqual(report['execution_error'], 'ValueError')
+        self.assertEqual(len(report['trials']), 0)
+        self.assertEqual(report['not_run_trials'], 576)
+        self.assertFalse(report['decision']['complete_held_out_comparison'])
+        simulate.assert_not_called()
+
+    def test_authored_negative_rows_and_current_creatives_are_required_independently(self):
+        real = contextual_ranking.contextual_input
+        for omitted in ('negative_video', 'creative'):
+            def omit(**kwargs):
+                if omitted == 'negative_video':
+                    kwargs['catalog_rows'] = [r for r in kwargs['catalog_rows']
+                                              if r['video_id'] != 'BENCH000099']
+                else:
+                    kwargs['package'] = deepcopy(kwargs['package'])
+                    kwargs['package']['groups'] = [g for g in kwargs['package']['groups']
+                                                    if g['context'] != 'audiobook']
+                return real(**kwargs)
+            with self.subTest(omitted=omitted), \
+                 patch.object(contextual_ranking, 'contextual_input', side_effect=omit), \
+                 self.assertRaisesRegex(ValueError, 'candidate membership'):
+                evaluation.task_result(self.corpus['tasks'][0])
+
+    def test_simulation_adapter_cannot_drop_candidates_after_native_validation(self):
+        real = evaluation.simulation_input
+        def omit(*args, **kwargs):
+            frozen = real(*args, **kwargs)
+            frozen['candidates'] = [c for c in frozen['candidates'] if c['video_id'] != 'BENCH000002']
+            frozen['id'] = 'simulation_input_' + evaluation.digest({
+                k: v for k, v in frozen.items() if k != 'id'})
+            return frozen
+        with patch.object(evaluation, 'simulation_input', side_effect=omit), \
+             self.assertRaisesRegex(ValueError, 'candidate membership'):
+            evaluation.task_result(self.task)
 
     def test_native_wrong_ranking_is_observable_not_a_self_graded_fixture(self):
         real = contextual_ranking.rank_contextual_input

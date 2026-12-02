@@ -59,6 +59,14 @@ changes and attempted network/provider operations fail the run even if a caller
 catches an exception. The normal command uses temporary authored database/media
 and writes only the requested report.
 
+Before grading or simulation, the evaluator independently checks the full
+authored catalog against the native input and compares creative versions with
+the saved campaign's destination references. Both native and simulation
+candidates must equal that complete video/creative cross product. Missing
+positives, negatives or creatives invalidate the run before a smaller oracle
+can be evaluated. Ideal relevance uses all authored positives, including any
+absent from a returned ranking.
+
 Treat policy promotion as a separate decision: stationary improvement alone
 cannot outweigh regressions across the predeclared scenarios. Even a passing
 candidate only informs the next offline iteration; production promotion remains
