@@ -1,5 +1,18 @@
 # Source-code map
 
+The [private trusted-task rehearsal](trusted-task-measurement.md) is owned by
+`domain/task_measurement.py` (binding and complete-cohort rules),
+`application/task_measurement.py` (authority, deduplication, dispatch and recovery),
+`ports/task_measurement.py` (typed records/provider interfaces),
+`adapters/sqlite_task_measurement.py` and `sqlite_task_measurement_schema.py`
+(native records/migration 5), `adapters/fake_task_measurement.py` (test tone and
+bounded WAV verifier), and `bootstrap/task_measurement.py` (explicit private
+composition). `scripts/rehearse_task_measurement.py` exercises/reopens the saved
+walkthrough; `tests/test_trusted_task_measurement.py` owns its boundary regressions.
+The retained `migrations.py` backup/recovery registry mirrors native migration 5
+with an exact parity test until its staged native adoption. Existing web routes,
+agent tools, instruction experiments and qualified-action contract bytes stay unchanged.
+
 The [offline contextual benchmark](contextual-benchmark.md) is owned by
 `domain/contextual_allocation.py` (pure synthetic policy),
 `scripts/youtube_contextual_fixture.py` (temporary native authored inputs) and

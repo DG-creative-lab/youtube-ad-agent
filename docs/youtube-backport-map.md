@@ -7,9 +7,10 @@ checkout has since been reconciled onto `feature/qualified-actions-contextual-ra
 from YouTube main `2d4e60d`. [#139](https://github.com/DG-creative-lab/youtube-ad-agent/issues/139)
 implements YB-01 and the smallest rules-only YB-02 through the
 [qualified-action/ranking contract](contextual-ranking.md). It was human-merged in PR #146 at `fce07a43c50839e6fd568fc9226ad393ee4609bd`.
-Issue #140 now adapts the [offline contextual benchmark](contextual-benchmark.md)
-into a separate feature branch. Production allocation, generation and task
-collection remain uninstalled.
+Issue #140 was human-merged in PR #147 at
+`13eda8e298bfc7ad7be109e259a1366d1e31cfd6`. Issue #141 now adapts the
+[private trusted-task rehearsal](trusted-task-measurement.md) on its own branch.
+Production allocation, real generation and participant collection remain uninstalled.
 
 | Package | Tracker | Dependency |
 | --- | --- | --- |

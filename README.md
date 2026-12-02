@@ -47,6 +47,24 @@ assumptions. Results cannot promote a production policy or establish real model
 quality, participant support or commercial returns. See
 [the benchmark contract](docs/contextual-benchmark.md).
 
+## Private trusted-task rehearsal
+
+Rehearse server-bound arrivals, one requested job per assignment, verified output
+and observation-only recovery with a local fake provider:
+
+```sh
+python3 -B -m scripts.rehearse_task_measurement --root /tmp/youtube-task-rehearsal
+python3 -B -m scripts.rehearse_task_measurement --root /tmp/youtube-task-rehearsal --inspect
+```
+
+Choose a new empty root and retain its whole contents for fake receipt recovery.
+The provider emits WAV test tones, never speech. The walkthrough records one
+success, one non-success and one unknown, then corrects the unknown by observing
+the same job without another submission. It adds native migration 5; snapshots
+remain private rehearsal evidence with zero participant support and no posterior
+update. No public route, model tool or live generation is installed. See
+[the state, authority and recovery contract](docs/trusted-task-measurement.md).
+
 ## Run the planner
 
 Use Python 3.12 or newer, Node 22.12 or newer, and pnpm 10.33.0 to run the React planner. After building the frontend, start the Python server and open the private planner link printed in the terminal.
