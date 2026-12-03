@@ -37,7 +37,7 @@ test('lost save acknowledgement reloads and recovers one original operation',asy
   await page.getByLabel('Campaign title',{exact:true}).fill('Saved despite a lost response');
   await page.route('**/api/campaign/edit',async route=>{await route.fetch();await route.abort();},{times:1});
   await page.getByRole('button',{name:'Save changes',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Recover original request'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Recover original request'})).toBeEnabled();
   expect((await state(request)).draft.revision).toBe(3);
   await page.reload();
   await expect(page.getByRole('button',{name:'Recover original request'})).toBeEnabled();
@@ -49,7 +49,7 @@ test('lost lifecycle acknowledgements recover the original approve, export and r
   for(const [action,label] of [['approve','Approve package'],['export','Export setup'],['revoke-approval','Revoke approval']]) {
     await page.route(`**/api/campaign/${action}`,async route=>{await route.fetch();await route.abort();},{times:1});
     await page.getByRole('button',{name:label,exact:true}).click();
-    await expect(page.getByRole('button',{name:'Recover original request'})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Recover original request'})).toBeEnabled();
     await page.reload();
     if(action==='export') {
       const downloaded=page.waitForEvent('download');
@@ -68,7 +68,7 @@ test('a retained edit cannot move to a different same-origin store',async({page,
   await page.getByLabel('Campaign title',{exact:true}).fill('Must remain in the original store');
   await page.route('**/api/campaign/edit',async route=>{await route.fetch();await route.abort();},{times:1});
   await page.getByRole('button',{name:'Save changes',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Recover original request'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Recover original request'})).toBeEnabled();
   await request.post('/__test/swap',{headers});
   await page.reload();
   await expect(page.getByText('This request belongs to a different store or workspace. Recovery is blocked.')).toBeVisible();
