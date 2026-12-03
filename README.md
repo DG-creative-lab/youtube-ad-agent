@@ -101,6 +101,13 @@ In the campaign workspace, review the setup, preview the bundled cuts and choose
 
 To rehearse campaign creation, ask **“Validate the campaign setup”** in chat or choose **Validate paused setup** in **Campaign setup**. Review the simulated account, creative groups, destinations and placement IDs, then choose **Approve and create paused campaign**. The workspace shows the separately saved provider read-back and simulated resource IDs. If creation is uncertain, **Check provider read-back** checks for that same operation. This flow uses the local simulated provider and a zero budget.
 
+Package approvals now use a versioned seven-day validity policy. The existing
+local/staff application commands support explicit revocation, deliberate
+re-approval and safe approval/export retries; current scope, content/media and
+authority are rechecked before a saved result is returned. Legacy snapshots stay
+readable and require fresh review before another export. New review UI controls
+follow in #144. See [the command and compatibility contract](docs/package-approval-lifecycle.md).
+
 ### Portable demo walkthrough
 
 The portable demo uses bundled media, recorded agent responses and an authored delivery scenario. It needs no provider credentials or media generation. The default database is `.local/portable-demo.sqlite3`. Use `--draft-db` with a new path for a fresh run.

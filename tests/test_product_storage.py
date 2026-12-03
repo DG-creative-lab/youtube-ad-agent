@@ -63,7 +63,14 @@ class ProductStorageTests(unittest.TestCase):
         return case
 
     def test_unversioned_learning_history_migrates_and_restores_exactly(self):
-        with patch('campaign_agent.adapters.sqlite_workspace_admission.migrate', side_effect=legacy_ownership):
+        def author_old_history(db):
+            legacy_ownership(db)
+            # The current walkthrough needs its validity records while authoring
+            # the fixture. Strip these before capturing the pre-policy database.
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='package_approval_grants'").fetchone():
+                for sql in migrations.APPROVAL_LIFECYCLE_DDL:
+                    db.execute(sql)
+        with patch('campaign_agent.adapters.sqlite_workspace_admission.migrate', side_effect=author_old_history):
             learning = walkthrough(self.path)
             old = AgentRuntime(self.path, media_dir=DEMO_MEDIA_DIR)
             revision = learning['draft_revision']
@@ -71,6 +78,9 @@ class ProductStorageTests(unittest.TestCase):
             approved = old.drafts.approve_package('tts-sample', revision, fingerprint)
             setup = old.setup.validate('tts-sample', revision, fingerprint)
             old.setup.create('tts-sample', revision, fingerprint, setup['id'])
+        with closing(sqlite3.connect(self.path)) as db, db:
+            for table in ('package_approval_commands', 'package_approval_revocations', 'package_approval_grants'):
+                db.execute('DROP TABLE ' + table)
         before = rows(self.path)
         self.assertNotIn('product_schema_migrations', before)
         self.assertTrue(before['instruction_findings'])
@@ -85,7 +95,11 @@ class ProductStorageTests(unittest.TestCase):
             self.assertEqual(after[table], history, table)
         examples, media = store.catalog(LOCAL_CONTEXT.scope, catalog)
         reopened = AgentRuntime(self.path, media_dir=media, examples=examples)
-        self.assertEqual(reopened.drafts.review_package('tts-sample', revision), approved)
+        self.assertIsNone(reopened.drafts.review_package('tts-sample', revision)['approval'])
+        self.assertEqual(reopened.drafts.read_approved_package('tts-sample', revision, fingerprint)['package'],
+                         approved['package'])
+        approved = reopened.drafts.approve_package('tts-sample', revision, fingerprint)
+        after = rows(self.path)
         backup = self.directory / 'backup'
         backup_store(self.path, self.root, backup)
         restored = self.directory / 'restored'
@@ -96,7 +110,9 @@ class ProductStorageTests(unittest.TestCase):
         recovered_store = AssetStore(result['database'], result['assets'])
         examples, media = recovered_store.catalog(LOCAL_CONTEXT.scope, catalog)
         recovered = AgentRuntime(result['database'], examples=examples, media_dir=media)
-        self.assertEqual(recovered.drafts.review_package('tts-sample', revision), approved)
+        self.assertIsNone(recovered.drafts.review_package('tts-sample', revision)['approval'])
+        self.assertEqual(recovered.drafts.read_approved_package('tts-sample', revision, fingerprint)['package'],
+                         approved['package'])
         self.assertEqual(recovered.setup.read('tts-sample', revision, fingerprint)['status'], 'verified')
         for _, _, _, _, saved_hash, _, _, snapshot in restored_rows['campaign_package_approvals']:
             self.assertEqual(package_fingerprint(json.loads(snapshot)), saved_hash)
@@ -115,12 +131,12 @@ class ProductStorageTests(unittest.TestCase):
             barrier.wait(timeout=10)
             return migrate_path(self.path)
         with ThreadPoolExecutor(max_workers=3) as pool:
-            self.assertEqual(list(pool.map(lambda _: upgrade(), range(3))), [5, 5, 5])
+            self.assertEqual(list(pool.map(lambda _: upgrade(), range(3))), [6, 6, 6])
         prior = rows(self.path)
         migrate_path(self.path)
         self.assertEqual(rows(self.path), prior)
         with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("INSERT INTO product_schema_migrations(version,name,checksum) VALUES(6,'future','unknown')")
+            db.execute("INSERT INTO product_schema_migrations(version,name,checksum) VALUES(7,'future','unknown')")
         with self.assertRaises(SchemaConflict):
             migrate_path(self.path)
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -355,7 +371,10 @@ class ProductStorageTests(unittest.TestCase):
             staff.post('/fixture', json={'profile': 'reviewer-a'}, headers={'Origin': recovered.staff_origin})
             review = staff.get('/api/campaign/package', params={'revision': 2}).json()
             self.assertEqual(review['fingerprint'], args['fingerprint'])
-            self.assertEqual(review['approval']['actor_id'], 'gp-reviewer-a')
+            self.assertIsNone(review['approval'])
+            self.assertEqual(review['approval_state']['status'], 'authority_changed')
+            historical = staff.get('/api/campaign/package', params={'revision': 2, 'approval': args['fingerprint']}).json()
+            self.assertEqual(historical['approval']['actor_id'], 'gp-reviewer-a')
             staff.post('/fixture', json={'profile': 'buyer-b'}, headers={'Origin': recovered.staff_origin})
             self.assertEqual(staff.get('/api/campaign').json()['revision'], 1)
             self.assertEqual(staff.get('/api/agent/conversations').json(), [])

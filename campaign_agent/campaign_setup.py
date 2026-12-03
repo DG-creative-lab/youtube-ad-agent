@@ -156,7 +156,8 @@ class CampaignSetup:
             record = self._require_setup(records, key, setup_id)
             if record['status'] != 'validated':
                 return record
-            self.drafts.require_approved_from(records.drafts, campaign_id, revision, fingerprint)
+            package_approval = self.drafts.require_approved_from(records.drafts, campaign_id, revision, fingerprint)
+            package_approval_id = package_approval['approval']['id']
             self.drafts.require("youtube:setup.manage")
             self._require_current_destinations(records, key, record)
             record['approval'] = {'actor_id': self.drafts.operator.id, 'approved_at': datetime.now(timezone.utc).isoformat()}
@@ -165,11 +166,17 @@ class CampaignSetup:
             records.commit()
 
         try:
+            # Provider account and existing-operation lookups are read-only but
+            # may block. They must finish before final application consent.
+            self.provider.preflight_create(setup_id, record['plan'])
             self.drafts.require("youtube:setup.manage")
             # The journal reservation and a potentially slow access check are not
             # evidence that the exact saved destinations are still usable now.
             with self.storage.read() as records:
                 self._require_current_destinations(records, key, record)
+                current = self.drafts.require_approved_from(records.drafts, campaign_id, revision, fingerprint)
+                if current['approval']['id'] != package_approval_id:
+                    raise PackageConflict('The package approval changed. Review this setup again.')
         except Exception:
             # Only pre-dispatch checks ran: the provider call below has not started.
             self._release_undispatched(key, setup_id, record['approval'])

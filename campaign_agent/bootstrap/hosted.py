@@ -12,6 +12,7 @@ from campaign_agent.adapters.sqlite_viewer import SQLiteViewerStorage
 from campaign_agent.bootstrap.runtime import create_provider_sessions, create_runtime, create_viewer, draft_seed
 from campaign_agent.hosted import HostedApplication
 from campaign_agent.publications import Publications
+from campaign_agent.ports.drafts import ApprovalAuthority
 
 
 def initialize_hosted_storage(path):
@@ -30,9 +31,11 @@ def create_hosted_runtime(path, operator, *, context, campaign_id, access, **opt
 
 
 def create_hosted_application(path, sessions, client, assets, *, provider_metadata=None, provider_profiles=(),
-                              authority_factory=None, initialize=True, **options):
+                              authority_factory=None, approval_authority=None, initialize=True, **options):
     if authority_factory is None:
         authority_factory = partial(GateplaneAccess, campaign_access=SQLiteCampaignAccessStorage(path))
+    if approval_authority is None and isinstance(client, ApprovalAuthority):
+        approval_authority = client
     # Validate transport configuration before starting the store.
     providers = create_provider_sessions(path, initialize=False, metadata=provider_metadata,
                                          profiles=provider_profiles)
@@ -43,7 +46,8 @@ def create_hosted_application(path, sessions, client, assets, *, provider_metada
     )
     app = HostedApplication(path, sessions, client, assets, publications=publications,
                             provider_sessions=providers,
-                            authority_factory=authority_factory, runtime_factory=create_hosted_runtime,
+                            authority_factory=authority_factory,
+                            runtime_factory=partial(create_hosted_runtime, approval_authority=approval_authority),
                             provider_metadata=provider_metadata, **options)
     if initialize:
         initialize_hosted_storage(path)

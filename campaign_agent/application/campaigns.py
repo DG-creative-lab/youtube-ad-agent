@@ -8,6 +8,11 @@ import re
 from campaign_agent.ports.drafts import CampaignDraftReader, CampaignDraftRepository, CampaignDraftStorage, DraftReader, DraftRepository
 from campaign_agent.domain.errors import StaleDraft, PackageConflict
 from campaign_agent.domain.placements import VIDEO_ID
+from campaign_agent.domain.approvals import (ApprovalGrant, ApprovalRevocation, POLICY as APPROVAL_POLICY,
+    VALIDITY_SECONDS, clock_value, identity as approval_identity, metadata as approval_metadata,
+    revocation_metadata, status as approval_status)
+from campaign_agent.ports.access import AccessUnavailable
+from campaign_agent.ports.drafts import ApprovalAuthority
 from campaign_agent.access import LOCAL_CONTEXT, LOCAL_OPERATOR, require_access
 from campaign_agent.creatives import render_instruction_choices
 from campaign_agent import handoff
@@ -54,7 +59,8 @@ POLICY = {
 
 class CampaignDrafts:
     def __init__(self, live, operator, *, context, access, media_dir, storage: CampaignDraftStorage,
-                 new_id, campaign_id=None, examples=None):
+                 new_id, approval_clock, campaign_id=None, examples=None,
+                 approval_authority: ApprovalAuthority | None = None):
         self.operator = operator
         self.context = context
         self.scope = context.scope
@@ -62,6 +68,7 @@ class CampaignDrafts:
         self.media_dir = media_dir
         self._storage = storage
         self._new_id = new_id
+        self.approval_authority, self.approval_clock = approval_authority, approval_clock
         self.live = live
         if campaign_id is None and context != LOCAL_CONTEXT:
             raise ValueError("Choose a provisioned campaign for this workspace.")
@@ -113,10 +120,61 @@ class CampaignDrafts:
         package = sample_package(draft, self.media_dir, examples=self.examples)
         fingerprint = package_fingerprint(package)
         key = (*scope, revision, fingerprint)
-        row = records.approval_row(key)
-        approval = {"actor_id": row[0], "approved_at": row[1]} if row else None
+        approval, state = self.approval_from(records, key, package=package)
         return {"package": package, "fingerprint": fingerprint, "approval": approval,
-                "current_revision": latest["revision"], "blockers": package_blockers(package)}, key
+                "approval_state": state, "current_revision": latest["revision"], "blockers": package_blockers(package)}, key
+
+    def _approval_authority(self):
+        if self.approval_authority is None:
+            return None
+        try:
+            generation = self.approval_authority.approval_generation(self.context, self.campaign_id)
+        except (PermissionError, AccessUnavailable):
+            return None
+        if not isinstance(generation, str) or not generation or len(generation) > 4000:
+            return None
+        return package_fingerprint({'context': {'client': self.scope.client_id, 'brand': self.scope.brand_id,
+            'workspace': self.context.workspace_id, 'installation': self.context.installation_id},
+            'campaign': self.campaign_id, 'generation': generation})
+
+    def approval_from(self, records, key, *, legacy=None, package=None):
+        grants, revoked = records.approval_grants(key), records.approval_revocations(key)
+        matches = not grants or package is None or json.loads(grants[-1].snapshot) == package
+        legacy = records.approval_row(key) is not None if legacy is None else legacy
+        authority = self._approval_authority()
+        # Local authority observation may itself take time. Sample the clock
+        # after it, so a slow check cannot extend a grant's validity.
+        state = approval_status(grants, revoked, now=clock_value(self.approval_clock()),
+                                authority=authority, legacy=legacy)
+        if state == 'approved' and not matches:
+            raise PackageConflict('The approved snapshot does not match this package.')
+        head = grants[-1] if grants else None
+        return (approval_metadata(head) if state == 'approved' else None), {
+            'status': state, 'policy': APPROVAL_POLICY, 'head_id': head.id if head else None,
+            'grants': [approval_metadata(g) for g in grants],
+            'revocations': [revocation_metadata(r) for r in revoked]}
+
+    def _approval_request(self, records, key, operation, operation_id, payload):
+        if operation_id is None:
+            return None
+        approval_identity(operation_id)
+        row = records.approval_command(key[:3], self.operator.id, operation, operation_id)
+        if row is not None and row[0] != package_fingerprint(payload):
+            raise PackageConflict('This operation identity belongs to a different approval request.')
+        return json.loads(row[1]) if row else None
+
+    def _save_approval_request(self, records, key, operation, operation_id, payload, result):
+        if operation_id is not None:
+            records.append_approval_command(key[:3], self.operator.id, operation, operation_id,
+                                           package_fingerprint(payload), json.dumps(result))
+
+    def _finish_approval(self, records, campaign_id, revision, fingerprint, approval_id, capability):
+        self.require(capability)
+        current = self.require_approved_from(records, campaign_id, revision, fingerprint)
+        if current['approval']['id'] != approval_id:
+            raise PackageConflict('The approval changed. Review the current package.')
+        # No potentially blocking access check follows current consent.
+        return current
 
     def _approval_history(self, records: CampaignDraftReader, scope):
         return [
@@ -125,9 +183,20 @@ class CampaignDrafts:
             for revision, fingerprint, approved_at, available in records.approval_history(scope)
         ]
 
-    def read_approved_package(self, campaign_id, revision, fingerprint):
+    def read_approved_package(self, campaign_id, revision, fingerprint, *, approval_id=None):
         scope = self._package_scope(campaign_id, revision)
         with self._storage.read() as records:
+            if approval_id is not None:
+                approval_identity(approval_id)
+                self._require_owner(records)
+                key = (*scope, revision, fingerprint)
+                grant = next((g for g in records.approval_grants(key) if g.id == approval_id), None)
+                if grant is None:
+                    return None
+                return {'fingerprint': fingerprint, 'approval': approval_metadata(grant),
+                        'package': json.loads(grant.snapshot), 'historical': True,
+                        'revocations': [revocation_metadata(r) for r in records.approval_revocations(key)
+                                        if r.approval_id == approval_id]}
             return self._approved_snapshot(records, (*scope, revision, fingerprint))
 
     def read_approved_from(self, records: CampaignDraftReader, campaign_id, revision, fingerprint):
@@ -154,35 +223,97 @@ class CampaignDrafts:
         if review["blockers"]:
             raise PackageConflict(" ".join(review["blockers"]))
 
-    def approve_package(self, campaign_id, revision, fingerprint):
+    def approve_package(self, campaign_id, revision, fingerprint, *, operation_id=None, expected_approval_id=None):
+        payload = {'campaign_id': campaign_id, 'revision': revision, 'fingerprint': fingerprint,
+                   'expected_approval_id': expected_approval_id}
         with self._storage.write() as unit:
             records = unit.drafts
             self.require("youtube:campaign.approve")
             review, key = self._review_from(records, campaign_id, revision)
             self._require_current_package(review, revision, fingerprint)
-            if review["approval"] is None:
-                approved_at = datetime.now(timezone.utc).isoformat()
-                self.require("youtube:campaign.approve")
-                records.append_approval(key, self.operator.id, approved_at, json.dumps(review["package"]))
-                review["approval"] = {"actor_id": self.operator.id, "approved_at": approved_at}
+            old = self._approval_request(records, key, 'approve', operation_id, payload)
+            if old is not None:
+                self._finish_approval(records, campaign_id, revision, fingerprint,
+                                      old['approval']['id'], 'youtube:campaign.approve')
+                return old
+            if review['approval'] is None:
+                head = review['approval_state']['head_id']
+                if head is not None and (operation_id is None or expected_approval_id != head):
+                    raise PackageConflict('A new review must name the current approval and a new operation identity.')
+                if expected_approval_id != head:
+                    raise PackageConflict('The approval changed. Review the current package.')
+                authority = self._approval_authority()
+                if authority is None:
+                    raise AccessUnavailable('Current approval authority generation is unavailable.')
+                now = clock_value(self.approval_clock())
+                grant = ApprovalGrant(approval_identity(self._new_id()), head or '', APPROVAL_POLICY, self.operator.id,
+                                      now, now + VALIDITY_SECONDS, authority, json.dumps(review['package']))
+                records.append_approval_grant(key, grant)
+                # Preserve legacy approval bytes and snapshots; never overwrite
+                # a historical approval when adding a new validity generation.
+                if records.approval_snapshot_row(key) is None:
+                    records.append_approval(key, grant.actor_id, approval_metadata(grant)['approved_at'], grant.snapshot)
+                review, _ = self._review_from(records, campaign_id, revision)
+            elif expected_approval_id is not None and expected_approval_id != review['approval']['id']:
+                raise PackageConflict('The approval changed. Review the current package.')
+            if review['approval'] is None:
+                raise PackageConflict('Approval became invalid during review. Review the current package.')
             review["history"] = self._approval_history(records, key[:3])
+            self._finish_approval(records, campaign_id, revision, fingerprint, review['approval']['id'],
+                                  'youtube:campaign.approve')
+            self._save_approval_request(records, key, 'approve', operation_id, payload, review)
             unit.commit()
             return review
+
+    def revoke_package(self, campaign_id, revision, fingerprint, approval_id, operation_id, reason=''):
+        approval_identity(approval_id), approval_identity(operation_id)
+        if not isinstance(reason, str) or len(reason) > 500:
+            raise ValueError('Use a revocation reason of at most 500 characters.')
+        key = (*self._package_scope(campaign_id, revision), revision, fingerprint)
+        payload = {'key': key, 'approval_id': approval_id, 'reason': reason}
+        with self._storage.write() as unit:
+            records = unit.drafts
+            self.require('youtube:campaign.approve')
+            self._require_owner(records)
+            old = self._approval_request(records, key, 'revoke', operation_id, payload)
+            if old is not None:
+                self.require('youtube:campaign.approve')
+                return old
+            grants = records.approval_grants(key)
+            if approval_id not in {g.id for g in grants}:
+                raise PackageConflict('This approval is unavailable for the selected package.')
+            record = next((r for r in records.approval_revocations(key) if r.approval_id == approval_id), None)
+            if record is None:
+                record = ApprovalRevocation(approval_id, self.operator.id, clock_value(self.approval_clock()), reason)
+                records.append_approval_revocation(key, record)
+            result = revocation_metadata(record)
+            self.require('youtube:campaign.approve')
+            self._save_approval_request(records, key, 'revoke', operation_id, payload, result)
+            unit.commit()
+            return result
 
     def require_approved_from(self, records: CampaignDraftReader, campaign_id, revision, fingerprint):
         """Validate approval against the current unit and return the reviewed package."""
         review, _ = self._review_from(records, campaign_id, revision)
         self._require_current_package(review, revision, fingerprint)
         if review["approval"] is None:
-            raise PackageConflict("Approve this revision before continuing.")
+            raise PackageConflict("Approve this revision before continuing. Approval status: "
+                                  + review['approval_state']['status'] + '.')
         return review
 
-    def export_setup(self, campaign_id, revision, fingerprint):
+    def export_setup(self, campaign_id, revision, fingerprint, *, operation_id=None, approval_id=None):
         self.require("youtube:campaign.export")
-        with self._storage.read() as records:
+        payload = {'campaign_id': campaign_id, 'revision': revision, 'fingerprint': fingerprint,
+                   'approval_id': approval_id}
+        with self._storage.write() as unit:
+            records = unit.drafts
             review = self.require_approved_from(records, campaign_id, revision, fingerprint)
+            key = (*self._package_scope(campaign_id, revision), revision, fingerprint)
+            if approval_id is not None and approval_id != review['approval']['id']:
+                raise PackageConflict('The approval changed. Review the current package.')
+            old = self._approval_request(records, key, 'export', operation_id, payload)
             self.require("youtube:campaign.export")
-            return {
+            result = {
                 "handoff": "Manual Google Ads setup example",
                 "instructions": "Use this as a walkthrough. Replace fictional placements with verified targets "
                                 "and replace local preview and viewer paths before a live campaign.",
@@ -190,6 +321,14 @@ class CampaignDrafts:
                 "fingerprint": fingerprint,
                 **review["package"],
             }
+            if old is not None and old != result:
+                raise PackageConflict('The saved export belongs to an earlier approval. Review the current package.')
+            self._finish_approval(records, campaign_id, revision, fingerprint, review['approval']['id'],
+                                  'youtube:campaign.export')
+            if old is None:
+                self._save_approval_request(records, key, 'export', operation_id, payload, result)
+            unit.commit()
+            return old if old is not None else result
 
     def register_catalog(self, rows):
         """Record independently supplied entries admitted by the local CLI."""

@@ -40,6 +40,9 @@ class Decisions:
     def decide(self, request):
         return 'deny' if self.denied else 'allow'
 
+    def approval_generation(self, context, campaign_id):
+        return 'authored-denied' if self.denied else 'authored-allowed'
+
 
 class ContextualRankingTests(unittest.TestCase):
     def setUp(self):

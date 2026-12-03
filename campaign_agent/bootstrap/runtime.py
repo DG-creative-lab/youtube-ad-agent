@@ -9,7 +9,7 @@ from uuid import uuid4
 from campaign_agent.access import LOCAL_CONTEXT, LOCAL_OPERATOR
 from campaign_agent.adapters import demo_delivery, sqlite_planner_startup as startup
 from campaign_agent.adapters.catalogue_cache import CatalogueCache
-from campaign_agent.adapters.local_access import LocalDemoAccess
+from campaign_agent.adapters.local_access import LocalDemoAccess, RestoreBoundApprovalAuthority
 from campaign_agent.adapters.local_media import BoundLocalMedia, LocalMedia
 from campaign_agent.adapters.openrouter_instructions import OpenRouterInstructions
 from campaign_agent.adapters.openrouter_reviews import OpenRouterPlanner, OpenRouterReviews
@@ -30,6 +30,7 @@ from campaign_agent.agent.planner import PlacementAgent
 from campaign_agent.agent.planning_models import SimulatedPlanner, planner_request_body
 from campaign_agent.agent.run import AgentRuntime, RecordedInference
 from campaign_agent.application.campaigns import BRIEF, POLICY, DEFAULT_DRAFT_PATH, CampaignDrafts
+from campaign_agent.ports.drafts import ApprovalAuthority
 from campaign_agent.application.contextual_ranking import ContextualRecommendations
 from campaign_agent.assets import AssetStore
 from campaign_agent.bootstrap.evidence import create_experiments, create_performance as create_performance
@@ -85,13 +86,20 @@ class _NativeCampaignDrafts(CampaignDrafts):
 
 
 def create_drafts(path, live, operator=LOCAL_OPERATOR, *, media_dir=None, context=LOCAL_CONTEXT,
-                  campaign_id=None, access=None, examples=None, initialize=True):
+                  campaign_id=None, access=None, examples=None, initialize=True,
+                  approval_authority=None, approval_clock=time):
     default_override = media_dir is None and MEDIA_DIR.is_dir()
     if media_dir is None:
         media_dir = MEDIA_DIR if MEDIA_DIR.is_dir() else DEMO_MEDIA_DIR
+    access = LocalDemoAccess() if access is None else access
+    if approval_authority is None and isinstance(access, ApprovalAuthority):
+        approval_authority = access
+    if approval_authority is not None:
+        approval_authority = RestoreBoundApprovalAuthority(approval_authority, path)
     drafts = _NativeCampaignDrafts(path, live, operator, context=context, media_dir=media_dir,
                                    campaign_id=campaign_id, examples=examples,
-                                   access=LocalDemoAccess() if access is None else access)
+                                   access=access, approval_authority=approval_authority,
+                                   approval_clock=approval_clock)
     drafts.require('youtube:campaign.read')
     if default_override:
         drafts.media_dir = BoundLocalMedia(media_dir, drafts.examples,
@@ -169,7 +177,8 @@ def create_runtime(path=DEFAULT_DRAFT_PATH, operator=LOCAL_OPERATOR, model=None,
                    main_models=(), main_transport=None, planner_simulator=None, placement_classifier=None,
                    reporting=None, planner_model=None, instruction_reviewer=None, instruction_drafter=None,
                    demo_scenario=None, context=LOCAL_CONTEXT, campaign_id=None, access=None, examples=None,
-                   viewer_links=None, web=False, initialize=True, setup_provider=None) -> AgentRuntime:
+                   viewer_links=None, web=False, initialize=True, setup_provider=None,
+                   approval_authority=None, approval_clock=time) -> AgentRuntime:
     demo_report = None
     if demo_scenario is not None:
         if demo_scenario not in demo_delivery.SCENARIOS or reporting is not None:
@@ -178,7 +187,8 @@ def create_runtime(path=DEFAULT_DRAFT_PATH, operator=LOCAL_OPERATOR, model=None,
 
     operator.require_brand(context.scope)
     drafts = create_drafts(path, False, operator, media_dir=media_dir, context=context, campaign_id=campaign_id,
-                           access=access, examples=examples, initialize=initialize)
+                           access=access, examples=examples, initialize=initialize,
+                           approval_authority=approval_authority, approval_clock=approval_clock)
     path = drafts.path
     if initialize:
         startup.initialize_runtime_schema(path, simulated_setup=setup_provider is None)

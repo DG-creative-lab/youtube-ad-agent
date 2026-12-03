@@ -203,11 +203,16 @@ class GoogleAdsSandbox:
             raise SetupProviderError('Google did not return a clean validation-only response.')
         return request_id
 
-    def create_paused(self, operation_id, plan):
-        operations = self._checked_operations(plan)
+    def preflight_create(self, operation_id, plan):
+        self._checked_operations(plan)
         self._verify_account()
         if self._campaign(plan['expected_readback']['name']):
             raise SetupProviderError('A campaign with this operation name already exists. Read it back.')
+
+    def create_paused(self, operation_id, plan):
+        # Account/existing-operation reads have completed in preflight_create;
+        # the application has since rechecked current consent for this dispatch.
+        operations = self._checked_operations(plan)
         result, request_id = self.post(self.account_id, 'googleAds:mutate', {
             'validateOnly': False, 'partialFailure': False, 'mutateOperations': operations,
         })

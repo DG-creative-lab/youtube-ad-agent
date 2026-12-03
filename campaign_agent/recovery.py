@@ -135,7 +135,10 @@ def restore_store(bundle, destination):
             _clear_sessions(db)
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='public_comparisons'").fetchone():
                 db.execute('UPDATE public_comparisons SET active=0')
-        (destination / 'RESTORED').write_text('Restore verified. Staff sign-in and public grants must be established again.\n')
+        # Every restore is a new approval authority incarnation, including a
+        # backup predating a revocation. Keep historical rows/receipts intact.
+        (destination / 'RESTORED').write_text('Restore verified. Staff sign-in, public grants and package approval '
+            'must be established again.\nApproval incarnation: ' + os.urandom(32).hex() + '\n')
         return {'database': str(target), 'assets': str(destination / 'blobs'), 'asset_blobs': len(manifest['blobs'])}
     except BaseException:
         shutil.rmtree(destination)

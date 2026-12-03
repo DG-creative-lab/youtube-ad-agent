@@ -13,6 +13,7 @@ from campaign_agent.adapters.sqlite_planner_context import SQLitePlannerContext
 from campaign_agent.application.planner_context import PlannerContext, package_fingerprint
 from campaign_agent.creatives import EXAMPLES
 from campaign_agent.handoff import example_content
+from campaign_agent.domain.approvals import ApprovalRevocation
 import test_placement_planner as fixtures
 
 
@@ -114,15 +115,16 @@ class PlannerContextTests(unittest.TestCase):
             foreign[0], foreign[1], foreign[7] = 'y' * 32, 'foreign-client', '9999-01-01'
             db.execute('INSERT INTO campaign_performance_reviews VALUES(?,?,?,?,?,?,?,?,?)', foreign)
         with self.drafts.write_unit() as db:
-            db.execute('UPDATE campaign_package_approvals SET actor_id=? WHERE campaign_id=? AND revision=?',
-                       ('authored-uncommitted-reviewer', 'tts-sample', 2))
             records, drafts = SQLitePlannerContext(db), SQLiteDraftRepository(db)
+            key = (self.drafts.scope.client_id, self.drafts.scope.brand_id, 'tts-sample', 2, fingerprint)
+            grant = drafts.approval_grants(key)[-1]
+            drafts.append_approval_revocation(key, ApprovalRevocation(grant.id, self.drafts.operator.id,
+                                                                     grant.approved_at, 'Uncommitted review withdrawal'))
             self.assertEqual(self.service().saved_review(records, 2, fingerprint)['id'], saved['id'])
-            self.assertEqual(self.service().package_review(records, drafts, 2)['approval']['actor_id'],
-                             'authored-uncommitted-reviewer')
+            self.assertIsNone(self.service().package_review(records, drafts, 2)['approval'])
             with closing(sqlite3.connect(self.case.path)) as observer:
                 expected = self.service().package_review(SQLitePlannerContext(observer), SQLiteDraftRepository(observer), 2)
-                self.assertNotEqual(expected['approval']['actor_id'], 'authored-uncommitted-reviewer')
+                self.assertEqual(expected['approval']['id'], grant.id)
             self.assertIsNone(records.approval_row('foreign', 'tts-demo', 'tts-sample', 2, fingerprint))
             self.assertIsNone(records.saved_review_row('foreign', 'tts-demo', 'tts-sample', 2, fingerprint,
                                                        'campaign_comparison_content_v1'))

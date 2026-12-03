@@ -103,9 +103,10 @@ class PlannerContext:
         package = assemble_package(draft, self.examples, self.media)
         fingerprint = package_fingerprint(package)
         row = records.approval_row(*scope, revision, fingerprint)
-        approval = {'actor_id': row[0], 'approved_at': row[1]} if row else None
+        approval, state = self.drafts.approval_from(records, (*scope, revision, fingerprint),
+                                                  legacy=row is not None, package=package)
         return {'package': package, 'fingerprint': fingerprint, 'approval': approval,
-                'current_revision': latest['revision'], 'blockers': package_blockers(package)}
+                'approval_state': state, 'current_revision': latest['revision'], 'blockers': package_blockers(package)}
 
     def saved_review(self, records: PlannerContextRepository, revision, fingerprint, review_id=None):
         scope = self._scope(revision)

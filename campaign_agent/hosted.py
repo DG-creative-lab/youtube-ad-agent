@@ -295,9 +295,12 @@ class HostedApplication:
             '/api/campaign/google-ads-delivery': r.delivery.read}
         if path in reads:
             fields(q, {'revision'} if path.endswith('/package') else {'revision', 'fingerprint'},
-                   {'approval'} if path.endswith('/package') else set())
+                   {'approval', 'approval_id'} if path.endswith('/package') else set())
+            if 'approval_id' in q and 'approval' not in q:
+                raise ValueError('Choose the approval fingerprint and identity together.')
             if 'approval' in q:
-                return r.drafts.read_approved_package(r.drafts.campaign_id, int(q['revision']), q['approval'])
+                return r.drafts.read_approved_package(r.drafts.campaign_id, int(q['revision']), q['approval'],
+                                                     approval_id=q.get('approval_id'))
             result = reads[path](r.drafts.campaign_id, int(q['revision']), **({'fingerprint': q['fingerprint']} if 'fingerprint' in q else {}))
             if path == '/api/campaign/package':
                 links = self.publications.active_links(r.drafts, int(q['revision']), result['fingerprint'])
@@ -335,6 +338,7 @@ class HostedApplication:
         references = {'campaign_id', 'revision', 'fingerprint'}
         commands = {
             '/api/campaign/approve': (r.drafts.approve_package, set()),
+            '/api/campaign/revoke-approval': (r.drafts.revoke_package, {'approval_id', 'operation_id'}),
             '/api/campaign/export': (r.drafts.export_setup, set()),
             '/api/campaign/setup/validate': (r.setup.validate, set()),
             '/api/campaign/setup/create': (r.setup.create, {'setup_id'}),
@@ -353,10 +357,14 @@ class HostedApplication:
         if path not in commands:
             raise ViewerNotFound()
         command, extra = commands[path]
-        fields(data, references | extra, {'allow_additional_batch'} if path.endswith('/instruction-test') else set())
+        optional = {'/api/campaign/approve': {'operation_id', 'expected_approval_id'},
+                    '/api/campaign/export': {'operation_id', 'approval_id'},
+                    '/api/campaign/revoke-approval': {'reason'},
+                    '/api/campaign/instruction-test': {'allow_additional_batch'}}.get(path, set())
+        fields(data, references | extra, optional)
         result = command(**data)
         if path == '/api/campaign/export':
-            links = self.publications.publish(r, **data)
+            links = self.publications.publish(r, **{k: data[k] for k in references})
             result = {**result, 'public_comparisons': [{**link, 'url': self.viewer_origin + link['path']} for link in links]}
         return result
 
