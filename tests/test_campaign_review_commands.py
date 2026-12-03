@@ -131,6 +131,29 @@ class ReviewLocalHttpTests(unittest.TestCase):
         self.assertEqual(call('GET','/api/mode')[0],503)
 
 class ReviewHttpTests(unittest.TestCase):
+    def test_foreign_store_blocks_recorded_agent_start_and_resume_before_revision_write(self):
+        from test_hosted_access import HostedAccessTests
+        c = HostedAccessTests(); c.setUp(); self.addCleanup(c.doCleanups)
+        mode = c.buyer.get('/api/mode').json()
+        body = dict(request=mode['demoRequest'], model='simulated', session_id=uuid4().hex,
+                    run_id=uuid4().hex, catalog_id=mode['agentPlanner']['catalogs'][0]['id'], draft_permission='placements')
+        denied = c.buyer.post('/api/agent/placements', json=body, headers={'X-Campaign-Store':'foreign-store'})
+        self.assertEqual(denied.status_code, 409, denied.text)
+        with closing(sqlite3.connect(c.path)) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM agent_runs').fetchone()[0], 0)
+        self.assertEqual(c.buyer.get('/api/campaign').json()['revision'], 1)
+        accepted = c.buyer.post('/api/agent/placements', json=body, headers={'X-Campaign-Store':mode['commandStore']})
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+        denied = c.buyer.post('/api/agent/run', json={'run_id':body['run_id']}, headers={'X-Campaign-Store':'foreign-store'})
+        self.assertEqual(denied.status_code, 409, denied.text)
+        self.assertEqual(c.buyer.get('/api/campaign').json()['revision'], 1)
+        for _ in range(4):
+            resumed = c.buyer.post('/api/agent/run', json={'run_id':body['run_id']}, headers={'X-Campaign-Store':mode['commandStore']})
+            self.assertEqual(resumed.status_code, 200, resumed.text)
+            if resumed.json()['status'] != 'running': break
+        self.assertEqual(resumed.json()['status'], 'ready_for_review')
+        self.assertEqual(c.buyer.get('/api/campaign').json()['revision'], 2)
+
     def test_staff_transport_uses_same_editor_and_store_guard(self):
         from test_hosted_access import HostedAccessTests
         c=HostedAccessTests(); c.setUp(); self.addCleanup(c.doCleanups)

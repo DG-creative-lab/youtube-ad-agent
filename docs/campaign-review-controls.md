@@ -51,6 +51,15 @@ invite and reset incarnation, so two invites sharing the same authored seed do
 not share a command identity. Normal restart retains the original identity.
 Direct database copies are not the supported restore workflow.
 
+Retained preview snapshots are admitted through the native migration journal on
+API access. An older snapshot is durably upgraded with the existing optimistic
+workspace-version fence before its store identity is returned or a command can
+dispatch. Concurrent losers receive a conflict; invalid migrations preserve the
+original snapshot rather than replacing it with a seed. Existing drafts, approvals
+and agent history are retained. Hosted agent and provider-metadata routes apply
+the supplied store fence before foreground attachment or dispatch; local-only
+disconnect/sign-out keep their existing revocation behavior.
+
 ## Browser recovery
 
 Before a command is sent, the browser retains its exact body and operation ID in

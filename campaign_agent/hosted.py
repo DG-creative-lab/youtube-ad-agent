@@ -47,6 +47,12 @@ def fields(data, required, optional=()):
 
 
 class HostedApplication:
+    @staticmethod
+    def _require_command_store(request, runtime):
+        supplied = request.headers.getlist('x-campaign-store')
+        if supplied and supplied != [runtime.drafts.command_store()]:
+            raise PackageConflict('The request belongs to a different store or workspace. Reload before continuing.')
+
     def __init__(self, path, sessions, client, assets, *, staff_origin, viewer_origin,
                  publications, provider_sessions, runtime_factory, authority_factory: StaffAuthorityFactory,
                  application_id='youtube', fixture_login=None, provider_metadata=None,
@@ -191,6 +197,7 @@ class HostedApplication:
             identity,campaign,csrf=self.sessions.current(token)
             command={'method':method,'path':path,'query':{},'body':data}
             runtime,_=self.runtime(token,campaign,command)
+            self._require_command_store(request, runtime)
             context=ProviderContext(runtime.operator.id,runtime.drafts.context,campaign,session_digest,session.expires_at,command,
                                     lambda:self.sessions.local(token))
             result=self.provider_sessions.command(action,data,request.headers.getlist('x-openrouter-key'),context,runtime.drafts.access)
@@ -204,6 +211,7 @@ class HostedApplication:
             command={'method':method,'path':path,'query':dict(request.query_params),'body':data}
             if request.query_params: raise ProviderError('invalid_request')
             runtime,_=self.runtime(token,campaign,command)
+            self._require_command_store(request, runtime)
             context=ProviderContext(runtime.operator.id,runtime.drafts.context,campaign,hashlib.sha256(token.encode()).hexdigest(),session.expires_at,command,lambda:self.sessions.local(token))
             foreground=ForegroundInference(self.provider_sessions,context,runtime.drafts.access,request.headers.getlist('x-openrouter-key'),completion_transport=self.provider_completion_transport)
             foreground.attach(runtime)
@@ -228,9 +236,8 @@ class HostedApplication:
         # Candidate IDs are resolved to native owners before Gateplane checks them.
         selected = data['campaign_id'] if path == '/api/session/context' and method == 'POST' else campaign
         runtime, principal = self.runtime(token, selected, command)
-        if method == 'POST' and request.headers.get('x-campaign-store') is not None:
-            if request.headers['x-campaign-store'] != runtime.drafts.command_store():
-                raise PackageConflict('The request belongs to a different store or workspace. Reload before continuing.')
+        if method == 'POST':
+            self._require_command_store(request, runtime)
         if path == '/api/session/context' and method == 'POST':
             fields(data, {'campaign_id'})
             runtime.require('youtube:campaign.read')
