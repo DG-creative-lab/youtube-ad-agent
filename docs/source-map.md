@@ -1,5 +1,19 @@
 # Source-code map
 
+The [offline contextual model evaluator](contextual-model-evaluation.md) extends
+`scripts/evaluate_live_capability.py` and `scripts/capability_grading.py` through
+`scripts/contextual_model_evaluation.py`. Prompt/parser rules belong to
+`domain/contextual_model_ranking.py`; the one-turn command belongs to
+`application/contextual_evaluation.py`, using `ports/contextual_evaluation.py`
+and the existing agent-run storage port. `bootstrap/contextual_evaluation.py`
+explicitly installs the offline service and shared foreground ledger bridge;
+`adapters/authored_ranking.py` supplies visible-text response fixtures. Normal
+web/runtime factories do not install it. The pinned eight-case corpus is
+`examples/contextual-model-ranking.v1.json`; native regressions are in
+`tests/test_contextual_model_evaluation.py`.
+Both evaluation runners share private artifact helpers in
+`scripts/evaluation_artifacts.py`; CLI compatibility aliases remain available.
+
 The [private trusted-task rehearsal](trusted-task-measurement.md) is owned by
 `domain/task_measurement.py` (binding and complete-cohort rules),
 `application/task_measurement.py` (authority, deduplication, dispatch and recovery),

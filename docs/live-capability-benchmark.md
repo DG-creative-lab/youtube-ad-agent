@@ -1,5 +1,11 @@
 # Live campaign capability benchmark · #123
 
+The separate [offline contextual model evaluation](contextual-model-evaluation.md)
+uses this same CLI via `ranking-plan`, `ranking-rehearse`, `ranking-inspect` and
+`ranking-compare`. It has its own versioned corpus/prompt and shares the native
+foreground inference ledger. Those commands do not enable live ranking calls or
+change the existing twenty-task campaign benchmark described below.
+
 The companion task corpus defines 20 realistic campaign requests and a four-part
 0–2 quality rubric before runner implementation. Fourteen development tasks cover
 recommendations, facts, measurement, classification, explicit draft authority and
