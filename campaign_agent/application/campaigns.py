@@ -241,6 +241,8 @@ class CampaignDrafts:
     def approve_package(self, campaign_id, revision, fingerprint, *, operation_id=None, expected_approval_id=None, store_id=None):
         payload = {'campaign_id': campaign_id, 'revision': revision, 'fingerprint': fingerprint,
                    'expected_approval_id': expected_approval_id}
+        if store_id is not None:
+            payload['store_id'] = store_id
         with self._storage.write() as unit:
             records = unit.drafts
             self._require_store(records, store_id)
@@ -287,6 +289,8 @@ class CampaignDrafts:
             raise ValueError('Use a revocation reason of at most 500 characters.')
         key = (*self._package_scope(campaign_id, revision), revision, fingerprint)
         payload = {'key': key, 'approval_id': approval_id, 'reason': reason}
+        if store_id is not None:
+            payload['store_id'] = store_id
         with self._storage.write() as unit:
             records = unit.drafts
             self._require_store(records, store_id)
@@ -322,6 +326,8 @@ class CampaignDrafts:
         self.require("youtube:campaign.export")
         payload = {'campaign_id': campaign_id, 'revision': revision, 'fingerprint': fingerprint,
                    'approval_id': approval_id}
+        if store_id is not None:
+            payload['store_id'] = store_id
         with self._storage.write() as unit:
             records = unit.drafts
             self._require_store(records, store_id)
@@ -474,7 +480,7 @@ class CampaignDrafts:
                 or not isinstance(placements, list) or len(placements) > MAX_PLACEMENTS
                 or not isinstance(store_id, str)):
             raise ValueError('Enter a title, objective, valid placements and the original store identity.')
-        payload = {'revision': revision, 'title': title.strip(), 'goal': goal.strip(), 'placements': placements}
+        payload = {'store_id': store_id, 'revision': revision, 'title': title.strip(), 'goal': goal.strip(), 'placements': placements}
         scope = (self.scope.client_id, self.scope.brand_id, campaign_id)
         with self._storage.write() as unit:
             records = unit.drafts

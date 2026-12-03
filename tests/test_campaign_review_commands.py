@@ -65,11 +65,14 @@ class ReviewCommandTests(unittest.TestCase):
         grant = self.case.approve()
         with self.assertRaises(PackageConflict): self.drafts.export_setup(*self.case.ref, store_id=other.command_store())
         with self.assertRaises(PackageConflict): self.drafts.revoke_package(*self.case.ref, grant['id'], uuid4().hex, store_id=other.command_store())
+        self.edit()  # A retained receipt must keep its original store incarnation too.
         backup_store(self.case.path, self.case.media, self.case.root/'backup-review')
         restored = restore_store(self.case.root/'backup-review', self.case.root/'restored-review')
         recovered = create_drafts(restored['database'], False, media_dir=self.case.media, access=self.case.authority)
         self.assertNotEqual(recovered.command_store(), original_store)
         with self.assertRaises(PackageConflict): recovered.edit_package(**self.payload)
+        with self.assertRaises(PackageConflict):
+            recovered.edit_package(**(self.payload | {'store_id': recovered.command_store()}))
 
     def test_concurrent_same_operation_has_one_revision_and_one_receipt(self):
         from concurrent.futures import ThreadPoolExecutor
