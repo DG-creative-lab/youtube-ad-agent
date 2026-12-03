@@ -100,6 +100,7 @@ test('unsaved work survives cancelled navigation; examples never send or grant c
   await expect(page.getByLabel('Campaign title',{exact:true})).toHaveValue('An unsaved buyer title');
   page.once('dialog',dialog=>dialog.accept());
   await page.getByRole('button',{name:'Discard edits',exact:true}).click();
+  await expect(page.getByText('Unsaved changes — approval, export and other campaign actions are blocked.')).toHaveCount(0);
   await page.getByRole('link',{name:'New request',exact:true}).click();
   await page.getByRole('button',{name:'Use the offline example'}).click();
   await expect(page.getByRole('button',{name:'Changes · Review only'})).toBeVisible();

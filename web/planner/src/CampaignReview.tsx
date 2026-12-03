@@ -1,4 +1,4 @@
-import {useEffect, useId, useRef, useState} from "react";
+import {useEffect, useId, useLayoutEffect, useRef, useState} from "react";
 import {openrouter, RequestError} from "./openrouter-session";
 import {assertStore, editIdentity, editValues, paths, pendingReviewKey, readPending} from "./review-command";
 import type {EditableDraft, EditValues, PendingReview, ReviewAction} from "./review-command";
@@ -42,8 +42,8 @@ export function CampaignReview<D extends EditableDraft>({draft, review, store, d
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  useEffect(() => () => onGuard(false), []);
-  useEffect(() => {onGuard(dirty || busy || !!pending || !!retainedError);}, [dirty, busy, pending, retainedError]);
+  useLayoutEffect(() => () => onGuard(false), []);
+  useLayoutEffect(() => {onGuard(dirty || busy || !!pending || !!retainedError);}, [dirty, busy, pending, retainedError]);
   useEffect(() => {
     if (!dirty && !pending && !busy && !retainedError) {setBase(draft); setValues(editValues(draft));}
   }, [draft]);
@@ -150,7 +150,7 @@ export function CampaignReview<D extends EditableDraft>({draft, review, store, d
         </fieldset>
         <div className="package-buttons"><button type="submit" disabled={conflict}>Save changes</button>
           <button className="secondary" type="button" disabled={!dirty && !conflict} onClick={() => {
-            if (window.confirm("Discard these unsaved edits and reload the saved campaign?")) {setBase(draft); setValues(editValues(draft)); onReload();}
+            if (window.confirm("Discard these unsaved edits and use the saved campaign fields?")) {setBase(draft); setValues(editValues(draft));}
           }}>Discard edits</button></div>
       </fieldset>
     </form>
