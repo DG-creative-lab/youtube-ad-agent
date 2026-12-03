@@ -86,7 +86,9 @@ def create_local_planner(path=DEFAULT_DRAFT_PATH, operator=LOCAL_OPERATOR, *, me
     placement = PlacementRuntime(context=context, operator=operator, campaign_id=campaign_id, access=access,
                                  storage=SQLitePlacementStorage(path), receipts=SafePlannerReceipts(path),
                                  media=LocalMedia(media_dir), examples=examples,
-                                 simulator=simulator, classifier=classifier)
+                                 simulator=simulator, classifier=classifier,
+                                 approval_clock=runtime.drafts.approval_clock,
+                                 approval_authority=runtime.drafts.approval_authority)
     original_access = runtime.drafts.access
     runtime.drafts._placement_commands = (placement.drafts, lambda: (
         runtime.foreground is None and runtime.drafts.access is original_access

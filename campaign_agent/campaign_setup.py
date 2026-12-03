@@ -169,6 +169,7 @@ class CampaignSetup:
             # The journal reservation and a potentially slow access check are not
             # evidence that the exact saved destinations are still usable now.
             with self.storage.read() as records:
+                self.drafts.require_approved_from(records.drafts, campaign_id, revision, fingerprint)
                 self._require_current_destinations(records, key, record)
         except Exception:
             # Only pre-dispatch checks ran: the provider call below has not started.

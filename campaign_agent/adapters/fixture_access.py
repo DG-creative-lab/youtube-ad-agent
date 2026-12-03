@@ -3,6 +3,7 @@ from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 import sqlite3
+import json
 from time import time
 from uuid import uuid4
 
@@ -52,11 +53,52 @@ class AuthoredProviderMetadata:
         return [self.endpoint] if model=='fixture/tool-model' else []
 
 
+class _AuthoritySet(set):
+    """Track fixture revoke/regrant even if no decision occurs between them."""
+    def __init__(self, values, changed):
+        super().__init__(values)
+        self.changed = changed
+
+    def _edit(self, name, *values):
+        before = set(self)
+        result = getattr(super(), name)(*values)
+        if self != before:
+            self.changed()
+        return result
+
+    def add(self, value): return self._edit('add', value)
+    def remove(self, value): return self._edit('remove', value)
+    def discard(self, value): return self._edit('discard', value)
+    def pop(self): return self._edit('pop')
+    def clear(self): return self._edit('clear')
+    def update(self, *values): return self._edit('update', *values)
+    def difference_update(self, *values): return self._edit('difference_update', *values)
+    def intersection_update(self, *values): return self._edit('intersection_update', *values)
+    def symmetric_difference_update(self, value): return self._edit('symmetric_difference_update', value)
+    def __ior__(self, value): self.update(value); return self
+    def __iand__(self, value): self.intersection_update(value); return self
+    def __isub__(self, value): self.difference_update(value); return self
+    def __ixor__(self, value): self.symmetric_difference_update(value); return self
+
+
+class _AuthoritySets(dict):
+    def __init__(self, changed):
+        super().__init__()
+        self.changed = changed
+
+    def __setitem__(self, key, value):
+        if self.get(key) != value:
+            self.changed()
+        super().__setitem__(key, _AuthoritySet(value, self.changed))
+
+
 class FixtureAuthority:
     def __init__(self):
-        self.identities, self.permissions, self.campaigns, self.references = {}, {}, {}, {}
+        self.approval_epoch = uuid4().hex
+        self.identities, self.references = {}, {}
+        self.permissions, self.campaigns = _AuthoritySets(self._approval_changed), _AuthoritySets(self._approval_changed)
         self.unavailable = False
-        self.revoked = set()
+        self.revoked = _AuthoritySet((), self._approval_changed)
         self.requests = []
         self.result_filter = lambda result: result
         self.context_filter = lambda result: result
@@ -75,6 +117,24 @@ class FixtureAuthority:
                 allowed |= {'youtube:campaign.approve', 'youtube:campaign.export', 'youtube:setup.manage'}
             # Platform admin is a separate role and supplies no product capabilities.
             self.permissions[subject] = allowed
+
+    def _approval_changed(self):
+        self.approval_epoch = uuid4().hex
+
+    def change_permissions(self, subject, permissions):
+        self.permissions[subject] = set(permissions)
+
+    def approval_generation(self, context, campaign_id):
+        if self.unavailable:
+            raise AccessUnavailable('Synthetic approval authority unavailable')
+        relevant = {'youtube:campaign.read', 'youtube:campaign.approve', 'youtube:campaign.export'}
+        rows = [(s, sorted(self.permissions[s] & relevant), s in self.revoked, sorted(self.campaigns[s]))
+                for s in self.profiles if campaign_id in self.campaigns[s]]
+        if not rows:
+            raise PermissionError('Synthetic approval scope unavailable')
+        # Authored scope authority only. This is not a new Gateplane wire call.
+        # A fixture authority restart intentionally requires fresh approval.
+        return json.dumps([self.approval_epoch, rows], sort_keys=True)
 
     def profile(self, name):
         if name not in self.profiles:

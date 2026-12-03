@@ -118,6 +118,11 @@ class Decisions:
     def decide(self, request):
         return 'deny' if request.capability in self.denied else 'allow'
 
+    def approval_generation(self, context, campaign_id):
+        # Authored access only, over the same permission fixture as decide().
+        return repr(sorted(self.denied & {'youtube:campaign.read', 'youtube:campaign.approve',
+                                         'youtube:campaign.export'}))
+
 
 class ScriptedModel:
     """Finite authored responses, with observations taken at the actual model port."""

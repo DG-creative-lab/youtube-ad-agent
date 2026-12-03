@@ -10,6 +10,12 @@ class SQLitePlannerContext:
     def approval_row(self, client_id, brand_id, campaign_id, revision, fingerprint):
         return SQLiteDraftRepository(self._db).approval_row((client_id, brand_id, campaign_id, revision, fingerprint))
 
+    def approval_grants(self, key):
+        return SQLiteDraftRepository(self._db).approval_grants(key)
+
+    def approval_revocations(self, key):
+        return SQLiteDraftRepository(self._db).approval_revocations(key)
+
     def saved_review_row(self, client_id, brand_id, campaign_id, revision, fingerprint,
                          attribution, review_id=None):
         query = ("SELECT id,created_at,snapshot FROM campaign_performance_reviews "

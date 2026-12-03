@@ -38,12 +38,14 @@ PILOT_TOOLS = {'read_campaign', 'inspect_catalog', 'classify_catalog', 'save_pla
 
 class PlacementDraftCommands(CampaignDrafts):
     """Reuse draft policy with effect-free construction and port-only public writes."""
-    def __init__(self, runtime, context, operator, campaign_id, access, examples):
+    def __init__(self, runtime, context, operator, campaign_id, access, examples,
+                 approval_clock, approval_authority):
         self._runtime = runtime
         self.context, self.scope = context, context.scope
         self.operator, self.campaign_id, self.access = operator, campaign_id, access
         self._examples = tuple(examples)
         self.live = False
+        self.approval_clock, self.approval_authority = approval_clock, approval_authority
         self.sources = {'sample_search', 'synthetic'}
         operator.require_brand(context.scope)
         if (not self._examples or any(example.scope != self.scope for example in self._examples)
@@ -129,14 +131,16 @@ class PlacementRuntime:
     _save_placement_tool = PlacementAgent._save_placement_tool
 
     def __init__(self, *, context, operator, campaign_id, access, storage: PlacementStorage, receipts: PlannerReceiptStorage,
-                 media: PlacementMedia, examples, simulator: MainModel, classifier: PlacementClassifier):
+                 media: PlacementMedia, examples, simulator: MainModel, classifier: PlacementClassifier,
+                 approval_clock, approval_authority):
         self.owner = self.planner = self
         self.operator, self.scope = operator, context.scope
         self.foreground = None
         self.access, self.storage, self.receipts = access, storage, receipts
         self.media, self.examples = media, tuple(examples)
         self.simulator, self.classifier = simulator, classifier
-        self.drafts = PlacementDraftCommands(self, context, operator, campaign_id, access, self.examples)
+        self.drafts = PlacementDraftCommands(self, context, operator, campaign_id, access, self.examples,
+                                             approval_clock, approval_authority)
         self.catalogs = PlacementDiscovery(self.drafts, _CatalogTransactions(self))
         self.conversations = PlacementConversations(self)
         # Only pure reply/outcome methods are used by the selected tool set.

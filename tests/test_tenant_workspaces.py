@@ -40,6 +40,13 @@ class Decisions:
             return "deny"
         return "deny" if (request.actor_id, request.workspace_id, request.capability) in self.blocked else "allow"
 
+    def approval_generation(self, context, campaign_id):
+        if self.unavailable:
+            raise AccessUnavailable()
+        relevant = {'youtube:campaign.read', 'youtube:campaign.approve', 'youtube:campaign.export'}
+        return repr((sorted(row for row in self.blocked if row[2] in relevant),
+                     sorted((k, sorted(v)) for k, v in self.campaign_grants.items())))
+
 
 class TenantWorkspaceTests(unittest.TestCase):
     def setUp(self):

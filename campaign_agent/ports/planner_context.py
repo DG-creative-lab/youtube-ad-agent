@@ -2,6 +2,8 @@
 from typing import Protocol, TypedDict
 
 from campaign_agent.domain.scope import BrandScope
+from campaign_agent.domain.approvals import ApprovalGrant, ApprovalRevocation
+from .drafts import ApprovalKey
 
 
 class ComparisonExample(Protocol):
@@ -45,6 +47,8 @@ class PlacementMedia(Protocol):
 
 
 class PlannerContextRepository(Protocol):
+    def approval_grants(self, key: ApprovalKey) -> list[ApprovalGrant]: ...
+    def approval_revocations(self, key: ApprovalKey) -> list[ApprovalRevocation]: ...
     def approval_row(self, client_id: str, brand_id: str, campaign_id: str, revision: int,
                      fingerprint: str) -> tuple[str, str] | None: ...
     def saved_review_row(self, client_id: str, brand_id: str, campaign_id: str, revision: int,

@@ -527,7 +527,8 @@ def _scope_unit(unit):
         'conversations': ('session_row', 'message_rows', 'append_message', 'job_context_row', 'latest_message_id',
                           'message_count', 'create_session', 'update_settings', 'list_rows', 'running_runs',
                           'supersede', 'legacy_transcripts'),
-        'context': ('approval_row', 'saved_review_row', 'started_test_exists', 'correction_row'),
+        'context': ('approval_row', 'approval_grants', 'approval_revocations',
+                    'saved_review_row', 'started_test_exists', 'correction_row'),
     }
     for field, allowed in methods.items():
         setattr(unit, field, _ScopedRecords(getattr(unit, field), unit, allowed))

@@ -10,10 +10,14 @@ implements YB-01 and the smallest rules-only YB-02 through the
 Issue #140 was human-merged in PR #147 at
 `13eda8e298bfc7ad7be109e259a1366d1e31cfd6`. Issue #141 was human-merged in PR #148
 at `557c683c05457fe8e9f4ee7ce0bb8e4e6c38cf6e` with the
-[private trusted-task rehearsal](trusted-task-measurement.md). Issue #142 now
-adds [offline contextual model evaluation](contextual-model-evaluation.md),
+[private trusted-task rehearsal](trusted-task-measurement.md). Issue #142 was
+human-merged in #149 at `d93efd52ed08d5dac09ff6ef7232dc1c6a82a052` and adds
+[offline contextual model evaluation](contextual-model-evaluation.md),
 reusing native foreground admission and receipts. Genuine ranking quality is
 unmeasured and no live ranking command is installed.
+Issue #143 adds the [native package approval lifecycle](package-approval-lifecycle.md)
+with owner-selected seven-day validity and a trusted generation port. #144 owns
+its later review UI. Real hosted authority integration remains separate under #36.
 Production allocation, real generation and participant collection remain uninstalled.
 
 | Package | Tracker | Dependency |
@@ -157,7 +161,7 @@ The donor additionally records source validation around each case and a final va
 
 ### YB-06 Add explicit approval revocation and deliberate expiry policy
 
-**Recommendation: P1 for revocation/current subject checks; decide expiry policy before implementation.**
+**Recommendation: P1 for revocation/current subject checks. The owner selected seven-day v2 validity on 3 December; see the [native contract](package-approval-lifecycle.md).**
 
 The donor has append-only revocations and approvals bound to content, delivery and current operator/reviewer generations. Export checks current content, expiry and revocation **before** returning a previous command receipt. This prevents replay history from substituting for current authorization.
 

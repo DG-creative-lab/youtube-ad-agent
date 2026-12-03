@@ -8,6 +8,7 @@ import hashlib
 import sqlite3
 
 from .sqlite_task_measurement_schema import DDL as TASK_MEASUREMENT_DDL
+from .sqlite_approval_schema import DDL as APPROVAL_LIFECYCLE_DDL
 
 
 from campaign_agent.domain.errors import SchemaConflict as SchemaConflict
@@ -86,6 +87,7 @@ MIGRATIONS = (
         'CREATE INDEX inference_anomaly ON inference_ledger(installation_id,actor_id,client_id) WHERE anomaly=1',
     )),
     ('trusted-task-measurement', TASK_MEASUREMENT_DDL),
+    ('package-approval-lifecycle', APPROVAL_LIFECYCLE_DDL),
 
 )
 

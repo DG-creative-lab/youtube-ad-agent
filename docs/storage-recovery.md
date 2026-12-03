@@ -177,6 +177,14 @@ state is untouched. Fresh sign-in is required; verified setups retain their
 historical destinations. Publication renewal remains deferred, so revoked links
 use the existing new-revision/export conflict.
 
+Versioned package approval also requires a fresh review after verified restore.
+The existing `RESTORED` marker now contains a fresh approval incarnation and must
+remain with its restored database/root. This prevents an older backup from
+reviving a later-revoked approval or cached export while preserving all original
+approval rows, snapshots and receipts. Re-approval names the restored approval
+head and a new operation ID; ordinary restart then retains that new validity.
+See the [approval lifecycle contract](package-approval-lifecycle.md).
+
 ```sh
 .venv/bin/python scripts/hosted_access_fixture.py --db .local/restored/checkpoint-01/state.sqlite3 --assets .local/restored/checkpoint-01/blobs
 ```

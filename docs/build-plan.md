@@ -1,9 +1,23 @@
 # Campaign agent build plan
 
+## Package approval lifecycle · #143
+
+PR #149 was human-merged at `d93efd52ed08d5dac09ff6ef7232dc1c6a82a052`.
+The next slice adds [versioned approval validity and revocation](package-approval-lifecycle.md)
+through the existing draft commands and typed native storage. The owner chose
+seven-day validity for new approvals. Immutable legacy snapshots remain readable;
+fresh review is required before old unversioned approvals authorize another export.
+Current scope, package/media, trusted authority generation and expiry are checked
+before returning a cached approval/export receipt. Revocation and deliberate
+re-approval retain exact identities across retries and restart. Work is offline
+and direct, without subagents; #144 supplies the later review UI controls.
+Real hosted generation authority under #36 and independent acceptance/human merge
+remain separate. No deployment or provider effect is authorized by this slice.
+
 ## Contextual model evaluation · #142
 
-PR #148 was human-merged at `557c683c05457fe8e9f4ee7ce0bb8e4e6c38cf6e`.
-The next slice adds [offline model-ranking evaluation](contextual-model-evaluation.md)
+PR #149 was human-merged at `d93efd52ed08d5dac09ff6ef7232dc1c6a82a052`.
+The delivered slice adds [offline model-ranking evaluation](contextual-model-evaluation.md)
 through the existing capability evaluator, native run records and foreground
 inference ledger. Eight authored development/holdout cases with independent labels bind
 exact candidate/request/source identities. Authored responses exercise parsing,
@@ -14,7 +28,7 @@ quality/cost sampling remain separate.
 
 ## Private trusted task measurement · #141
 
-PR #147 was human-merged at `13eda8e298bfc7ad7be109e259a1366d1e31cfd6`.
+PR #148 was human-merged at `557c683c05457fe8e9f4ee7ce0bb8e4e6c38cf6e`.
 This slice adapts trusted assignment/job/result lineage and unknown-result
 recovery through native typed storage and application commands. The
 [state/recovery contract](trusted-task-measurement.md) requires complete frozen
@@ -26,8 +40,8 @@ subagents. Human merge and any later live-provider scope remain separate.
 
 ## Contextual evaluation · #140
 
-PR #146 was human-merged at `fce07a43c50839e6fd568fc9226ad393ee4609bd`.
-The next slice recovers an offline contextual benchmark and corrected synthetic
+PR #147 was human-merged at `13eda8e298bfc7ad7be109e259a1366d1e31cfd6`.
+The delivered slice recovers an offline contextual benchmark and corrected synthetic
 allocation v2 over native current comparison creatives. Its
 [acceptance and boundaries](contextual-benchmark.md) require independent relevance
 labels, hidden response truth, no-spend oracle, complete cell/day evidence and
@@ -45,8 +59,7 @@ qualified-action contract and rules-only read-only contextual ranking.
 It adds no collection, generation, allocation or new model tool. Existing
 campaign/viewer/instruction learning and historical provider requests remain native.
 
-Remaining slices are #140 contextual evaluation, #141 trusted task measurement,
-#142 specialized model evaluation, #143 approval lifecycle, #144 selected review
+Remaining backports are #143 approval lifecycle, #144 selected review
 controls and conditional #145 owner-funded generation. The original milestones
 below retain their historical dates; they are not current release evidence.
 

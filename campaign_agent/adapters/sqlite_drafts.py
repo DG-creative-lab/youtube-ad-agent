@@ -3,6 +3,7 @@ from contextlib import closing, contextmanager
 import sqlite3
 
 from campaign_agent.ports.storage_errors import StorageError
+from campaign_agent.domain.approvals import ApprovalGrant, ApprovalRevocation
 from .sqlite_access import campaign_owner_row
 
 
@@ -136,6 +137,42 @@ class SQLiteDraftRepository:
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (*key, actor, approved_at, snapshot),
             )
+
+    def approval_grants(self, key):
+        with self._use() as store:
+            rows = store.connection.execute(
+                'SELECT id,previous_id,policy,actor_id,approved_at,expires_at,authority,snapshot '
+                'FROM package_approval_grants WHERE client_id=? AND brand_id=? AND campaign_id=? '
+                'AND revision=? AND fingerprint=? ORDER BY rowid', key).fetchall()
+            return [ApprovalGrant(*row) for row in rows]
+
+    def approval_revocations(self, key):
+        with self._use() as store:
+            return [ApprovalRevocation(*row) for row in store.connection.execute(
+                'SELECT approval_id,actor_id,revoked_at,reason FROM package_approval_revocations '
+                'WHERE client_id=? AND brand_id=? AND campaign_id=? AND revision=? AND fingerprint=? ORDER BY rowid', key)]
+
+    def append_approval_grant(self, key, grant):
+        with self._use(write=True) as store:
+            store.connection.execute('INSERT INTO package_approval_grants VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                (*key, grant.id, grant.previous_id, grant.policy, grant.actor_id, grant.approved_at,
+                 grant.expires_at, grant.authority, grant.snapshot))
+
+    def append_approval_revocation(self, key, record):
+        with self._use(write=True) as store:
+            store.connection.execute('INSERT INTO package_approval_revocations VALUES(?,?,?,?,?,?,?,?,?)',
+                (*key, record.approval_id, record.actor_id, record.revoked_at, record.reason))
+
+    def approval_command(self, scope, actor, operation, request_id):
+        with self._use() as store:
+            return store.connection.execute('SELECT input_hash,result FROM package_approval_commands '
+                'WHERE client_id=? AND brand_id=? AND campaign_id=? AND actor_id=? AND operation=? AND request_id=?',
+                (*scope, actor, operation, request_id)).fetchone()
+
+    def append_approval_command(self, scope, actor, operation, request_id, input_hash, result):
+        with self._use(write=True) as store:
+            store.connection.execute('INSERT INTO package_approval_commands VALUES(?,?,?,?,?,?,?,?)',
+                (*scope, actor, operation, request_id, input_hash, result))
 
     def register_catalog_entry(self, scope, ref, entry):
         with self._use(write=True) as store:

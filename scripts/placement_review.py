@@ -207,7 +207,7 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
             if self.path == "/api/agent/catalog":
                 self.post_catalog()
                 return
-            if (self.path in {"/api/campaign/approve", "/api/campaign/export", "/api/campaign/performance",
+            if (self.path in {"/api/campaign/approve", "/api/campaign/export", "/api/campaign/revoke-approval", "/api/campaign/performance",
                               "/api/campaign/correction", "/api/campaign/instruction-test", delivery_path,
                               delivery_next_test_path, instruction_evidence_path}
                     or self.path in setup_commands or self.path in brief_commands):
@@ -260,6 +260,14 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
             try:
                 data = json.loads(self.rfile.read(int(length)))
                 fields = {"campaign_id", "revision", "fingerprint"}
+                if self.path == '/api/campaign/revoke-approval':
+                    fields.update({'approval_id', 'operation_id'})
+                    if isinstance(data, dict) and 'reason' in data:
+                        fields.add('reason')
+                optional = {'/api/campaign/approve': {'operation_id', 'expected_approval_id'},
+                            '/api/campaign/export': {'operation_id', 'approval_id'}}.get(self.path, set())
+                if isinstance(data, dict):
+                    fields.update(optional & data.keys())
                 is_performance = self.path.endswith("/performance")
                 is_correction = self.path.endswith("/correction")
                 is_instruction_test = self.path.endswith("/instruction-test")
@@ -310,7 +318,8 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 elif is_performance:
                     command = performance.review
                 else:
-                    command = drafts.approve_package if self.path.endswith("/approve") else drafts.export_setup
+                    command = (drafts.revoke_package if self.path.endswith('/revoke-approval') else
+                               drafts.approve_package if self.path.endswith("/approve") else drafts.export_setup)
                 result = command(**data)
             except PackageConflict as exc:
                 self.send(409, {"error": str(exc)})
@@ -318,6 +327,8 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 self.send(400, {"error": "Send a valid package reference."})
             except PermissionError:
                 self.send(403, {"error": "The package is unavailable to this operator."})
+            except AccessUnavailable:
+                self.send(503, {"error": "Current package approval authority is unavailable."})
             except ViewerNotFound as exc:
                 self.send(404, {"error": str(exc)})
             except (sqlite3.Error, StorageError, OSError):
@@ -759,6 +770,11 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
             params = parse_qs(query, keep_blank_values=True)
             requested = params.get("revision")
             approved = params.get("approval") if package else None
+            approval_id = params.get('approval_id') if package else None
+            if approval_id is not None and (approved is None or len(approval_id) != 1
+                    or re.fullmatch('[0-9a-f]{32}', approval_id[0]) is None):
+                self.send(400, {'error': 'Choose the approval fingerprint and identity together.'})
+                return
             if package and live:
                 self.send(404, {"error": "Package review is available in sample mode."})
                 return
@@ -776,7 +792,8 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 return
             try:
                 if approved is not None:
-                    draft = drafts.read_approved_package(drafts.campaign_id, int(requested[0]), approved[0])
+                    draft = drafts.read_approved_package(drafts.campaign_id, int(requested[0]), approved[0],
+                                                         approval_id=approval_id[0] if approval_id else None)
                 elif package:
                     draft = drafts.review_package(drafts.campaign_id, int(requested[0]))
                 else:

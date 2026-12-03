@@ -1,5 +1,15 @@
 # Source-code map
 
+The [package approval lifecycle](package-approval-lifecycle.md) uses pure facts and
+seven-day v2 validity in `domain/approvals.py`, application review/revoke/export
+commands in `application/campaigns.py`, and the existing `ports/drafts.py` storage
+boundary plus `ApprovalAuthority`. Native records live in `adapters/sqlite_drafts.py`;
+`adapters/sqlite_approval_schema.py` owns additive migration 6 with a parity-checked
+mirror in retained `migrations.py`. Planner context reads use the same policy and
+transaction. Local/staff HTTP commands call the same use cases; #144 owns new UI
+controls. `tests/test_approval_lifecycle.py` covers native and HTTP authority,
+expiry, revocation/regrant, cached receipts, restart, concurrency and rollback.
+
 The [offline contextual model evaluator](contextual-model-evaluation.md) extends
 `scripts/evaluate_live_capability.py` and `scripts/capability_grading.py` through
 `scripts/contextual_model_evaluation.py`. Prompt/parser rules belong to
