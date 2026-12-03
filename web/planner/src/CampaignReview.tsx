@@ -20,8 +20,12 @@ export function CampaignReview<D extends EditableDraft>({draft, review, store, d
   const goalId = useId();
   const [base, setBase] = useState(draft);
   const [values, setValues] = useState<EditValues>(() => editValues(draft));
-  const [pending, setPending] = useState<PendingReview | null>(null);
-  const [retainedError, setRetainedError] = useState("");
+  const [restored] = useState(() => {
+    try {return {pending: readPending(sessionStorage.getItem(pendingReviewKey)), error: ""};}
+    catch (e) {return {pending: null, error: e instanceof Error ? e.message : "Cannot read the retained request."};}
+  });
+  const [pending, setPending] = useState<PendingReview | null>(restored.pending);
+  const [retainedError, setRetainedError] = useState(restored.error);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [error, setError] = useState("");
@@ -35,8 +39,6 @@ export function CampaignReview<D extends EditableDraft>({draft, review, store, d
   const state = expired ? "expired" : review?.approval_state.status ?? "loading";
   const exact = review?.package.revision === draft.revision && review.current_revision === draft.revision;
   useEffect(() => {
-    try {setPending(readPending(sessionStorage.getItem(pendingReviewKey)));}
-    catch (e) {setRetainedError(e instanceof Error ? e.message : "Cannot read the retained request.");}
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
