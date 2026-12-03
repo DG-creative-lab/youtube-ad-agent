@@ -228,6 +228,9 @@ class HostedApplication:
         # Candidate IDs are resolved to native owners before Gateplane checks them.
         selected = data['campaign_id'] if path == '/api/session/context' and method == 'POST' else campaign
         runtime, principal = self.runtime(token, selected, command)
+        if method == 'POST' and request.headers.get('x-campaign-store') is not None:
+            if request.headers['x-campaign-store'] != runtime.drafts.command_store():
+                raise PackageConflict('The request belongs to a different store or workspace. Reload before continuing.')
         if path == '/api/session/context' and method == 'POST':
             fields(data, {'campaign_id'})
             runtime.require('youtube:campaign.read')
@@ -265,7 +268,7 @@ class HostedApplication:
             r.require('youtube:campaign.read')
             return Response(data, media_type='text/vtt' if take == 'captions' else 'video/mp4' if name.endswith('.mp4') else 'audio/mpeg')
         if path in {'/api/config', '/api/mode'}:
-            return {'live': False, 'demoRequest': DEMO_REQUEST, 'viewerOrigin': '', 'publicViewerOrigin': self.viewer_origin,
+            return {'commandStore': r.drafts.command_store(), 'live': False, 'demoRequest': DEMO_REQUEST, 'viewerOrigin': '', 'publicViewerOrigin': self.viewer_origin,
                 'googleAdsReporting': False, 'openrouterAvailable': self.provider_sessions.metadata is not None,
                 'openrouterReviewModels': [], 'openrouterDraftModels': [],
                 'instructionTestLimits': {'initial': INITIAL_SAMPLE_SIZE, 'batch': ADDITIONAL_BATCH_SIZE,
@@ -310,6 +313,9 @@ class HostedApplication:
         raise ViewerNotFound()
 
     def _post(self, r, path, data):
+        if path == '/api/campaign/edit':
+            fields(data, {'campaign_id', 'revision', 'title', 'goal', 'placements', 'operation_id', 'store_id'})
+            return r.drafts.edit_package(**data)
         if path == '/api/campaign':
             return r.drafts.save(data)
         if path == '/api/agent/catalog':
@@ -361,6 +367,8 @@ class HostedApplication:
                     '/api/campaign/export': {'operation_id', 'approval_id'},
                     '/api/campaign/revoke-approval': {'reason'},
                     '/api/campaign/instruction-test': {'allow_additional_batch'}}.get(path, set())
+        if path in {'/api/campaign/approve', '/api/campaign/revoke-approval', '/api/campaign/export'}:
+            optional = optional | {'store_id'}
         fields(data, references | extra, optional)
         result = command(**data)
         if path == '/api/campaign/export':

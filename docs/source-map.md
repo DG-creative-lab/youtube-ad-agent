@@ -1,5 +1,14 @@
 # Source-code map
 
+[Campaign review controls](campaign-review-controls.md) live in `web/planner/src/CampaignReview.tsx`
+and its pure retained-command helpers in `review-command.ts`. `CampaignDrafts.edit_package`
+owns idempotent operator edits through existing typed draft storage. Migration 7
+in `sqlite_approval_schema.py` adds store incarnation metadata and edit receipts;
+`recovery.py` rotates incarnation on verified restore, while the preview boundary
+separates seeded invite/reset identities. Native/transport tests are in
+`tests/test_campaign_review_commands.py`; browser acceptance and exported-byte checks
+are in `web/planner/tests/browser/review.spec.ts`.
+
 The [package approval lifecycle](package-approval-lifecycle.md) uses pure facts and
 seven-day v2 validity in `domain/approvals.py`, application review/revoke/export
 commands in `application/campaigns.py`, and the existing `ports/drafts.py` storage

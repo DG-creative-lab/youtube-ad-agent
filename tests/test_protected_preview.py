@@ -37,6 +37,23 @@ class ProtectedPreviewTests(TestCase):
             self.assertEqual(response.status_code, 303, response.text)
         return client
 
+    def test_review_store_identity_separates_seed_invites_and_reset_incarnations(self):
+        first, second = self.client(CODES[0]), self.client(CODES[1])
+        store = first.get('/api/mode').json()['commandStore']
+        other = second.get('/api/mode').json()['commandStore']
+        self.assertNotEqual(store, other)
+        self.assertEqual(self.client(CODES[0]).get('/api/mode').json()['commandStore'], store)
+        draft = first.get('/api/campaign').json()
+        body = dict(campaign_id=draft['campaign_id'], revision=draft['revision'],
+            title='Original invite only', goal=draft['brief']['goal'], placements=draft['placements'],
+            operation_id='a'*32, store_id=store)
+        self.assertEqual(second.post('/api/campaign/edit', json=body).status_code, 409)
+        self.assertEqual(first.post('/api/campaign/edit', json=body).status_code, 200)
+        self.assertEqual(self.client(CODES[0]).get('/api/mode').json()['commandStore'], store)
+        self.assertEqual(first.post('/invite/reset', data={'confirm':'yes'}).status_code, 303)
+        self.assertNotEqual(first.get('/api/mode').json()['commandStore'], store)
+        self.assertEqual(first.post('/api/campaign/edit', json=body).status_code, 409)
+
     def test_health_rechecks_storage_after_a_successful_request(self):
         store = sqlite_store(self.path, FIXTURE)
         client = self.client(CODES[0], store=store)

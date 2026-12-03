@@ -208,7 +208,7 @@ export class OpenRouterSession {
     let response: Response;
     try {response = await this.fetcher(path, {method: body ? "POST" : "GET", cache: "no-store", credentials: "same-origin",
       headers: {"X-Local-Operator": proof, "X-Placement-Review": "campaign", ...(csrf && {"X-CSRF-Token": csrf}),
-        ...(body && {"Content-Type": "application/json"}), ...(credential && this.#key && {"X-OpenRouter-Key": this.#key})},
+        ...(body && {"Content-Type": "application/json"}), ...(body && this.storage.getItem("campaign-planner:store") && {"X-Campaign-Store": this.storage.getItem("campaign-planner:store")!}), ...(credential && this.#key && {"X-OpenRouter-Key": this.#key})},
       body: body ? JSON.stringify(body) : undefined});}
     catch {throw new RequestError("The request outcome is unavailable. No automatic retry was made; open saved history before continuing.", 503, "request_outcome_unavailable");}
     if (credential) {this.assertCurrent(epoch); this.#assertCredentialMetadata();}

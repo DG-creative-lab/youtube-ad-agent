@@ -8,6 +8,8 @@ import {AgentActivity} from "./AgentActivity";
 import type {Run, RunResult} from "./AgentActivity";
 import type {DraftPermission} from "./AgentComposer";
 import {CampaignChat} from "./CampaignChat";
+import {CampaignReview} from "./CampaignReview";
+import type {PackageReview} from "./CampaignReview";
 import {CampaignSetup} from "./CampaignSetup";
 import {GoogleAdsDelivery} from "./GoogleAdsDelivery";
 import type {Conversation, ConversationSummary} from "./CampaignChat";
@@ -27,7 +29,7 @@ type Context = {title: string; creative_ref: string};
 type Draft = {
   campaign_id: string;
   revision: number;
-  brief: {title: string; contexts: Record<string, Context>};
+  brief: {title: string; goal: string; contexts: Record<string, Context>};
   placements: Placement[];
   instruction_reuse?: InstructionReuse;
   instruction_test?: {
@@ -38,21 +40,9 @@ type Draft = {
       usage: {input_tokens: number | null; output_tokens: number | null; cost_usd: number | null} | null};
   };
 };
-type PackageReview = {
-  public_comparisons?: {creative_ref: string; url: string}[];
-  package: {
-    campaign_id: string;
-    revision: number;
-    proposed_setup: {objective: string; format: string; budget: string; schedule: string};
-    groups: {context: string; title: string; creative_version: string; preview_path: string | null; viewer_path: string}[];
-  };
-  fingerprint: string;
-  current_revision: number;
-  blockers: string[];
-  history: {revision: number; fingerprint: string; approved_at: string; snapshot_available: boolean}[];
-  approval: {actor_id: string; approved_at: string} | null;
-};
+
 type Mode = {
+  commandStore: string;
   previewScope?: string;
   workspace?: {actor: string; client_id: string; brand_id: string; id: string; fixture: boolean};
   live: boolean;
@@ -92,6 +82,9 @@ function App() {
   const viewEpoch = useRef(0);
   const pendingProviderStart = useRef<{path: string; body: Record<string, unknown>; uncertain: boolean} | null>(null);
   const [page, setPage] = useState(currentPage);
+  const [reviewBlocked, setReviewBlocked] = useState(false);
+  const reviewBlockedRef = useRef(false);
+  const [storeMismatch, setStoreMismatch] = useState(false);
   const [mode, setMode] = useState<Mode>();
   const [mainModel, setMainModel] = useState("");
   const [placementCatalog, setPlacementCatalog] = useState(() => sessionStorage.getItem("campaign-planner:catalog") ?? "");
@@ -116,8 +109,24 @@ function App() {
   const [historicalSnapshot, setHistoricalSnapshot] = useState<{fingerprint: string; data: unknown}>();
   const [historyError, setHistoryError] = useState("");
 
+  function reviewGuard(blocked: boolean) {reviewBlockedRef.current = blocked; setReviewBlocked(blocked);}
   useEffect(() => {
-    const restorePage = () => setPage(currentPage());
+    const leave = (event: BeforeUnloadEvent) => {if (reviewBlockedRef.current) {event.preventDefault(); event.returnValue = "";}};
+    const link = (event: globalThis.MouseEvent) => {
+      const anchor = (event.target as Element).closest?.("a[href]");
+      if (!reviewBlockedRef.current || !anchor || anchor.getAttribute("href")?.startsWith("#")) return;
+      if (!window.confirm("Leave unsaved edits or a retained command? The recovery record will remain available.")) {event.preventDefault(); event.stopImmediatePropagation();}
+    };
+    window.addEventListener("beforeunload", leave); document.addEventListener("click", link, true);
+    return () => {window.removeEventListener("beforeunload", leave); document.removeEventListener("click", link, true);};
+  }, []);
+  useEffect(() => {
+    const restorePage = () => {
+      if (reviewBlockedRef.current && currentPage() !== "/campaign" && !window.confirm("Leave unsaved campaign edits?")) {
+        history.pushState(null, "", "/campaign"); return;
+      }
+      setPage(currentPage());
+    };
     window.addEventListener("popstate", restorePage);
     return () => window.removeEventListener("popstate", restorePage);
   }, []);
@@ -135,6 +144,20 @@ function App() {
           request<Mode>("/api/mode"),
           request<Draft>("/api/campaign"),
         ]);
+        const retainedStore = sessionStorage.getItem("campaign-planner:store");
+        const retainedWork = sessionStorage.getItem(runKey) || sessionStorage.getItem(pendingStartKey) || sessionStorage.getItem("campaign-planner:conversation");
+        setDraft(currentDraft);
+        if (retainedWork && retainedStore !== workspace.commandStore) {
+          openrouter.logout();
+          openrouter.bindScope(JSON.stringify([workspace.workspace ?? "local", currentDraft.campaign_id]), workspace.workspace ? {
+            actor_id: workspace.workspace.actor, client_id: workspace.workspace.client_id, brand_id: workspace.workspace.brand_id,
+            workspace_id: workspace.workspace.id, campaign_id: currentDraft.campaign_id} : null);
+          setStoreMismatch(true); setPendingId(null); setRun(null); setDraftPermission("none");
+          setMode(workspace); setMainModel(workspace.agentPlanner?.default ?? "simulated");
+          setError("Saved work belongs to another store or an older unbound session. No recovery was sent. Start a new conversation to work in this store.");
+          return;
+        }
+        sessionStorage.setItem("campaign-planner:store", workspace.commandStore);
         const nativeBinding = workspace.workspace ? {actor_id: workspace.workspace.actor, client_id: workspace.workspace.client_id,
           brand_id: workspace.workspace.brand_id, workspace_id: workspace.workspace.id, campaign_id: currentDraft.campaign_id} : null;
         openrouter.bindScope(JSON.stringify([workspace.workspace ?? "local", currentDraft.campaign_id]), nativeBinding);
@@ -154,6 +177,7 @@ function App() {
             setRun(null); setRunFailure(null);
             setDraftPermission("none");
             sessionStorage.setItem("staff-workspace-scope", scope);
+            sessionStorage.setItem("campaign-planner:store", workspace.commandStore);
           }
         }
         setDraft(currentDraft);
@@ -239,36 +263,6 @@ function App() {
   const activePackage = packageReview?.package.revision === draftRevision ? packageReview : undefined;
   const needsLatest = packageChanged || Boolean(activePackage && activePackage.current_revision !== draftRevision);
 
-  async function changePackage(action: "approve" | "export") {
-    if (!activePackage || packageAction || needsLatest || busy) return;
-    const {package: current, fingerprint} = activePackage;
-    setPackageAction(action);
-    setPackageError("");
-    try {
-      const payload = {campaign_id: current.campaign_id, revision: current.revision, fingerprint};
-      if (action === "approve") {
-        setPackageReview(await request<PackageReview>("/api/campaign/approve", payload));
-      } else {
-        const setup = await request<unknown>("/api/campaign/export", payload);
-        if (mode?.workspace) {
-          setPackageReview(await request<PackageReview>(`/api/campaign/package?revision=${current.revision}`));
-        }
-        const url = URL.createObjectURL(new Blob([JSON.stringify(setup, null, 2) + "\n"],
-          {type: "application/json"}));
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `${current.campaign_id}-r${current.revision}-fictional-setup.json`;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
-    } catch (failure) {
-      setPackageChanged(failure instanceof RequestError && failure.status === 409);
-      setPackageError(failure instanceof Error ? failure.message : "Could not complete the package action.");
-    } finally {
-      setPackageAction(undefined);
-    }
-  }
-
   async function loadLatest() {
     if (packageAction || busy) return;
     setPackageAction("reload");
@@ -294,6 +288,7 @@ function App() {
   }
 
   async function prepare(source?: Preparation) {
+    if (reviewBlockedRef.current || storeMismatch) {setError("Resolve unsaved edits or the retained store before sending work."); return false;}
     if (!mode || mode.live || busy || packageAction) return false;
     if (source && source.kind !== "placement_request" && (!activePackage || needsLatest)) return false;
     const epoch = viewEpoch.current;
@@ -306,6 +301,11 @@ function App() {
       phase: "read", acknowledged: run?.run_id === id};
     let chatId = source?.kind === "placement_request" ? source.sessionId : run?.planner?.session_id;
     try {
+      const currentStore = await request<Mode>("/api/mode");
+      if (!mode.commandStore || currentStore.commandStore !== mode.commandStore) {
+        setStoreMismatch(true); setError("The store changed. Reload before recovering or sending work.");
+        return false;
+      }
       let current: Run;
       let start: {path: string; body: Record<string, unknown>} | null = null;
       if (source?.kind === "placement_request") {
@@ -419,6 +419,8 @@ function App() {
   }
 
   function newConversation(model = mode?.liveInference ? "" : mode?.previewScope ? "simulated" : mainModel, preserveText = false) {
+    setStoreMismatch(false);
+    if (mode?.commandStore) sessionStorage.setItem("campaign-planner:store", mode.commandStore);
     viewEpoch.current++;
     pendingProviderStart.current = null;
     setMainModel(model);
@@ -516,7 +518,7 @@ function App() {
     catalogId={placementCatalog} onCatalogId={id => {setPlacementCatalog(id); sessionStorage.setItem("campaign-planner:catalog", id);}}
     followup={Boolean(conversation?.messages.length)} text={messageText} onText={setMessageText}
     draftPermission={draftPermission} onDraftPermission={setDraftPermission}
-    onModel={chooseModel} onSubmit={startPlacement} busy={busy || !!packageAction} request={request}
+    onModel={chooseModel} onSubmit={startPlacement} busy={busy || !!packageAction || reviewBlocked} request={request}
     onCatalogs={catalogs => setMode(current => current?.agentPlanner
       ? {...current, agentPlanner: {...current.agentPlanner, catalogs}} : current)} />;
   const result = review(run);
@@ -538,8 +540,7 @@ function App() {
     message.run_id === run?.run_id && (message.review || message.experiment_review));
   const action = busy ? "Preparing draft…" : !stale && pendingId && !result ? "Resume preparation" : "Prepare draft";
   const home = page === "/";
-  const exampleAction = result || busy ? "Open the campaign workspace"
-    : pendingId && !stale ? "Resume the offline example" : "Try the offline example";
+  const exampleAction = "Use the offline example";
 
   function navigate(destination: Page) {
     if (destination !== page) {
@@ -555,15 +556,9 @@ function App() {
   }
 
   function openExample() {
-    navigate("/campaign");
-    if (!mode || result || busy) return;
-    if (pendingId && !stale) {
-      void prepare();
-    } else {
-      const sessionId = newConversation("simulated");
-      void prepare({kind: "placement_request", request: mode.demoRequest, model: "simulated", sessionId,
-                    catalogId: placementCatalog || mode.agentPlanner?.catalogs[0]?.id || "", afterMessage: 0, draftPermission: "placements"});
-    }
+    if (!mode || busy || reviewBlockedRef.current) return;
+    setMessageText(mode.demoRequest); setDraftPermission("none");
+    document.querySelector<HTMLTextAreaElement>(".agent-composer textarea")?.focus();
   }
 
   return (
@@ -587,7 +582,7 @@ function App() {
           {!mode?.workspace && !mode?.liveInference && <a href="/placements"><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1" /><path d="m10 9 5 3-5 3Z" /></svg>Placements <span aria-hidden="true">↗</span></a>}
         </nav>
         {conversations.length > 0 && <label className="saved-conversations">Saved conversations
-          <select aria-label="Saved conversations" value={conversation?.id ?? ""} disabled={busy || !!packageAction}
+          <select aria-label="Saved conversations" value={conversation?.id ?? ""} disabled={busy || !!packageAction || reviewBlocked}
             onChange={event => {if (event.target.value) void openConversation(event.target.value);}}>
             <option value="">Choose a conversation</option>
             {conversations.map(chat => <option key={chat.id} value={chat.id}>{chat.title}</option>)}
@@ -602,7 +597,7 @@ function App() {
             initials={mode.previewScope ? "DP" : mode.workspace ? "SF" : "LO"}
             workspace={mode.workspace ? `${mode.workspace.client_id} · ${mode.workspace.brand_id}` : mode.previewScope ? "Invite workspace" : "Trusted local workspace"}
             preview={Boolean(mode.previewScope)} providerAvailable={providerAvailable} providerReady={Boolean(draft)}
-            selectionBusy={busy || Boolean(packageAction)} onModelSettings={() => newConversation(mainModel, true)}
+            selectionBusy={busy || Boolean(packageAction) || reviewBlocked} onModelSettings={() => newConversation(mainModel, true)}
             onModelSelect={selection => newConversation(selection.model, true)}
             onProviderChange={fresh => {viewEpoch.current++; if (fresh) newConversation(mainModel, true);}} />}
         </div>
@@ -645,7 +640,7 @@ function App() {
                   <h2 id="request-heading">Conversation</h2>
                   <CampaignChat conversation={conversation} busy={busy} draftRevision={needsLatest ? undefined : draftRevision} />
                   {composer}
-                  {mode && !mode.live && !mode.liveInference && pendingId && !result && <button onClick={() => void prepare()} disabled={busy || !!packageAction}>{action}</button>}
+                  {mode && !mode.live && !mode.liveInference && pendingId && !result && <button onClick={() => void prepare()} disabled={busy || !!packageAction || reviewBlocked}>{action}</button>}
                   {waiting && <p role="status" className="revision">Waiting for more evidence. {result?.message}</p>}
                   {Boolean(run?.steps.length) && <a className="compact-activity" href="#activity-heading">View agent activity</a>}
                   {!mode && !error && <p role="status">Loading the workspace…</p>}
@@ -659,7 +654,7 @@ function App() {
                     key={`brief:${activePackage.fingerprint}:${deliveryRefresh}:${reviewRefresh}`}
                     campaignId={draft.campaign_id} revision={draft.revision} fingerprint={activePackage.fingerprint}
                     reviewFinding={!draft.instruction_test && activePackage.package.groups.length === 1}
-                    applied={draft.instruction_reuse} disabled={busy || !!packageAction}
+                    applied={draft.instruction_reuse} disabled={busy || !!packageAction || reviewBlocked}
                     request={request} onDraft={setDraft} onReload={() => void loadLatest()} />}
                   {draft?.instruction_test && <section className="context" aria-labelledby="instruction-test-heading">
                     <h3 id="instruction-test-heading">Revised comparison instructions</h3>
@@ -723,38 +718,11 @@ function App() {
                       </section>
                     );
                   })}
-                  {sampleMode && draft && <div className="package-actions">
-                    {packageError && <p className="error" role="alert">{packageError}</p>}
-                    {needsLatest ? (
-                      <>
-                        <p className="revision">Review the latest revision before approving or exporting.</p>
-                        <button onClick={loadLatest} disabled={busy || !!packageAction}>Load latest revision</button>
-                      </>
-                    ) : activePackage?.blockers.length ? (
-                      <>
-                        <p className="revision" role="status">Complete the package before approval.</p>
-                        <ul className="revision">
-                          {activePackage.blockers.map(blocker => <li key={blocker}>{blocker}</li>)}
-                        </ul>
-                        <button onClick={loadLatest} disabled={busy || !!packageAction}>Refresh package</button>
-                      </>
-                    ) : activePackage ? (
-                      <>
-                        <p className="revision" role="status">
-                          {activePackage.approval ? `Revision ${draft.revision} approved` :
-                            draft.placements.some(row => ["creator_supplied", "licensed"].includes(row.source))
-                              ? "Ready for approval · Catalog candidates" : "Ready for approval · Fictional placements"}
-                        </p>
-                        <div className="package-buttons">
-                          {!activePackage.approval && <button onClick={() => changePackage("approve")}
-                            disabled={busy || !!packageAction}>Approve package</button>}
-                          <button onClick={() => changePackage("export")}
-                            disabled={busy || !!packageAction || !activePackage.approval}>Export setup</button>
-                        </div>
-                      </>
-                    ) : packageError ? <button onClick={loadLatest} disabled={!!packageAction}>Reload package</button>
-                      : <p className="revision" role="status">Loading package review…</p>}
-                  </div>}
+                  {sampleMode && draft && mode?.commandStore && <CampaignReview<Draft>
+                    draft={draft} review={activePackage} store={mode.commandStore} disabled={busy || !!packageAction}
+                    request={request} onSaved={setDraft} onReview={setPackageReview} onGuard={reviewGuard} onReload={() => void loadLatest()} />}
+                  {packageError && <p className="error" role="alert">{packageError}</p>}
+                  {needsLatest && <button onClick={loadLatest} disabled={reviewBlocked || busy}>Load latest revision</button>}
                   {!!activePackage?.history.length && <details className="approval-history">
                     <summary>Approval history</summary>
                     <ul>
@@ -774,7 +742,7 @@ function App() {
                   </details>}
                   {draft && !mode?.workspace && !mode?.liveInference && <a className="text-action" href="/placements">Manage placements and export URLs <span aria-hidden="true">↗</span></a>}
                 </section>
-                {!mode?.liveInference && activePackage?.approval && !needsLatest && !busy && (
+                {!mode?.liveInference && activePackage?.approval && !needsLatest && !busy && !reviewBlocked && (
                   <CampaignSetup key={`setup:${activePackage.fingerprint}`} campaignId={activePackage.package.campaign_id}
                     revision={activePackage.package.revision} fingerprint={activePackage.fingerprint} request={request}
                     onSetupChanged={() => setDeliveryRefresh(current => current + 1)}
@@ -783,7 +751,7 @@ function App() {
                       setPackageError(message);
                     }} />
                 )}
-                {mode && activePackage?.approval && !needsLatest && !busy && (
+                {mode && activePackage?.approval && !needsLatest && !busy && !reviewBlocked && (
                   <GoogleAdsDelivery key={`delivery:${activePackage.fingerprint}:${deliveryRefresh}`} campaignId={activePackage.package.campaign_id}
                     viewerOrigin={mode.publicViewerOrigin ?? mode.viewerOrigin} googleAds={Boolean(mode.googleAdsReporting)}
                     revision={activePackage.package.revision} fingerprint={activePackage.fingerprint} request={request}
@@ -792,7 +760,7 @@ function App() {
                       setPackageError(message);
                     }} />
                 )}
-                {!mode?.liveInference && activePackage?.approval && !needsLatest && !busy && (
+                {!mode?.liveInference && activePackage?.approval && !needsLatest && !busy && !reviewBlocked && (
                   <PerformanceReview key={`performance:${activePackage.fingerprint}`} campaignId={activePackage.package.campaign_id}
                     revision={activePackage.package.revision} fingerprint={activePackage.fingerprint}
                     groups={activePackage.package.groups} request={request}
@@ -804,7 +772,7 @@ function App() {
                       setPackageError(message);
                     }} />
                 )}
-                {draft?.instruction_test && activePackage?.approval && !needsLatest && !busy && mode && (
+                {draft?.instruction_test && activePackage?.approval && !needsLatest && !busy && !reviewBlocked && mode && (
                   <InstructionTest key={`instructions:${activePackage.fingerprint}`} campaignId={activePackage.package.campaign_id}
                     revision={activePackage.package.revision} fingerprint={activePackage.fingerprint}
                     viewerOrigin={mode.viewerOrigin} limits={mode.instructionTestLimits} request={request}

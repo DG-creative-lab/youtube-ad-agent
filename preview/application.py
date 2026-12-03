@@ -102,7 +102,7 @@ def read_body(environ, maximum):
 
 def handler_headers(environ, body):
     headers = Message()
-    for key in ("Host", "Origin", "Range", "X-Placement-Review", "X-Viewer", "X-OpenRouter-Key"):
+    for key in ("Host", "Origin", "Range", "X-Placement-Review", "X-Campaign-Store", "X-Viewer", "X-OpenRouter-Key"):
         value = environ.get("HTTP_" + key.replace("-", "_").upper())
         if value is not None:
             headers[key] = value
@@ -322,6 +322,15 @@ class PreviewApplication:
         with TemporaryDirectory(prefix="youtube-preview-", dir="/tmp") as directory:
             database_path = Path(directory) / "workspace.sqlite"
             database_path.write_bytes(database)
+            if workspace.snapshot is None:
+                # The shared seed is a template, not a shared command identity.
+                # Bind first-use/reset copies to this trusted invite incarnation.
+                import sqlite3
+                with sqlite3.connect(database_path) as db:
+                    token = db.execute('SELECT token FROM command_store_identity WHERE singleton=1').fetchone()[0]
+                    incarnation = scope_for(json.dumps([token, invite, workspace.version]))
+                    db.execute('UPDATE command_store_identity SET token=? WHERE singleton=1', (incarnation,))
+
             if self.provider_metadata is not None and method == "POST" and path == "/api/agent/run":
                 import sqlite3
                 with sqlite3.connect(database_path) as db:

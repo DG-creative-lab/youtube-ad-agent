@@ -106,6 +106,24 @@ class SQLiteDraftRepository:
         with self._use() as store:
             return store.placement_catalog_entry(client_id, brand_id, campaign_id, ref)
 
+    def command_store_identity(self):
+        with self._use() as store:
+            row = store.connection.execute('SELECT token FROM command_store_identity WHERE singleton=1').fetchone()
+            if row is None or not isinstance(row[0], str) or not 0 < len(row[0]) <= 128:
+                raise StorageError('unavailable', 'The command store identity is unavailable.')
+            return row[0]
+
+    def edit_command(self, scope, actor, operation_id):
+        with self._use() as store:
+            return store.connection.execute('SELECT input_hash,result FROM campaign_edit_commands '
+                'WHERE client_id=? AND brand_id=? AND campaign_id=? AND actor_id=? AND operation_id=?',
+                (*scope, actor, operation_id)).fetchone()
+
+    def append_edit_command(self, scope, actor, operation_id, input_hash, result):
+        with self._use(write=True) as store:
+            store.connection.execute('INSERT INTO campaign_edit_commands VALUES(?,?,?,?,?,?,?)',
+                (*scope, actor, operation_id, input_hash, result))
+
     def approval_row(self, key):
         with self._use() as store:
             return store.connection.execute(

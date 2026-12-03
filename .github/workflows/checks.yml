@@ -61,9 +61,9 @@ jobs:
           retention-days: 14
 
   planner:
-    name: Planner build
+    name: Planner build and browser acceptance
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -83,3 +83,19 @@ jobs:
         run: pnpm --dir web/planner test
       - name: Type-check and build planner
         run: pnpm --dir web/planner build
+
+      - name: Prepare offline browser fixture
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements-test.txt
+          pnpm --dir web/planner exec playwright install --with-deps chromium
+      - name: Check campaign review and original command recovery in Chromium
+        run: pnpm --dir web/planner test:browser
+      - name: Upload browser failure evidence
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: review-browser-${{ github.sha }}
+          path: web/planner/test-results/
+          if-no-files-found: ignore
+          retention-days: 7

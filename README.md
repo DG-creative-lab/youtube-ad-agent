@@ -279,3 +279,8 @@ python3 -m unittest discover -s tests -v
 ```
 
 See the [engineering workflow](docs/engineering-workflow.md) for design, test and review expectations. The [synthetic context example](examples/synthetic-context/metadata.json) is authored test data. Prior Google Ads test-account reads verified access and returned empty reports. The build uses a zero-cost budget across media, models, hosting and ads.
+
+The campaign workspace supports [inline package review and safe recovery](docs/campaign-review-controls.md):
+edit, save, inspect the exact package, approve, export, revoke and explicitly
+re-approve. Unchanged saves keep their revision; interrupted commands retain
+the original operation and refuse recovery into another store.

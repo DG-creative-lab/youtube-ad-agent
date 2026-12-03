@@ -20,3 +20,14 @@ DDL = (
     "CREATE TRIGGER package_approval_grants_previous BEFORE INSERT ON package_approval_grants WHEN NEW.previous_id<>'' AND NOT EXISTS(SELECT 1 FROM package_approval_grants WHERE id=NEW.previous_id AND client_id=NEW.client_id AND brand_id=NEW.brand_id AND campaign_id=NEW.campaign_id AND revision=NEW.revision AND fingerprint=NEW.fingerprint) BEGIN SELECT RAISE(ABORT,'Approval predecessor unavailable'); END",
 )
 
+
+REVIEW_COMMAND_DDL = (
+    "CREATE TABLE command_store_identity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), token TEXT NOT NULL)",
+    "INSERT INTO command_store_identity VALUES(1,lower(hex(randomblob(16))))",
+    "CREATE TABLE campaign_edit_commands (client_id TEXT NOT NULL, brand_id TEXT NOT NULL, campaign_id TEXT NOT NULL, actor_id TEXT NOT NULL, operation_id TEXT NOT NULL, input_hash TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(client_id,brand_id,campaign_id,actor_id,operation_id))",
+    "CREATE TRIGGER campaign_edit_commands_no_update BEFORE UPDATE ON campaign_edit_commands BEGIN SELECT RAISE(ABORT,'Command receipts are immutable'); END",
+    "CREATE TRIGGER campaign_edit_commands_no_delete BEFORE DELETE ON campaign_edit_commands BEGIN SELECT RAISE(ABORT,'Command receipts are immutable'); END",
+    "CREATE TRIGGER campaign_edit_commands_no_replace BEFORE INSERT ON campaign_edit_commands WHEN EXISTS(SELECT 1 FROM campaign_edit_commands WHERE client_id=NEW.client_id AND brand_id=NEW.brand_id AND campaign_id=NEW.campaign_id AND actor_id=NEW.actor_id AND operation_id=NEW.operation_id) BEGIN SELECT RAISE(ABORT,'Command identity is immutable'); END",
+    "CREATE TRIGGER campaign_edit_commands_owner BEFORE INSERT ON campaign_edit_commands WHEN NOT EXISTS(SELECT 1 FROM campaign_owners WHERE campaign_id=NEW.campaign_id AND client_id=NEW.client_id AND brand_id=NEW.brand_id) BEGIN SELECT RAISE(ABORT,'Command owner unavailable'); END",
+)
+
