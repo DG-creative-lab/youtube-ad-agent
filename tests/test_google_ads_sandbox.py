@@ -223,6 +223,55 @@ class GoogleAdsSandboxTests(unittest.TestCase):
         self.assertEqual(self.mutations, [])
         self.assertIsNone(self.setup.read(*self.reference))
 
+    def _consent_change_during_preflight(self, query_fragment, *, expire=False, renew=False):
+        preview = self.setup.validate(*self.reference)
+        grant = self.drafts.review_package(*self.reference[:2])['approval']
+        now = [__import__('time').time()]
+        self.drafts.approval_clock = lambda: now[0]
+        post = self.provider.post
+        reached = []
+        def transport(account, endpoint, body):
+            result = post(account, endpoint, body)
+            if (not reached and endpoint == 'googleAds:searchStream'
+                    and query_fragment in body['query']):
+                reached.append(body['query'])
+                if expire:
+                    now[0] += 604800
+                else:
+                    self.drafts.revoke_package(*self.reference, grant['id'], 'b' * 32)
+                    if renew:
+                        self.drafts.approve_package(*self.reference, operation_id='d' * 32,
+                                                    expected_approval_id=grant['id'])
+            return result
+        with patch.object(self.provider, 'post', side_effect=transport):
+            reason = 'expired' if expire else 'approval changed' if renew else 'revoked'
+            with self.assertRaisesRegex(PackageConflict, reason):
+                self.setup.create(*self.reference, preview['id'])
+        self.assertTrue(reached)
+        self.assertIsNone(self.native_campaign)
+        self.assertTrue(all(body['validateOnly'] for body in self.mutations))
+        saved = self.setup.read(*self.reference)
+        self.assertEqual(saved['status'], 'validated')
+        self.assertIsNone(saved['approval'])
+        self.assertIsNone(saved['receipt'])
+        head = self.drafts.review_package(*self.reference[:2])['approval_state']['head_id']
+        fresh = self.drafts.approve_package(*self.reference, operation_id='c' * 32, expected_approval_id=head)
+        self.assertTrue(fresh['approval'])
+        self.assertEqual(self.setup.create(*self.reference, preview['id'])['status'], 'verified')
+        self.assertEqual(sum(not body['validateOnly'] for body in self.mutations), 1)
+
+    def test_revocation_during_account_preflight_blocks_mutation(self):
+        self._consent_change_during_preflight('FROM customer')
+
+    def test_revocation_during_existing_campaign_query_blocks_mutation(self):
+        self._consent_change_during_preflight('FROM campaign ')
+
+    def test_expiry_during_provider_preflight_blocks_mutation(self):
+        self._consent_change_during_preflight('FROM customer', expire=True)
+
+    def test_reapproval_during_preflight_cannot_retarget_the_original_reservation(self):
+        self._consent_change_during_preflight('FROM campaign ', renew=True)
+
     def test_lost_receipt_recovers_by_name_and_detects_swapped_placements(self):
         preview = self.setup.validate(*self.reference)
         self.lose_receipt = True
@@ -245,7 +294,9 @@ class GoogleAdsSandboxTests(unittest.TestCase):
         self.test_account = True
         preview = self.setup.validate(*self.reference)
         self.test_account = False
-        self.assertEqual(self.setup.create(*self.reference, preview['id'])['status'], 'unknown')
+        with self.assertRaisesRegex(SetupProviderError, 'test account'):
+            self.setup.create(*self.reference, preview['id'])
+        self.assertEqual(self.setup.read(*self.reference)['status'], 'validated')
         self.assertEqual(len(self.mutations), 1)
         self.assertIs(self.mutations[0]['validateOnly'], True)
 

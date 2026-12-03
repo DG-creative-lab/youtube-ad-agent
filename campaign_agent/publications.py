@@ -26,8 +26,8 @@ class Publications:
         drafts.require('youtube:campaign.export')
         key = (drafts.scope.client_id, drafts.scope.brand_id, campaign_id, revision, fingerprint)
         with self.storage.write() as unit:
-            package = drafts.require_approved_from(unit.drafts, campaign_id, revision, fingerprint)['package']
-            drafts.require('youtube:campaign.export')
+            review = drafts.require_approved_from(unit.drafts, campaign_id, revision, fingerprint)
+            package = review['package']
             for group in package['groups']:
                 grant = PublishedGrant(*key, group['creative_version'], json.dumps(group))
                 unit.add_publication(self._new_token(), grant, self.clock() + 3600)
@@ -35,6 +35,8 @@ class Publications:
             if {link['creative_ref'] for link in links} != {group['creative_version'] for group in package['groups']}:
                 # Retrying cannot revive old grants. Roll back any sibling inserts.
                 raise PackageConflict(_REPUBLICATION_REQUIRED)
+            drafts._finish_approval(unit.drafts, campaign_id, revision, fingerprint,
+                                    review['approval']['id'], 'youtube:campaign.export')
             unit.commit()
             return links
 

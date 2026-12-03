@@ -103,7 +103,8 @@ class PlannerContext:
         package = assemble_package(draft, self.examples, self.media)
         fingerprint = package_fingerprint(package)
         row = records.approval_row(*scope, revision, fingerprint)
-        approval, state = self.drafts.approval_from(records, (*scope, revision, fingerprint), legacy=row is not None)
+        approval, state = self.drafts.approval_from(records, (*scope, revision, fingerprint),
+                                                  legacy=row is not None, package=package)
         return {'package': package, 'fingerprint': fingerprint, 'approval': approval,
                 'approval_state': state, 'current_revision': latest['revision'], 'blockers': package_blockers(package)}
 

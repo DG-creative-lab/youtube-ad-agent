@@ -80,6 +80,12 @@ from an older approval cannot be retargeted to a new approval. Native write unit
 serialize competing review/revocation/export commands; failed final validation or
 receipt persistence rolls back the entire new command.
 
+Potentially blocking permission checks precede final consent validation. Native
+facts and the local authority generation are observed before sampling expiry;
+there is no trailing access check that can make that result stale. Publication
+performs the same final validation before commit, rolling back provisional links
+when consent expires or authority changes during a permission check.
+
 ## Neighboring workflows and limits
 
 Planner and agent approval projections use the same validity policy on their
@@ -90,6 +96,13 @@ link. Republishing/exporting still requires valid current package approval.
 
 Package approval grants neither generation funding nor ad activation; existing
 setup/provider permissions and separate effect journals remain authoritative.
+Paused setup creation separates read-only provider preflight from dispatch.
+Account verification and existing-campaign queries finish first; application code
+then rechecks setup permission, destinations, current consent and the exact
+original approval identity. A denial or preflight failure releases only that
+known-unsent reservation back to validated. A mutating request with an uncertain
+response stays unknown and is reconciled through its original operation, never
+blindly repeated. Adapters must not hide blocking preflight reads in dispatch.
 #144 adds the review/revocation/re-approval UI controls. This slice is backend
 commands and offline native/HTTP verification, with no provider calls, public
 participant collection, funding, deployment or live identity acceptance.

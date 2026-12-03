@@ -31,8 +31,10 @@ class SimulatedCampaignSetup:
         if not plan['groups'] or any(not group['placement_ids'] for group in plan['groups']):
             raise ValueError('Each creative group needs a placement list.')
 
-    def create_paused(self, operation_id, plan):
+    def preflight_create(self, operation_id, plan):
         self.validate(plan)
+
+    def create_paused(self, operation_id, plan):
         campaign_id = 'sim-' + operation_id
         observed = {'operation_id': operation_id, 'campaign_id': campaign_id, 'configuration': plan,
                     'groups': [{'context': group['context'], 'ad_group_id': f'{campaign_id}-group-{index}',

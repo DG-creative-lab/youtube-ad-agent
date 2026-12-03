@@ -120,9 +120,7 @@ class CampaignDrafts:
         package = sample_package(draft, self.media_dir, examples=self.examples)
         fingerprint = package_fingerprint(package)
         key = (*scope, revision, fingerprint)
-        approval, state = self.approval_from(records, key)
-        if approval is not None and json.loads(records.approval_grants(key)[-1].snapshot) != package:
-            raise PackageConflict('The approved snapshot does not match this package.')
+        approval, state = self.approval_from(records, key, package=package)
         return {"package": package, "fingerprint": fingerprint, "approval": approval,
                 "approval_state": state, "current_revision": latest["revision"], "blockers": package_blockers(package)}, key
 
@@ -139,11 +137,17 @@ class CampaignDrafts:
             'workspace': self.context.workspace_id, 'installation': self.context.installation_id},
             'campaign': self.campaign_id, 'generation': generation})
 
-    def approval_from(self, records, key, *, legacy=None):
+    def approval_from(self, records, key, *, legacy=None, package=None):
         grants, revoked = records.approval_grants(key), records.approval_revocations(key)
+        matches = not grants or package is None or json.loads(grants[-1].snapshot) == package
+        legacy = records.approval_row(key) is not None if legacy is None else legacy
+        authority = self._approval_authority()
+        # Local authority observation may itself take time. Sample the clock
+        # after it, so a slow check cannot extend a grant's validity.
         state = approval_status(grants, revoked, now=clock_value(self.approval_clock()),
-                                authority=self._approval_authority(), legacy=(records.approval_row(key) is not None
-                                    if legacy is None else legacy))
+                                authority=authority, legacy=legacy)
+        if state == 'approved' and not matches:
+            raise PackageConflict('The approved snapshot does not match this package.')
         head = grants[-1] if grants else None
         return (approval_metadata(head) if state == 'approved' else None), {
             'status': state, 'policy': APPROVAL_POLICY, 'head_id': head.id if head else None,
@@ -169,7 +173,7 @@ class CampaignDrafts:
         current = self.require_approved_from(records, campaign_id, revision, fingerprint)
         if current['approval']['id'] != approval_id:
             raise PackageConflict('The approval changed. Review the current package.')
-        self.require(capability)
+        # No potentially blocking access check follows current consent.
         return current
 
     def _approval_history(self, records: CampaignDraftReader, scope):
