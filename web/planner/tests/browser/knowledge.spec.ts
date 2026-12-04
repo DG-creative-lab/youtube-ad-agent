@@ -130,3 +130,136 @@ test('keyboard editing, cancellation, retirement, appearance and collapsed navig
   await expect(page.getByText('Knowledge retired. Its history is retained.')).toBeVisible();
   expect((await state(request)).counts.agent_runs).toBe(0);
 });
+
+// Authored browser responses establish the real in-memory credential boundary;
+// no provider request leaves the local test browser.
+async function authoredProvider(page:any) {
+  await page.route('**/api/mode',async(route:any)=>{
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),openrouterAvailable:true}});
+  });
+  await page.route('**/api/openrouter/**',async(route:any)=>{
+    const path=new URL(route.request().url()).pathname;
+    const data=path.endsWith('/connect') ? {connection_id:'a'.repeat(64),expires_at:Date.now()/1000+3600}
+      : path.endsWith('/models') ? {catalogue_revision:'authored',observed_at:Date.now()/1000,expires_at:Date.now()/1000+300,models:[],next_cursor:null}
+      : {disconnected:true};
+    await route.fulfill({json:data});
+  });
+  await page.reload();
+  await expect(page.getByRole('button',{name:'Add product or brand material'})).toBeEnabled();
+  await page.evaluate(()=>{
+    const writes:string[]=[];
+    (window as any).knowledgeWrites=writes;
+    const original=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if (key==='workspace-knowledge:pending-v1') writes.push(String(value));
+      original.call(this,key,value);
+    };
+  });
+}
+async function account(page:any) {
+  await page.getByRole('button',{name:'Local operator account',exact:true}).click();
+  await page.getByRole('button',{name:/^OpenRouter /}).click();
+}
+async function connectSentinel(page:any,sentinel:string) {
+  await account(page);
+  await page.getByLabel('OpenRouter key',{exact:true}).fill(sentinel);
+  await page.getByRole('button',{name:'Connect OpenRouter',exact:true}).click();
+  await expect(page.getByText('Connected in this tab',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Close OpenRouter account',exact:true}).click();
+  await page.keyboard.press('Escape');
+}
+async function disconnectSentinel(page:any) {
+  await account(page);
+  await page.getByRole('button',{name:'Disconnect',exact:true}).click();
+  await expect(page.getByText('Disconnected',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Close OpenRouter account',exact:true}).click();
+  await page.keyboard.press('Escape');
+}
+test('known credentials are rejected on input and cannot return after disconnect',async({page,request})=>{
+  const sentinel='authored-knowledge-current-key-sentinel';
+  await authoredProvider(page); await connectSentinel(page,sentinel);
+  const posts:string[]=[];
+  page.on('request',sent=>{if(sent.method()==='POST'&&new URL(sent.url()).pathname==='/api/knowledge') posts.push(sent.postData()??'');});
+  await page.getByRole('button',{name:'Add product or brand material'}).click();
+  for (const [name,value] of [
+    ['Title (required)',sentinel],['Text (required)',`prefix ${sentinel}`],['Source URL (optional)',`https://example.com/${sentinel}`],
+    ['Text (required)',JSON.stringify({key:sentinel}).replaceAll(/[-a-z]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))],
+  ]) {
+    await page.getByLabel(name,{exact:true}).fill(value);
+    await expect(page.getByLabel(name,{exact:true})).toHaveValue('');
+    await expect(page.getByRole('alert')).toContainText('account field');
+  }
+  expect(await page.evaluate(()=>(window as any).knowledgeWrites)).toEqual([]);
+  expect(posts).toEqual([]);
+  await disconnectSentinel(page);
+  for (const name of ['Title (required)','Text (required)','Source URL (optional)']) {
+    await expect(page.getByLabel(name,{exact:true})).toHaveValue('');
+  }
+  await page.getByRole('button',{name:'Save proposal',exact:true}).click();
+  expect(posts).toEqual([]);
+  expect(await page.evaluate(()=>(window as any).knowledgeWrites)).toEqual([]);
+  await page.getByLabel('Title (required)',{exact:true}).fill('Safe note after disconnect');
+  await page.getByLabel('Text (required)',{exact:true}).fill('Permitted product description.');
+  await page.getByRole('button',{name:'Save proposal',exact:true}).click();
+  await expect(page.getByText('Proposal saved. Review its exact text before use.')).toBeVisible();
+  expect(posts).toHaveLength(1);expect(posts.join('')).not.toContain(sentinel);
+  expect((await state(request)).counts.workspace_knowledge).toBe(1);
+});
+test('credential preflight rejects existing edits before recovery serialization',async({page,request})=>{
+  const sentinel='authored-knowledge-later-connected-sentinel';
+  await authoredProvider(page);
+  const posts:string[]=[];
+  page.on('request',sent=>{if(sent.method()==='POST'&&new URL(sent.url()).pathname==='/api/knowledge') posts.push(sent.postData()??'');});
+  await page.getByRole('button',{name:'Add product or brand material'}).click();
+  await page.getByLabel('Title (required)',{exact:true}).fill('A permitted note');
+  await page.getByLabel('Text (required)',{exact:true}).fill(sentinel);
+  await connectSentinel(page,sentinel);
+  await page.getByRole('button',{name:'Save proposal',exact:true}).click();
+  await expect(page.getByRole('alert')).toContainText('account field');
+  expect(await page.evaluate(()=>(window as any).knowledgeWrites)).toEqual([]);
+  expect(await page.evaluate(()=>sessionStorage.getItem('workspace-knowledge:pending-v1'))).toBeNull();
+  await expect(page.getByLabel('Text (required)',{exact:true})).toHaveValue('');
+  expect(posts).toEqual([]);expect((await state(request)).counts.workspace_knowledge).toBe(0);
+  await disconnectSentinel(page);
+  await expect(page.getByLabel('Text (required)',{exact:true})).toHaveValue('');
+  await page.getByRole('button',{name:'Save proposal',exact:true}).click();
+  expect(posts).toEqual([]);
+  await page.getByLabel('Text (required)',{exact:true}).fill('A safe replacement.');
+  await page.getByRole('button',{name:'Save proposal',exact:true}).click();
+  await expect(page.getByText('Proposal saved. Review its exact text before use.')).toBeVisible();
+  expect(posts).toHaveLength(1);expect(posts.join('')).not.toContain(sentinel);
+});
+for (const transition of ['add','revise'] as const) {
+  test(`late inspection cannot replace or retarget the ${transition} editing context`,async({page,request})=>{
+    await write(page,'Source A','Original source A.');
+    await write(page,'Source B','Original source B.');
+    const records=await (await request.get('/api/knowledge',{headers})).json();
+    const sourceA=records.records.find((r:any)=>r.title==='Source A');
+    const sourceB=records.records.find((r:any)=>r.title==='Source B');
+    let release!:()=>void, started!:()=>void;
+    const held=new Promise<void>(resolve=>{release=resolve;});
+    const requested=new Promise<void>(resolve=>{started=resolve;});
+    await page.route(`**/api/knowledge?id=${sourceA.id}`,async route=>{
+      const response=await route.fetch();started();await held;await route.fulfill({response});
+    });
+    await page.getByRole('button',{name:'Source A',exact:true}).click();await requested;
+    await page.getByRole('button',{name:transition==='add'?'Add product or brand material':'Revise Knowledge',exact:true}).click();
+    await page.getByLabel('Title (required)',{exact:true}).fill('My new source context');
+    await page.getByLabel('Text (required)',{exact:true}).fill('Unsaved work must survive the old read.');
+    const received=page.waitForResponse(response=>response.url().includes(`id=${sourceA.id}`));
+    release();await received;
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    await expect(page.getByLabel('Title (required)',{exact:true})).toHaveValue('My new source context');
+    await expect(page.getByLabel('Text (required)',{exact:true})).toHaveValue('Unsaved work must survive the old read.');
+    await page.getByRole('button',{name:'Save proposal',exact:true}).click();
+    await expect(page.getByText('Proposal saved. Review its exact text before use.')).toBeVisible();
+    const after=await (await request.get('/api/knowledge',{headers})).json();
+    expect(after.records.find((r:any)=>r.id===sourceA.id)).toEqual(sourceA);
+    const saved=after.records.find((r:any)=>r.title==='My new source context');
+    expect(saved.text).toBe('Unsaved work must survive the old read.');
+    expect(saved.id).not.toBe(sourceA.id);
+    expect(saved.id===sourceB.id).toBe(transition==='revise');
+    expect(saved.version).toBe(transition==='revise'?2:1);
+  });
+}

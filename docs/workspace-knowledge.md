@@ -52,6 +52,10 @@ The sidebar can collapse without changing the conversation or starting inference
 list, add/edit form, exact-version review, retirement and history. Learning's
 destination follows #135; project lists/sharing remain #55.
 
+The editor checks known credentials before accepting input and before serializing
+recovery data. Rejected values are cleared from the form. Entering a new editing
+context fences earlier inspection responses, preserving both edits and their target.
+
 Acceptance: add → save proposal → review → request campaign work → inspect exact
 context → revise/review source → new request uses the new version; old context
 survives reload. Test wrong owners, missing access, stale versions, receipt faults,

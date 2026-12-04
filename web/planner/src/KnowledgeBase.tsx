@@ -1,5 +1,5 @@
 import {useEffect, useId, useRef, useState} from 'react';
-import {RequestError} from './openrouter-session';
+import {openrouter, RequestError} from './openrouter-session';
 
 export const knowledgeKinds = {product_note: 'Product note', claim: 'Product claim', writing_guidance: 'Writing guidance', preference: 'Human preference', reference: 'Source reference'};
 export type KnowledgeRecord = {id: string; version: number; title: string; kind: keyof typeof knowledgeKinds;
@@ -46,6 +46,17 @@ export function KnowledgeBase({store, disabled, request, onBlocked}: {store: str
   useEffect(() => {onBlocked(blocked);}, [blocked, onBlocked]);
   useEffect(() => () => onBlocked(false), [onBlocked]);
   const readOnly = disabled || busy || !listing?.can_edit || Boolean(pending) || invalidPending;
+
+  function acceptValue<K extends keyof Values>(field: K, value: Values[K], input: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) {
+    try {
+      openrouter.assertSafe(value);
+      setValues(previous => ({...previous, [field]:value}));
+    } catch (failure) {
+      input.value = blank[field];
+      setValues(previous => ({...previous, [field]:blank[field]}));
+      setError(failure instanceof Error ? failure.message : 'Keep the provider key only in the account field.');
+    }
+  }
 
   async function load() {
     const current = ++epoch.current;
@@ -106,6 +117,21 @@ export function KnowledgeBase({store, disabled, request, onBlocked}: {store: str
     const body: Record<string, unknown> = {action, id:selected?.id ?? uid(), expected_version:selected?.version ?? 0, operation_id:uid(), store_id:store,
       ...(action === 'save' ? values : {})};
     const saved = {store, body};
+    try {
+      // A key may have been connected after these values were entered. Check
+      // before serializing or retaining the complete original operation.
+      openrouter.assertSafe(values);
+      openrouter.assertSafe(saved);
+    } catch (failure) {
+      const safe = {...values};
+      for (const field of ['title','text','source_url'] as const) {
+        try {openrouter.assertSafe(safe[field]);} catch {safe[field] = '';}
+      }
+      setValues(safe);
+      setError(failure instanceof Error ? failure.message : 'Keep the provider key only in the account field.');
+      return;
+    }
+    epoch.current++;
     try {sessionStorage.setItem(pendingKey, JSON.stringify(saved));}
     catch {setError('Could not retain this request safely. Allow session storage before saving.'); return;}
     setPending(saved); void send(saved);
@@ -130,6 +156,7 @@ export function KnowledgeBase({store, disabled, request, onBlocked}: {store: str
           <h2 id={`${ids}-records`}>Sources and guidance</h2>
           <button type="button" disabled={readOnly} onClick={() => {
             if (dirty && !window.confirm('Discard unsaved Knowledge edits?')) return;
+            epoch.current++;
             setSelected(null); setValues(blank); setVersions([]); setEditing(true); setNotice(''); setError('');
           }}>Add product or brand material</button>
           {listing.records.length === 0 && <p>Add a product note, claim, preference or reference to use in campaign work.</p>}
@@ -160,26 +187,26 @@ export function KnowledgeBase({store, disabled, request, onBlocked}: {store: str
               }
             }} onSubmit={event => {event.preventDefault(); command('save');}}>
             <label htmlFor={`${ids}-title`}>Title (required)</label>
-            <input id={`${ids}-title`} name="title" aria-invalid="false" required maxLength={120} value={values.title} onChange={e => setValues({...values,title:e.target.value})} disabled={readOnly} />
+            <input id={`${ids}-title`} name="title" aria-invalid="false" required maxLength={120} value={values.title} onChange={e => acceptValue('title',e.currentTarget.value,e.currentTarget)} disabled={readOnly} />
             <label htmlFor={`${ids}-kind`}>Type</label>
-            <select id={`${ids}-kind`} name="kind" value={values.kind} onChange={e => setValues({...values,kind:e.target.value as Values['kind']})} disabled={readOnly}>
+            <select id={`${ids}-kind`} name="kind" value={values.kind} onChange={e => acceptValue('kind',e.currentTarget.value as Values['kind'],e.currentTarget)} disabled={readOnly}>
               {Object.entries(knowledgeKinds).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
             </select>
             <label htmlFor={`${ids}-text`}>Text (required)</label>
             <p id={`${ids}-text-help`}>Up to 4,000 characters. Preferences describe a human choice; they add no measured evidence.</p>
-            <textarea id={`${ids}-text`} name="text" aria-invalid="false" required maxLength={4000} aria-describedby={`${ids}-text-help`} value={values.text} onChange={e => setValues({...values,text:e.target.value})} disabled={readOnly} />
+            <textarea id={`${ids}-text`} name="text" aria-invalid="false" required maxLength={4000} aria-describedby={`${ids}-text-help`} value={values.text} onChange={e => acceptValue('text',e.currentTarget.value,e.currentTarget)} disabled={readOnly} />
             <label htmlFor={`${ids}-url`}>Source URL {values.kind === 'reference' ? '(required)' : '(optional)'}</label>
             <p id={`${ids}-url-help`}>Stored as a reference; its contents will not be fetched or verified.</p>
-            <input id={`${ids}-url`} name="source_url" aria-invalid="false" type="url" required={values.kind === 'reference'} maxLength={1000} aria-describedby={`${ids}-url-help`} autoCapitalize="none" spellCheck={false} value={values.source_url} onChange={e => setValues({...values,source_url:e.target.value})} disabled={readOnly} />
+            <input id={`${ids}-url`} name="source_url" aria-invalid="false" type="url" required={values.kind === 'reference'} maxLength={1000} aria-describedby={`${ids}-url-help`} autoCapitalize="none" spellCheck={false} value={values.source_url} onChange={e => acceptValue('source_url',e.currentTarget.value,e.currentTarget)} disabled={readOnly} />
             {dirty && <p>Unsaved Knowledge changes.</p>}
             <div className="package-buttons"><button type="submit" disabled={readOnly}>Save proposal</button>
-              <button type="button" disabled={busy || Boolean(pending)} onClick={() => {setEditing(false); if (selected) setValues({title:selected.title,kind:selected.kind,text:selected.text,source_url:selected.source_url});}}>Discard Knowledge edits</button></div>
+              <button type="button" disabled={busy || Boolean(pending)} onClick={() => {epoch.current++; setEditing(false); if (selected) setValues({title:selected.title,kind:selected.kind,text:selected.text,source_url:selected.source_url});}}>Discard Knowledge edits</button></div>
           </form> : selected && <>
             <p className="revision">{knowledgeKinds[selected.kind]} · version {selected.version} · {selected.status === 'effective' ? 'Reviewed' : selected.status} · {selected.origin === 'agent' ? 'Agent proposal' : 'Human supplied'}</p>
             <p className="knowledge-text">{selected.text}</p>
             {selected.source_url && <p>Reference: <a href={selected.source_url} target="_blank" rel="noreferrer">{selected.source_url}</a> · Unfetched</p>}
             {selected.status !== 'retired' && <div className="package-buttons">
-              <button type="button" disabled={readOnly} onClick={() => setEditing(true)}>Revise Knowledge</button>
+              <button type="button" disabled={readOnly} onClick={() => {epoch.current++; setEditing(true);}}>Revise Knowledge</button>
               {selected.status === 'proposed' && <button type="button" disabled={readOnly} onClick={() => command('review')}>Review and use version {selected.version}</button>}
               <button type="button" disabled={readOnly} onClick={() => {if (window.confirm('Retire this source from new requests? Its history will remain available.')) command('retire');}}>Retire Knowledge</button>
             </div>}
