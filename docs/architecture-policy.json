@@ -117,7 +117,7 @@
     "campaign_agent/ports/drafts.py": "port",
     "campaign_agent/ports/evidence.py": "port",
     "campaign_agent/ports/inference.py": "port",
-    "campaign_agent/ports/knowledge.py": "ports",
+    "campaign_agent/ports/knowledge.py": "port",
     "campaign_agent/ports/placement_commit.py": "port",
     "campaign_agent/ports/planner_context.py": "port",
     "campaign_agent/ports/planner_records.py": "port",
