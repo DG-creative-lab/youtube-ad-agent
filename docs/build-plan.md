@@ -1,5 +1,19 @@
 # Campaign agent build plan
 
+## Workspace Knowledge and visible run context · #134 / functional #133
+
+PR #151 was human-merged at `2b220510156347ac9a586e04eb92c3509789ba63`.
+The current [bounded workspace contract](workspace-knowledge.md) adds versioned
+product notes, claims, references, guidance and explicit preferences. Human review
+makes exact versions effective; agent proposals remain proposed. Native migration
+8 is additive. The typed local and retained hosted command paths freeze the same
+bounded Knowledge context and expose it in conversations without altering older
+prompt versions. Navigation, appearance, first-use, retry and recovery are tested
+with authored stores. This is direct offline work without subagents. #133 remains
+open for its wider workspace delivery; Learning follows under #135, project sharing
+under #55, and owner-funded generation remains conditional under #145.
+
+
 ## Campaign review controls · #144
 
 PR #150 was human-merged at `7c2a366abee2159ba761e6ce5cafac39137e9457`.

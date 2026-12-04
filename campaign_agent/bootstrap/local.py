@@ -10,7 +10,7 @@ from campaign_agent.application.campaigns import DEFAULT_DRAFT_PATH
 from campaign_agent.application.planner_runtime import PlacementRuntime
 from campaign_agent.agent.planning_models import SimulatedPlanner
 from campaign_agent.bootstrap.runtime import DEMO_MEDIA_DIR, MEDIA_DIR, create_runtime, draft_seed
-from campaign_agent.bootstrap.placement_router import PlacementRouter
+from campaign_agent.bootstrap.placement_router import PlacementRouter, KnowledgeRouter
 from campaign_agent.creatives import EXAMPLES
 from campaign_agent.placement_discovery import SimulatedClassifier
 from campaign_agent.adapters.local_access import LocalDemoAccess
@@ -94,5 +94,6 @@ def create_local_planner(path=DEFAULT_DRAFT_PATH, operator=LOCAL_OPERATOR, *, me
         runtime.foreground is None and runtime.drafts.access is original_access
         and runtime.operator == operator and runtime.drafts.context == context
         and runtime.drafts.campaign_id == campaign_id))
+    runtime.knowledge = KnowledgeRouter(runtime.knowledge, placement.knowledge, runtime)
     runtime.planner = PlacementRouter(runtime.planner, placement, runtime)
     return runtime

@@ -279,7 +279,7 @@ class PreviewApplication:
             cookie = f"{COOKIE}={code}; Max-Age={self.invites[invite] - now}; Path=/; Secure; HttpOnly; SameSite=Strict"
             return redirect("/", ("Set-Cookie", cookie), ("Clear-Site-Data", '"storage"'))
         if not invite:
-            if path in {"/", "/campaign", "/viewer", "/placements"} and method in {"GET", "HEAD"}:
+            if path in {"/", "/campaign", "/knowledge", "/viewer", "/placements"} and method in {"GET", "HEAD"}:
                 return redirect("/invite")
             raise RequestRejected(401, "Open the workspace with your invite.")
         if self.provider_metadata is None and (path.startswith("/api/openrouter/") or environ.get("HTTP_X_OPENROUTER_KEY") is not None):

@@ -253,16 +253,60 @@ textarea:focus-visible, select:focus-visible, input:focus-visible { outline: 2px
 .campaign-review input, .campaign-review textarea, .campaign-review select {width: 100%; box-sizing: border-box; font: inherit; font-size: 1rem; min-height: 48px; padding: .7rem; background: var(--surface, #fff); color: inherit; border: 1px solid #888; border-radius: .3rem;}
 .campaign-review textarea {min-height: 6rem; resize: vertical;}
 .campaign-review button {min-height: 44px;}
-.placement-edit {display: grid; grid-template-columns: minmax(0, 1fr) minmax(10rem, .65fr) auto; align-items: center; gap: .75rem; border-block-start: 1px solid #deddd9; padding-block: .75rem; overflow-wrap: anywhere;}
-.placement-edit small {display: block; font-size: .75rem; color: #626262;}
+.placement-edit {display: grid; grid-template-columns: minmax(0, 1fr) minmax(10rem, .65fr) auto; align-items: center; gap: .75rem; border-block-start: 1px solid var(--line); padding-block: .75rem; overflow-wrap: anywhere;}
+.placement-edit small {display: block; font-size: .75rem; color: var(--muted);}
 .placement-edit label {margin: 0; font-size: .75rem;}
 .exact-package {margin-block: 1.25rem;}
 .exact-package summary, .campaign-review details > summary {cursor: pointer; padding-block: .75rem; font-weight: 700;}
-.exact-package pre {white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30rem; overflow: auto; font-size: .75rem; background: #efeeeb; padding: 1rem;}
-.command-recovery {border-inline-start: 3px solid #171717; padding: .75rem 1rem; background: #efeeeb; margin-block: 1rem;}
+.exact-package pre {white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30rem; overflow: auto; font-size: .75rem; background: var(--surface); padding: 1rem;}
+.command-recovery {border-inline-start: 3px solid #171717; padding: .75rem 1rem; background: var(--surface); margin-block: 1rem;}
 .approval-status {font-weight: 700;}
 @media (max-width: 640px) {.placement-edit {grid-template-columns: minmax(0, 1fr);} .campaign-review .package-buttons {flex-wrap: wrap;} .campaign-review button {max-width: 100%; white-space: normal;} }
 
 .campaign-review button.secondary {background: transparent; color: inherit; border: 1px solid #888;}
 
 .campaign h1 {overflow-wrap: anywhere;}
+
+.navigation-content {display: flex; flex-direction: column; gap: 30px; flex: 1;}
+.navigation-content[hidden] {display: none;}
+.navigation-toggle {min-height: 44px; padding: 8px; border: 1px solid var(--dark-rule); border-radius: 6px; background: transparent; color: var(--on-dark); font: inherit; font-size: .75rem;}
+.app.nav-collapsed {grid-template-columns: 112px minmax(0,1fr);}
+.nav-collapsed .brand-name {display: none;}
+.nav-collapsed .navigation-toggle {overflow-wrap: anywhere;}
+.knowledge-page {padding: clamp(22px,3vw,44px); max-width: 1300px;}
+.knowledge-page .campaign {padding: 0 0 24px;}
+.knowledge-layout {display: grid; grid-template-columns: minmax(210px,.8fr) minmax(0,1.6fr); gap: clamp(24px,4vw,60px); margin-block-start: 24px;}
+.knowledge-layout > section {min-width: 0;}
+.knowledge-page h1 {font-size: clamp(2rem,4vw,3.3rem);}
+.knowledge-page h2 {font-size: 1.2rem; letter-spacing: -.025em;}
+.knowledge-page p {line-height: 1.6;}
+.knowledge-page button {min-height: 44px; border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; background: var(--panel); color: var(--ink); font: inherit; font-size: .85rem; cursor: pointer;}
+.knowledge-page button:hover:not(:disabled) {border-color: var(--ink);}
+.knowledge-page button:disabled {opacity: .55; cursor: default;}
+.knowledge-list {list-style: none; padding: 0; margin-block: 24px;}
+.knowledge-list li {border-block-end: 1px solid var(--line); padding-block: 14px;}
+.knowledge-list button {text-align: start; width: 100%; overflow-wrap: anywhere;}
+.knowledge-list button[aria-pressed="true"] {border-color: var(--ink); background: var(--surface);}
+.knowledge-list small {display: block; color: var(--muted); margin-block-start: 8px; font-size: .75rem;}
+.knowledge-page label {display: block; margin-block: 20px 6px; font-size: .85rem; font-weight: 700;}
+.knowledge-page :is(input,select,textarea) {display: block; min-height: 48px; width: 100%; border: 1px solid var(--muted); border-radius: 6px; padding: 12px; background: var(--panel); color: var(--ink); font: inherit; font-size: 1rem;}
+.knowledge-page textarea {min-height: 200px; resize: vertical;}
+.knowledge-page form > p {font-size: .8rem; color: var(--muted);}
+.knowledge-page form .package-buttons {margin-block-start: 24px;}
+.knowledge-page :is(input,textarea):user-invalid {border-color: var(--error);}
+.knowledge-text {white-space: pre-wrap; overflow-wrap: anywhere;}
+.knowledge-page a, .knowledge-context a {overflow-wrap: anywhere;}
+.knowledge-context ul {padding-inline-start: 20px;}
+.knowledge-context li {margin-block: 16px;}
+.knowledge-page details {margin-block: 24px;}
+.knowledge-page summary {min-height: 44px; padding-block: 12px; cursor: pointer;}
+html[data-appearance="dark"] {color-scheme: dark; --paper:#181a1b; --ink:#f4f3ed; --muted:#b9b6ae; --line:#4b4c4b; --rule:var(--line); --surface:#2c3031; --panel:#202425; --error:#ffaaa3; --focus:#b3ce8a;}
+html[data-appearance="dark"] main button {background:var(--panel); color:var(--ink);}
+.appearance-setting {padding:12px 0; display:grid; gap:8px;}
+.appearance-setting select {min-height:44px; padding:8px; background:var(--dark-surface); color:var(--on-dark); font:inherit; border:1px solid var(--muted-on-dark); border-radius:6px;}
+@media (max-width: 760px) {
+  .knowledge-layout {grid-template-columns: minmax(0,1fr);}
+  .app.nav-collapsed {grid-template-columns: minmax(0,1fr);}
+  .rail .navigation-content {gap: 18px;}
+  .knowledge-page .package-buttons {flex-wrap: wrap;}
+}

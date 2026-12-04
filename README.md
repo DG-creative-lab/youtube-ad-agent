@@ -284,3 +284,8 @@ The campaign workspace supports [inline package review and safe recovery](docs/c
 edit, save, inspect the exact package, approve, export, revoke and explicitly
 re-approve. Unchanged saves keep their revision; interrupted commands retain
 the original operation and refuse recovery into another store.
+
+
+The [workspace Knowledge base](docs/workspace-knowledge.md) stores versioned product
+material and reviewed guidance. Campaign requests disclose their exact source
+versions; chat proposals require human review before becoming effective.

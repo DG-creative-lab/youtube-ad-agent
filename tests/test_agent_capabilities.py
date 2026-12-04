@@ -58,7 +58,7 @@ class CapabilityCommandTests(unittest.TestCase):
         self.assertEqual(response['prerequisites_checked_at'], 'dispatch')
         model_names = {item['id'] for item in response['capabilities'] if item['kind'] == 'model_tool'}
         self.assertEqual(model_names, {item['function']['name'] for item in TOOLS})
-        self.assertEqual(len(model_names), 11)
+        self.assertEqual(len(model_names), 12)
         rows = entries(response)
         for name in ('review_google_ads_delivery', 'recommend_delivery_next_test'):
             self.assertEqual(rows[name]['kind'], 'application_request')

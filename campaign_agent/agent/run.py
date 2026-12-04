@@ -59,6 +59,7 @@ class AgentRuntime:
                  instruction_tests, instruction_findings, reviewer, drafter, demo_catalog, web,
                  run_storage: AgentRunStorage, new_run_id: Callable[[], str]):
         self.foreground = None
+        self.knowledge = None
         self.contextual_recommendations = None
         self.contextual_evaluation = None
         self.web = web

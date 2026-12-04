@@ -9,6 +9,7 @@ snapshot and placement commit adapters own their adopted transactions.
 import sqlite3
 from .sqlite_runs import SQLiteRunStore
 from .sqlite_drafts import SQLiteDraftRepository
+from .sqlite_knowledge import SQLiteKnowledgeRepository
 from .sqlite_planner_context import SQLitePlannerContext
 from campaign_agent.ports.storage_errors import StorageError, StorageClosed
 from campaign_agent.ports.planner_records import PlannerRunScope
@@ -322,6 +323,7 @@ class SQLitePlacementRepositories:
     def __init__(self, db):
         self._db, self._active = db, True
         self.context = SQLitePlannerContext(db)
+        self.knowledge = SQLiteKnowledgeRepository(db)
         self.runs = _PlacementRuns(db)
         self.planner = _PlacementPlanner(db)
         self.drafts = SQLiteDraftRepository(db)
@@ -518,11 +520,12 @@ class _ScopedRecords:
 
 def _scope_unit(unit):
     methods = {
+        'knowledge': ('heads', 'versions', 'append', 'receipt', 'append_receipt'),
         'runs': ('create_run', 'scoped_run_row', 'step_exists_row', 'append_step', 'update_status'),
         'planner': ('default_row', 'create_job', 'upsert_default', 'job_result_row', 'turn_rows', 'turn_row',
                     'request_turn', 'classification_row', 'request_classification', 'job_snapshot_row',
                     'history_rows', 'update_outcome'),
-        'drafts': ('owner_row', 'latest_revision_row', 'read_snapshot', 'append_snapshot', 'live_catalog_entry', 'placement_catalog_entry'),
+        'drafts': ('command_store_identity', 'owner_row', 'latest_revision_row', 'read_snapshot', 'append_snapshot', 'live_catalog_entry', 'placement_catalog_entry'),
         'catalogs': ('read_snapshot', 'list_catalogs', 'add_catalog', 'add_entry'),
         'conversations': ('session_row', 'message_rows', 'append_message', 'job_context_row', 'latest_message_id',
                           'message_count', 'create_session', 'update_settings', 'list_rows', 'running_runs',

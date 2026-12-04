@@ -99,7 +99,7 @@ class PlacementPlannerTests(unittest.TestCase):
                 'tool_calls': [{'id': uuid4().hex, 'type': 'function', 'function': {
                     'name': tool, 'arguments': json.dumps(arguments or {})}}]}}]}).encode())
 
-    def test_nonforeground_v8_run_resumes_after_default_upgrades_to_v9(self):
+    def test_nonforeground_v8_run_resumes_after_default_upgrades_to_v10(self):
         from campaign_agent.adapters.openrouter_reviews import OpenRouterPlanner
         wires = []
         def transport(request, *, timeout):
@@ -116,7 +116,7 @@ class PlacementPlannerTests(unittest.TestCase):
                 self.assertEqual(len(wires), 1)
             # Reconstruct the native runtime with the upgraded v9 adapter default.
             reopened = self.reopen(main_models=[MODEL], main_transport=transport)
-            self.assertEqual(reopened.planner.remote.prompt_version, 'campaign-planner-v9')
+            self.assertEqual(reopened.planner.remote.prompt_version, 'campaign-planner-v10')
             result = reopened.resume(run, max_steps=1)
         self.assertEqual(result['status'], 'answered')
         self.assertEqual(result['planner']['settings']['prompt_version'], 'campaign-planner-v8')

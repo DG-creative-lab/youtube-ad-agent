@@ -14,7 +14,7 @@ def bounded_context(messages):
     kept = []
     for saved in reversed(messages):
         # Transcript inspectors retain full evidence; dialogue carries its reference and reloads current facts through tools.
-        message = {key: value for key, value in saved.items() if key not in {'review', 'experiment_review'}}
+        message = {key: value for key, value in saved.items() if key not in {'review', 'experiment_review', 'knowledge_context'}}
         if message.pop('delivery_report_id', None):
             message['content'] = 'A campaign delivery review was saved in the workspace.'
         for evidence in ('review', 'experiment_review'):
@@ -61,6 +61,12 @@ class CampaignConversations:
                         if result.get(source):
                             message[field] = result[source]
                             message['review_needs_refresh'] = result.get('review_needs_refresh', False)
+            if message['role'] == 'user':
+                job = store.job_context_row(message['run_id'])
+                if job and job[1]:
+                    context = json.loads(job[1]).get('knowledge_context')
+                    if context is not None:
+                        message['knowledge_context'] = context
             messages.append(message)
         return messages
 
