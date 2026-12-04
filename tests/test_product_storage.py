@@ -106,7 +106,10 @@ class ProductStorageTests(unittest.TestCase):
         result = restore_store(backup, restored)
         restored_rows = rows(result['database'])
         for table, history in after.items():
-            self.assertEqual(restored_rows[table], history, table)
+            if table == 'command_store_identity':
+                self.assertNotEqual(restored_rows[table], history, 'Restore must fence retained browser commands')
+            else:
+                self.assertEqual(restored_rows[table], history, table)
         recovered_store = AssetStore(result['database'], result['assets'])
         examples, media = recovered_store.catalog(LOCAL_CONTEXT.scope, catalog)
         recovered = AgentRuntime(result['database'], examples=examples, media_dir=media)
@@ -131,12 +134,12 @@ class ProductStorageTests(unittest.TestCase):
             barrier.wait(timeout=10)
             return migrate_path(self.path)
         with ThreadPoolExecutor(max_workers=3) as pool:
-            self.assertEqual(list(pool.map(lambda _: upgrade(), range(3))), [6, 6, 6])
+            self.assertEqual(list(pool.map(lambda _: upgrade(), range(3))), [7, 7, 7])
         prior = rows(self.path)
         migrate_path(self.path)
         self.assertEqual(rows(self.path), prior)
         with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("INSERT INTO product_schema_migrations(version,name,checksum) VALUES(7,'future','unknown')")
+            db.execute("INSERT INTO product_schema_migrations(version,name,checksum) VALUES(8,'future','unknown')")
         with self.assertRaises(SchemaConflict):
             migrate_path(self.path)
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -360,7 +363,9 @@ class ProductStorageTests(unittest.TestCase):
         restored = restore_store(backup, self.directory / 'restored')
         after = rows(restored['database'])
         for table, data in before.items():
-            if table not in {'staff_sessions', 'public_comparisons'}:
+            if table == 'command_store_identity':
+                self.assertNotEqual(after[table], data, 'Restore must fence retained browser commands')
+            elif table not in {'staff_sessions', 'public_comparisons'}:
                 self.assertEqual(after[table], data, table)
         self.assertEqual(after['staff_sessions'], [])
         self.assertTrue(all(row[-1] == 0 for row in after['public_comparisons']))

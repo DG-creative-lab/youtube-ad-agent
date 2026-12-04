@@ -222,3 +222,10 @@ histories and private media. The [storage/recovery guide](storage-recovery.md)
 declares the single-instance topology, migration coverage, whole-store commands
 and authority invalidation on restore. Use authored stores and temporary backup
 destinations for these checks.
+
+For campaign review #144, run `pnpm --dir web/planner test:browser` after the
+planner build. Install the pinned Chromium with
+`pnpm --dir web/planner exec playwright install chromium` first. The fixture uses
+temporary authored stores on port 18769. Set `CAMPAIGN_TEST_PYTHON` to override
+the existing `.local/hosted-venv`/`.venv` interpreter. No provider credentials or
+external application calls are used. See [review acceptance](campaign-review-controls.md).

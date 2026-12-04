@@ -133,6 +133,7 @@ def restore_store(bundle, destination):
             db.execute('BEGIN IMMEDIATE')
             _validate(db)
             _clear_sessions(db)
+            db.execute('UPDATE command_store_identity SET token=lower(hex(randomblob(16))) WHERE singleton=1')
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='public_comparisons'").fetchone():
                 db.execute('UPDATE public_comparisons SET active=0')
         # Every restore is a new approval authority incarnation, including a

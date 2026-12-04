@@ -74,6 +74,8 @@ class PlannerStartupTests(unittest.TestCase):
             # The journal timestamps and transcript timestamps are wall-clock fields.
             rows['product_schema_migrations'] = [row[:3] for row in rows['product_schema_migrations']]
             rows['planner_messages'] = [row[:-1] for row in rows['planner_messages']]
+            # Independent fresh stores deliberately have different command incarnations.
+            rows['command_store_identity'] = [(r[0], '<per-store>') for r in rows['command_store_identity']]
             return schema, rows
 
     def test_fresh_and_reopen_match_all_legacy_schema_and_rows(self):

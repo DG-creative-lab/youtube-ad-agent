@@ -37,6 +37,138 @@ class ProtectedPreviewTests(TestCase):
             self.assertEqual(response.status_code, 303, response.text)
         return client
 
+    def test_review_store_identity_separates_seed_invites_and_reset_incarnations(self):
+        first, second = self.client(CODES[0]), self.client(CODES[1])
+        store = first.get('/api/mode').json()['commandStore']
+        other = second.get('/api/mode').json()['commandStore']
+        self.assertNotEqual(store, other)
+        self.assertEqual(self.client(CODES[0]).get('/api/mode').json()['commandStore'], store)
+        draft = first.get('/api/campaign').json()
+        body = dict(campaign_id=draft['campaign_id'], revision=draft['revision'],
+            title='Original invite only', goal=draft['brief']['goal'], placements=draft['placements'],
+            operation_id='a'*32, store_id=store)
+        self.assertEqual(second.post('/api/campaign/edit', json=body).status_code, 409)
+        self.assertEqual(first.post('/api/campaign/edit', json=body).status_code, 200)
+        self.assertEqual(self.client(CODES[0]).get('/api/mode').json()['commandStore'], store)
+        self.assertEqual(first.post('/invite/reset', data={'confirm':'yes'}).status_code, 303)
+        self.assertNotEqual(first.get('/api/mode').json()['commandStore'], store)
+        self.assertEqual(first.post('/api/campaign/edit', json=body).status_code, 409)
+
+    def retained_schema_six(self):
+        from contextlib import closing
+        import sqlite3
+        from campaign_agent.adapters import sqlite_schema
+        from campaign_agent import migrations
+        from campaign_agent.bootstrap.runtime import create_runtime, DEMO_MEDIA_DIR
+        from campaign_agent.agent.run import DEMO_REQUEST
+        path = self.path.with_name('authored-schema-six.sqlite3')
+        # Create real authored history with precisely the accepted six migrations.
+        # No current-store tables or journal rows are removed to manufacture it.
+        with patch.object(sqlite_schema, 'MIGRATIONS', sqlite_schema.MIGRATIONS[:6]), \
+             patch.object(migrations, 'MIGRATIONS', migrations.MIGRATIONS[:6]):
+            runtime = create_runtime(path, media_dir=DEMO_MEDIA_DIR)
+            run = runtime.start(DEMO_REQUEST)
+            result = runtime.resume(run)
+            self.assertEqual(result['status'], 'ready_for_review')
+            draft = runtime.drafts.read()
+            review = runtime.drafts.review_package(draft['campaign_id'], draft['revision'])
+            runtime.drafts.approve_package(draft['campaign_id'], draft['revision'], review['fingerprint'])
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute('SELECT MAX(version) FROM product_schema_migrations').fetchone()[0], 6)
+            self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='command_store_identity'").fetchone())
+            tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+            rows = {t: db.execute('SELECT * FROM "'+t+'" ORDER BY rowid').fetchall() for t in tables}
+        original = path.read_bytes()
+        store = sqlite_store(self.path, FIXTURE)
+        store.save(scope_for(CODES[0]), None, original)
+        return store, original, rows, run
+
+    def test_retained_schema_six_upgrade_preserves_history_and_persists_identity_before_mode(self):
+        from contextlib import closing
+        import sqlite3
+        store, original, rows, run = self.retained_schema_six()
+        client = self.client(CODES[0], store=store)
+        response = client.get('/api/mode')
+        self.assertEqual(response.status_code, 200, response.text)
+        identity = response.json()['commandStore']
+        upgraded = store.load(scope_for(CODES[0]), include_snapshot=True)
+        self.assertNotEqual(upgraded.snapshot, original)
+        path = self.path.with_name('upgraded-check.sqlite3'); path.write_bytes(upgraded.snapshot)
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute('SELECT MAX(version) FROM product_schema_migrations').fetchone()[0], 7)
+            for table, before in rows.items():
+                after = db.execute('SELECT * FROM "'+table+'" ORDER BY rowid').fetchall()
+                self.assertEqual(after[:len(before)] if table == 'product_schema_migrations' else after, before, table)
+        cold = self.client(CODES[0], store=store)
+        self.assertEqual(cold.get('/api/mode').json()['commandStore'], identity)
+        self.assertEqual(store.load(scope_for(CODES[0]), include_snapshot=True), upgraded)
+        self.assertEqual(cold.get('/api/agent/run', params={'id': run}).json()['status'], 'ready_for_review')
+        draft = cold.get('/api/campaign').json()
+        edited = cold.post('/api/campaign/edit', json=dict(campaign_id=draft['campaign_id'], revision=draft['revision'],
+            title='Continued after upgrade', goal=draft['brief']['goal'], placements=draft['placements'],
+            operation_id='b'*32, store_id=identity), headers={'X-Campaign-Store': identity})
+        self.assertEqual(edited.status_code, 200, edited.text)
+        self.assertEqual(edited.json()['revision'], draft['revision']+1)
+        self.assertEqual(cold.get('/api/campaign', params={'revision': draft['revision']}).json(), draft)
+
+    def test_retained_upgrade_save_conflict_publishes_no_temporary_identity_and_can_retry(self):
+        store, original, _, _ = self.retained_schema_six()
+        before = store.load(scope_for(CODES[0]), include_snapshot=True)
+        client = self.client(CODES[0], store=store)
+        with patch.object(store, 'save', side_effect=WorkspaceConflict('Authored migration conflict')):
+            response = client.get('/api/mode')
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertNotIn('commandStore', response.json())
+        self.assertEqual(store.load(scope_for(CODES[0]), include_snapshot=True), before)
+        self.assertEqual(client.get('/api/mode').status_code, 200)
+
+    def test_concurrent_retained_upgrades_publish_only_the_winning_persisted_identity(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        store, _, _, _ = self.retained_schema_six()
+        clients = [self.client(CODES[0], store=store) for _ in range(2)]
+        barrier = Barrier(2)
+        save = store.save
+        def competing(invite, version, database, **options):
+            barrier.wait(timeout=10)
+            return save(invite, version, database, **options)
+        with patch.object(store, 'save', side_effect=competing):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                responses = list(pool.map(lambda client: client.get('/api/mode'), clients))
+        self.assertEqual(sorted(r.status_code for r in responses), [200,409])
+        winner = next(r.json()['commandStore'] for r in responses if r.status_code == 200)
+        self.assertNotIn('commandStore', next(r.json() for r in responses if r.status_code == 409))
+        self.assertEqual(store.load(scope_for(CODES[0])).version, 2)
+        self.assertEqual(self.client(CODES[0], store=store).get('/api/mode').json()['commandStore'], winner)
+
+    def test_schema_six_seed_is_upgraded_once_and_first_identity_survives_cold_reads(self):
+        store, original, _, _ = self.retained_schema_six()
+        self.seed = original
+        first = self.client(CODES[1], store=store)
+        mode = first.get('/api/mode')
+        self.assertEqual(mode.status_code, 200, mode.text)
+        identity = mode.json()['commandStore']
+        saved = store.load(scope_for(CODES[1]), include_snapshot=True)
+        self.assertIsNotNone(saved.snapshot)
+        self.assertEqual(self.client(CODES[1], store=store).get('/api/mode').json()['commandStore'], identity)
+        self.assertEqual(store.load(scope_for(CODES[1]), include_snapshot=True), saved)
+        self.assertNotEqual(self.client(CODES[0], store=store).get('/api/mode').json()['commandStore'], identity)
+
+    def test_unknown_retained_schema_is_not_reset_or_partly_persisted(self):
+        from contextlib import closing
+        import sqlite3
+        store, _, _, _ = self.retained_schema_six()
+        before = store.load(scope_for(CODES[0]), include_snapshot=True)
+        path = self.path.with_name('invalid-history.sqlite3'); path.write_bytes(before.snapshot)
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("UPDATE product_schema_migrations SET checksum='unrecognized' WHERE version=1")
+        store.save(scope_for(CODES[0]), before.version, path.read_bytes())
+        corrupted = store.load(scope_for(CODES[0]), include_snapshot=True)
+        response = self.client(CODES[0], store=store).get('/api/mode')
+        self.assertEqual(response.status_code, 503, response.text)
+        self.assertNotIn('commandStore', response.json())
+        self.assertEqual(store.load(scope_for(CODES[0]), include_snapshot=True), corrupted)
+
     def test_health_rechecks_storage_after_a_successful_request(self):
         store = sqlite_store(self.path, FIXTURE)
         client = self.client(CODES[0], store=store)

@@ -194,6 +194,19 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 else:
                     self.send(404, {"error": "Not found."})
                 return
+            if self.headers.get('X-Campaign-Store') is not None:
+                if not self.check_operator():
+                    return
+                try:
+                    if self.headers['X-Campaign-Store'] != drafts.command_store():
+                        self.send(409, {'error': 'The request belongs to a different store or workspace. Reload before continuing.'})
+                        return
+                except (AccessUnavailable, StorageError, sqlite3.Error, OSError):
+                    self.send(503, {'error': 'Current store identity is unavailable.'})
+                    return
+                except PermissionError:
+                    self.send(403, {'error': 'This store is unavailable.'})
+                    return
             if self.path.startswith('/api/openrouter/'):
                 self.post_provider()
                 return
@@ -203,6 +216,9 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
             if self.path in {"/api/agent/run", "/api/agent/next-test", "/api/agent/instruction-review",
                              "/api/agent/experiment-next-test", "/api/agent/placements"}:
                 self.post_agent()
+                return
+            if self.path == '/api/campaign/edit':
+                self.post_edit()
                 return
             if self.path == "/api/agent/catalog":
                 self.post_catalog()
@@ -242,6 +258,33 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
             else:
                 self.send(200, saved)
 
+        def post_edit(self):
+            if not self.check_operator():
+                return
+            if (self.headers.get('Origin') != self.request_origin or self.headers.get('X-Placement-Review') != 'campaign'):
+                self.send(403, {'error': 'Open the editor in the local planner.'})
+                return
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                if self.headers.get_content_type() != 'application/json' or not 0 < length <= MAX_DRAFT_BYTES:
+                    raise ValueError('Send a bounded JSON edit.')
+                data = json.loads(self.rfile.read(length))
+                if not isinstance(data, dict) or set(data) != {'campaign_id', 'revision', 'title', 'goal', 'placements', 'operation_id', 'store_id'}:
+                    raise ValueError('Send an exact campaign edit.')
+                result = drafts.edit_package(**data)
+            except AccessUnavailable:
+                self.send(503, {'error': 'Current workspace authority is unavailable.'})
+            except PermissionError:
+                self.send(403, {'error': 'This edit is unavailable.'})
+            except (PackageConflict, StaleDraft) as exc:
+                self.send(409, {'error': str(exc)})
+            except (ValueError, TypeError, RecursionError) as exc:
+                self.send(400, {'error': str(exc)})
+            except (sqlite3.Error, StorageError, OSError):
+                self.send(503, {'error': 'The edit outcome is unavailable. Recover the original request.'})
+            else:
+                self.send(200, result)
+
         def post_package(self):
             if not self.check_operator():
                 return
@@ -264,6 +307,8 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                     fields.update({'approval_id', 'operation_id'})
                     if isinstance(data, dict) and 'reason' in data:
                         fields.add('reason')
+                if self.path in {'/api/campaign/approve', '/api/campaign/revoke-approval', '/api/campaign/export'} and isinstance(data, dict) and 'store_id' in data:
+                    fields.add('store_id')
                 optional = {'/api/campaign/approve': {'operation_id', 'expected_approval_id'},
                             '/api/campaign/export': {'operation_id', 'approval_id'}}.get(self.path, set())
                 if isinstance(data, dict):
@@ -559,8 +604,16 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 return
             if url.path == "/api/mode":
                 if self.check_operator():
+                    try:
+                        command_store = drafts.command_store()
+                    except (AccessUnavailable, StorageError, sqlite3.Error, OSError):
+                        self.send(503, {'error': 'Current store identity is unavailable.'})
+                        return
+                    except PermissionError:
+                        self.send(403, {'error': 'This store is unavailable.'})
+                        return
                     self.send(200, {
-                        "live": live, "maxDraftBytes": MAX_DRAFT_BYTES, "maxPlacements": MAX_PLACEMENTS,
+                        "commandStore": command_store, "live": live, "maxDraftBytes": MAX_DRAFT_BYTES, "maxPlacements": MAX_PLACEMENTS,
                         "demoRequest": DEMO_REQUEST,
                         "googleAdsReporting": reporting is not None,
                         "instructionTestLimits": {"initial": INITIAL_SAMPLE_SIZE, "batch": ADDITIONAL_BATCH_SIZE,

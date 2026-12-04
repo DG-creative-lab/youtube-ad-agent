@@ -76,6 +76,64 @@ class ForegroundHttpTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as db:
             return db.execute('SELECT state,reserved_nanos,actual_cost,in_flight,receipt FROM inference_ledger ORDER BY position').fetchall()
 
+    def test_foreign_store_blocks_hosted_start_resume_and_provider_dispatch(self):
+        store = self.client.get('/api/mode').json()['commandStore']
+        data = dict(request='Summarise campaign', model='fixture/tool-model', session_id=uuid4().hex,
+                    run_id=uuid4().hex, catalog_id=self.catalog,
+                    provider_selection_id=self.selection['selection_id'])
+        self.client.headers['X-Campaign-Store'] = 'foreign-store'
+        denied = self.post('/api/agent/placements', data)
+        self.assertEqual(denied.status_code, 409, denied.text)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM agent_runs').fetchone()[0], 0)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.ledger(), [])
+        self.assertEqual(self.meta.requests, [])
+
+        self.client.headers['X-Campaign-Store'] = store
+        accepted = self.post('/api/agent/placements', data)
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+        run = accepted.json()['run_id']
+        with closing(sqlite3.connect(self.path)) as db:
+            before = {table: db.execute('SELECT * FROM '+table).fetchall() for table in
+                      ('agent_runs', 'planner_jobs', 'planner_turns', 'agent_steps', 'campaign_revisions')}
+        self.client.headers['X-Campaign-Store'] = 'foreign-store'
+        denied = self.post('/api/agent/run', {'run_id': run})
+        self.assertEqual(denied.status_code, 409, denied.text)
+        with closing(sqlite3.connect(self.path)) as db:
+            for table, rows in before.items():
+                self.assertEqual(db.execute('SELECT * FROM '+table).fetchall(), rows, table)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.ledger(), [])
+        self.assertEqual(self.meta.requests, [])
+        self.client.headers['X-Campaign-Store'] = store
+        result = self.post('/api/agent/run', {'run_id': run})
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(len(self.ledger()), 1)
+
+    def test_foreign_store_fences_every_agent_route_before_foreground_attachment(self):
+        from campaign_agent.foreground_inference import ForegroundInference
+        self.client.headers['X-Campaign-Store'] = 'foreign-store'
+        with patch.object(ForegroundInference, 'attach', side_effect=AssertionError('Must not attach')) as attach:
+            for path in ('placements', 'next-test', 'instruction-review', 'experiment-next-test', 'run'):
+                with self.subTest(path=path):
+                    response = self.post('/api/agent/'+path, {'run_id': uuid4().hex})
+                    self.assertEqual(response.status_code, 409, response.text)
+            attach.assert_not_called()
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.ledger(), [])
+
+    def test_foreign_store_blocks_new_provider_connection_before_metadata_or_journal(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            before = db.execute('SELECT * FROM provider_connections').fetchall()
+        self.client.headers['X-Campaign-Store'] = 'foreign-store'
+        denied = self.post('/api/openrouter/connect', {'operation_id': uuid4().hex, 'tab_id': uuid4().hex})
+        self.assertEqual(denied.status_code, 409, denied.text)
+        self.assertEqual(self.meta.requests, [])
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute('SELECT * FROM provider_connections').fetchall(), before)
+
     def dynamic_routes(self):
         from campaign_agent.application.catalogue_policy import select_live_endpoint
         self.app.provider_sessions.route_selector = lambda credential,model,task,now,previous=None: select_live_endpoint(

@@ -1,4 +1,5 @@
 """Preview-only WSGI gateway for the existing fictional planner and viewer."""
+from contextlib import closing
 from email.message import Message
 from hashlib import sha256
 from http import HTTPStatus
@@ -16,6 +17,7 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 from campaign_agent.bootstrap.runtime import DEMO_MEDIA_DIR
+from campaign_agent.adapters.sqlite_schema import migrate_path
 from scripts.placement_review import build_handler
 from .storage import WorkspaceConflict, WorkspaceUnavailable
 
@@ -102,7 +104,7 @@ def read_body(environ, maximum):
 
 def handler_headers(environ, body):
     headers = Message()
-    for key in ("Host", "Origin", "Range", "X-Placement-Review", "X-Viewer", "X-OpenRouter-Key"):
+    for key in ("Host", "Origin", "Range", "X-Placement-Review", "X-Campaign-Store", "X-Viewer", "X-OpenRouter-Key"):
         value = environ.get("HTTP_" + key.replace("-", "_").upper())
         if value is not None:
             headers[key] = value
@@ -322,12 +324,21 @@ class PreviewApplication:
         with TemporaryDirectory(prefix="youtube-preview-", dir="/tmp") as directory:
             database_path = Path(directory) / "workspace.sqlite"
             database_path.write_bytes(database)
-            if self.provider_metadata is not None and method == "POST" and path == "/api/agent/run":
+            # Retained snapshots (and older seed artifacts) must be admitted by
+            # the native migration journal before any current command reads them.
+            # A failed or unknown migration never falls back to a fresh seed.
+            migrate_path(database_path)
+            upgraded = database_path.read_bytes() != database
+
+            if workspace.snapshot is None:
+                # The shared seed is a template, not a shared command identity.
+                # Bind first-use/reset copies to this trusted invite incarnation.
                 import sqlite3
-                with sqlite3.connect(database_path) as db:
-                    row = db.execute("SELECT snapshot FROM planner_jobs WHERE run_id=?", (command.get("run_id"),)).fetchone()
-                if row is None or json.loads(row[0]).get("settings", {}).get("mode") != "openrouter":
-                    raise RequestRejected(409, "This recorded offline run is available in its saved history.")
+                with closing(sqlite3.connect(database_path)) as db, db:
+                    token = db.execute('SELECT token FROM command_store_identity WHERE singleton=1').fetchone()[0]
+                    incarnation = scope_for(json.dumps([token, invite, workspace.version]))
+                    db.execute('UPDATE command_store_identity SET token=? WHERE singleton=1', (incarnation,))
+
             version = workspace.version
             saved_database = database
 
@@ -337,6 +348,19 @@ class PreviewApplication:
                 self.store.save(invite, version, updated)
                 version = 1 if version is None else version + 1
                 saved_database = updated
+
+            if upgraded and path.startswith('/api/'):
+                # Publish the admitted schema/identity with the same compare-and-
+                # swap fence as commands. Do not expose an unpersisted identity
+                # or dispatch inference when another snapshot writer wins.
+                checkpoint()
+
+            if self.provider_metadata is not None and method == "POST" and path == "/api/agent/run":
+                import sqlite3
+                with closing(sqlite3.connect(database_path)) as db:
+                    row = db.execute("SELECT snapshot FROM planner_jobs WHERE run_id=?", (command.get("run_id"),)).fetchone()
+                if row is None or json.loads(row[0]).get("settings", {}).get("mode") != "openrouter":
+                    raise RequestRejected(409, "This recorded offline run is available in its saved history.")
 
             def completion(request, *, timeout):
                 # Publish the committed possibly-sent ledger marker before any external effect.

@@ -124,6 +124,21 @@ class CampaignDrafts:
         return {"package": package, "fingerprint": fingerprint, "approval": approval,
                 "approval_state": state, "current_revision": latest["revision"], "blockers": package_blockers(package)}, key
 
+    def _store_from(self, records):
+        self._require_owner(records)
+        return package_fingerprint({'store': records.command_store_identity(), 'actor': self.operator.id,
+            'context': [self.scope.client_id, self.scope.brand_id, self.context.workspace_id,
+                        self.context.installation_id], 'campaign': self.campaign_id})
+
+    def command_store(self):
+        self.require('youtube:campaign.read')
+        with self._storage.read() as records:
+            return self._store_from(records)
+
+    def _require_store(self, records, store_id):
+        if store_id is not None and store_id != self._store_from(records):
+            raise PackageConflict('The command belongs to a different store or workspace. It was not replayed.')
+
     def _approval_authority(self):
         if self.approval_authority is None:
             return None
@@ -223,11 +238,14 @@ class CampaignDrafts:
         if review["blockers"]:
             raise PackageConflict(" ".join(review["blockers"]))
 
-    def approve_package(self, campaign_id, revision, fingerprint, *, operation_id=None, expected_approval_id=None):
+    def approve_package(self, campaign_id, revision, fingerprint, *, operation_id=None, expected_approval_id=None, store_id=None):
         payload = {'campaign_id': campaign_id, 'revision': revision, 'fingerprint': fingerprint,
                    'expected_approval_id': expected_approval_id}
+        if store_id is not None:
+            payload['store_id'] = store_id
         with self._storage.write() as unit:
             records = unit.drafts
+            self._require_store(records, store_id)
             self.require("youtube:campaign.approve")
             review, key = self._review_from(records, campaign_id, revision)
             self._require_current_package(review, revision, fingerprint)
@@ -265,14 +283,17 @@ class CampaignDrafts:
             unit.commit()
             return review
 
-    def revoke_package(self, campaign_id, revision, fingerprint, approval_id, operation_id, reason=''):
+    def revoke_package(self, campaign_id, revision, fingerprint, approval_id, operation_id, reason='', *, store_id=None):
         approval_identity(approval_id), approval_identity(operation_id)
         if not isinstance(reason, str) or len(reason) > 500:
             raise ValueError('Use a revocation reason of at most 500 characters.')
         key = (*self._package_scope(campaign_id, revision), revision, fingerprint)
         payload = {'key': key, 'approval_id': approval_id, 'reason': reason}
+        if store_id is not None:
+            payload['store_id'] = store_id
         with self._storage.write() as unit:
             records = unit.drafts
+            self._require_store(records, store_id)
             self.require('youtube:campaign.approve')
             self._require_owner(records)
             old = self._approval_request(records, key, 'revoke', operation_id, payload)
@@ -301,12 +322,15 @@ class CampaignDrafts:
                                   + review['approval_state']['status'] + '.')
         return review
 
-    def export_setup(self, campaign_id, revision, fingerprint, *, operation_id=None, approval_id=None):
+    def export_setup(self, campaign_id, revision, fingerprint, *, operation_id=None, approval_id=None, store_id=None):
         self.require("youtube:campaign.export")
         payload = {'campaign_id': campaign_id, 'revision': revision, 'fingerprint': fingerprint,
                    'approval_id': approval_id}
+        if store_id is not None:
+            payload['store_id'] = store_id
         with self._storage.write() as unit:
             records = unit.drafts
+            self._require_store(records, store_id)
             review = self.require_approved_from(records, campaign_id, revision, fingerprint)
             key = (*self._package_scope(campaign_id, revision), revision, fingerprint)
             if approval_id is not None and approval_id != review['approval']['id']:
@@ -446,6 +470,49 @@ class CampaignDrafts:
                                  group["comparison_version"], versions)
         records.append_snapshot(self.campaign_id, saved["revision"], json.dumps(saved))
         return saved
+
+    def edit_package(self, campaign_id, revision, title, goal, placements, operation_id, store_id):
+        """Atomic operator edit with an immutable receipt, independent of agent tools."""
+        self._package_scope(campaign_id, revision)
+        approval_identity(operation_id)
+        if (not isinstance(title, str) or not 0 < len(title.strip()) <= 120
+                or not isinstance(goal, str) or not 0 < len(goal.strip()) <= 2000
+                or not isinstance(placements, list) or len(placements) > MAX_PLACEMENTS
+                or not isinstance(store_id, str)):
+            raise ValueError('Enter a title, objective, valid placements and the original store identity.')
+        payload = {'store_id': store_id, 'revision': revision, 'title': title.strip(), 'goal': goal.strip(), 'placements': placements}
+        scope = (self.scope.client_id, self.scope.brand_id, campaign_id)
+        with self._storage.write() as unit:
+            records = unit.drafts
+            self.require('youtube:campaign.draft')
+            self._require_store(records, store_id)
+            prior = records.edit_command(scope, self.operator.id, operation_id)
+            input_hash = package_fingerprint(payload)
+            if prior is not None:
+                if prior[0] != input_hash:
+                    raise PackageConflict('This operation identity belongs to a different edit.')
+                self.require('youtube:campaign.draft')
+                return json.loads(prior[1])
+            current = self.read_from(records)
+            if revision != current['revision']:
+                raise StaleDraft(current)
+            rows = self._validate_from(records, placements, current['brief']['contexts'])
+            # A reordered list of the same exact placements is unchanged content.
+            if sorted(rows, key=lambda r: (r['creative'], r['id'])) == sorted(current['placements'], key=lambda r: (r['creative'], r['id'])):
+                rows = current['placements']
+            changed = (rows != current['placements'] or payload['title'] != current['brief']['title']
+                       or payload['goal'] != current['brief']['goal'])
+            saved = current
+            if changed:
+                brief = {**current['brief'], 'title': payload['title'], 'goal': payload['goal']}
+                if brief != current['brief']:
+                    brief['revision'] += 1
+                saved = {**current, 'revision': revision + 1, 'brief': brief, 'placements': rows}
+                records.append_snapshot(campaign_id, saved['revision'], json.dumps(saved))
+            self.require('youtube:campaign.draft')
+            records.append_edit_command(scope, self.operator.id, operation_id, input_hash, json.dumps(saved))
+            unit.commit()
+            return saved
 
     def save(self, payload, *, repository: DraftRepository | None = None):
         route = getattr(self, "_placement_commands", None)

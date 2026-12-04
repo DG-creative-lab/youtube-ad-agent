@@ -1,5 +1,15 @@
 # Campaign agent build plan
 
+## Campaign review controls · #144
+
+PR #150 was human-merged at `7c2a366abee2159ba761e6ce5cafac39137e9457`.
+The current offline slice adds [inline review and command recovery](campaign-review-controls.md):
+exact package inspection, title/objective/placement editing, no-op saves,
+seven-day approval/revoke/re-approve controls, and store-bound original-operation
+recovery. Native migration 7 is additive. Desktop/narrow browser acceptance
+compares downloaded bytes and persisted state. The work is direct, without
+subagents; independent review and human merge remain separate.
+
 ## Package approval lifecycle · #143
 
 PR #149 was human-merged at `d93efd52ed08d5dac09ff6ef7232dc1c6a82a052`.
