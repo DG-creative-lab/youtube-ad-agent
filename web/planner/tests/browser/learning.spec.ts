@@ -155,15 +155,16 @@ for (const timing of ['before-input','after-input'] as const) {
 test('a delayed list refresh cannot replace a new unsaved reason',async({page,request})=>{
   await seed(request);await open(page);
   await expect(page.getByRole('button',{name:'Keep current guidance',exact:true})).toBeEnabled();
-  let release!:()=>void,started!:()=>void;
+  let release!:()=>void,started!:()=>void,delivered!:()=>void;
+  const finished=new Promise<void>(resolve=>{delivered=resolve;});
   const held=new Promise<void>(resolve=>{release=resolve;});
   const requested=new Promise<void>(resolve=>{started=resolve;});
   await page.route('**/api/campaign/learning',async route=>{
-    const response=await route.fetch();started();await held;await route.fulfill({response});
+    const response=await route.fetch();started();await held;await route.fulfill({response});delivered();
   },{times:1});
   await page.getByRole('button',{name:'Refresh Learning',exact:true}).click();await requested;
   await page.getByLabel('Decision reason (optional)').fill('Retain my current editing context.');
-  release();await page.unroute('**/api/campaign/learning');
+  release();await finished;
   await expect(page.getByLabel('Decision reason (optional)')).toHaveValue('Retain my current editing context.');
   expect((await state(request)).counts.campaign_learning_decisions).toBe(0);
   await page.getByRole('button',{name:'Keep current guidance',exact:true}).click();
