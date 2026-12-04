@@ -254,7 +254,7 @@ class HostedApplication:
 
     def _get(self, r, request):
         path, q = request.url.path, dict(request.query_params)
-        if path in {'/', '/campaign', '/knowledge'}:
+        if path in {'/', '/campaign', '/knowledge', '/learning'}:
             file = ROOT / 'web/planner/dist/index.html'
             return FileResponse(file) if file.exists() else HTMLResponse('Build the planner: pnpm --dir web/planner build', status_code=503)
         if path.startswith('/assets/'):
@@ -275,7 +275,7 @@ class HostedApplication:
             r.require('youtube:campaign.read')
             return Response(data, media_type='text/vtt' if take == 'captions' else 'video/mp4' if name.endswith('.mp4') else 'audio/mpeg')
         if path in {'/api/config', '/api/mode'}:
-            return {'knowledgeAvailable': True, 'commandStore': r.drafts.command_store(), 'live': False, 'demoRequest': DEMO_REQUEST, 'viewerOrigin': '', 'publicViewerOrigin': self.viewer_origin,
+            return {'learningAvailable': True, 'knowledgeAvailable': True, 'commandStore': r.drafts.command_store(), 'live': False, 'demoRequest': DEMO_REQUEST, 'viewerOrigin': '', 'publicViewerOrigin': self.viewer_origin,
                 'googleAdsReporting': False, 'openrouterAvailable': self.provider_sessions.metadata is not None,
                 'openrouterReviewModels': [], 'openrouterDraftModels': [],
                 'instructionTestLimits': {'initial': INITIAL_SAMPLE_SIZE, 'batch': ADDITIONAL_BATCH_SIZE,
@@ -284,6 +284,9 @@ class HostedApplication:
                 'examples': [{'creative': e.creative_ref, 'ref': e.ref, 'title': e.title} for e in r.drafts.examples],
                 'workspace': {'actor': r.operator.id, **vars(r.scope), 'id': r.drafts.context.workspace_id,
                               'fixture': self.fixture}}
+        if path == '/api/campaign/learning':
+            fields(q, set(), {'finding_id'})
+            return r.learning.read(q.get('finding_id'))
         if path == '/api/knowledge':
             fields(q, set(), {'id'})
             return r.knowledge.read(q.get('id'))
@@ -323,6 +326,8 @@ class HostedApplication:
         raise ViewerNotFound()
 
     def _post(self, r, path, data):
+        if path == '/api/campaign/learning':
+            return r.learning.command(data)
         if path == '/api/knowledge':
             return r.knowledge.command(data)
         if path == '/api/campaign/edit':

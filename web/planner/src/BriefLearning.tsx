@@ -1,5 +1,5 @@
 import {useEffect, useState} from "react";
-import type {FormEvent} from "react";
+import type {FormEvent, MouseEvent} from "react";
 
 const findingPath = "/api/campaign/instruction-finding";
 const percent = new Intl.NumberFormat(undefined, {style: "percent", maximumFractionDigits: 1});
@@ -59,10 +59,11 @@ type Props<Draft> = {
   request: <T>(path: string, body?: Record<string, unknown>) => Promise<T>;
   onDraft: (draft: Draft) => void;
   onReload: () => void;
+  onLearning: (event: MouseEvent<HTMLAnchorElement>, findingId: string) => void;
 };
 
 export function BriefLearning<Draft>({campaignId, revision, fingerprint, reviewFinding, applied,
-                                      disabled, request, onDraft, onReload}: Props<Draft>) {
+                                      disabled, request, onDraft, onReload, onLearning}: Props<Draft>) {
   const [reuse, setReuse] = useState<InstructionReuse | null>();
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
@@ -83,12 +84,7 @@ export function BriefLearning<Draft>({campaignId, revision, fingerprint, reviewF
     setError("");
     try {
       const body = {campaign_id: campaignId, revision, fingerprint, ...fields};
-      if (path === findingPath + "/retire") {
-        await request(path, body);
-        setReuse(null);
-      } else {
-        onDraft(await request<Draft>(path, body));
-      }
+      onDraft(await request<Draft>(path, body));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not save the brief change.");
     } finally {
@@ -120,13 +116,7 @@ export function BriefLearning<Draft>({campaignId, revision, fingerprint, reviewF
     {shown ? <section aria-label="Saved instruction finding">
       <h3>{applied ? "Wording from a saved finding" : "Reuse tested wording"}</h3>
       <FindingEvidence reuse={shown} />
-      {!applied && <div className="package-buttons">
-        <button disabled={disabled || working} onClick={() => void save(findingPath + "/apply", {
-          finding_id: shown.finding.id, correction_id: shown.correction.id, draft_permission: "instruction_test",
-        })}>Prepare wording draft</button>
-        <button disabled={disabled || working}
-          onClick={() => void save(findingPath + "/retire", {finding_id: shown.finding.id})}>Retire finding</button>
-      </div>}
+      <p><a href={`/learning?finding_id=${shown.finding.id}`} onClick={event => onLearning(event,shown.finding.id)}>Review this finding in Learning</a></p>
     </section> : reviewFinding && reuse === null && <p className="revision">No current instruction finding applies to this brief.</p>}
     {error && <>
       <p role="alert" className="performance-error">{error}</p>

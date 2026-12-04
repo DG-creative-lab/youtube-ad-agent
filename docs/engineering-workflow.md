@@ -239,3 +239,11 @@ original-operation recovery, store replacement, failed reads, keyboard editing,
 retirement, appearance and collapsed navigation. The #123 frozen corpus and
 historical prompt wire fixtures remain unchanged. Offline evidence does not claim
 live model quality or a deployed-revision smoke.
+
+For current-campaign Learning #135, run `test_campaign_learning.py`, the unchanged
+canonical demo release gate, and planner client/build/browser checks. The native
+companion uses real temporary SQLite and authored participant outcomes. Browser
+acceptance covers inspect/keep/prepare/retire, original-operation recovery,
+store replacement, credential rejection, read failures, keyboard and both
+viewport widths. See [Learning contract](campaign-learning.md). This does not
+establish deployed-revision behavior or live model quality.

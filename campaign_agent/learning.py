@@ -149,17 +149,26 @@ class InstructionFindings:
         if not permits({"draft_permission": draft_permission}, "apply_instruction_finding"):
             raise PermissionError("Allow an instruction draft before applying a finding.")
         with self.storage.write() as records:
-            package, draft = self._target(records, campaign_id, revision, fingerprint)
-            eligible = self._eligible(records, package, draft)
-            if not eligible or eligible["finding"]["id"] != finding_id or eligible["correction"]["id"] != correction_id:
-                raise PackageConflict("The finding or buyer correction changed. Reload the brief to review it.")
-            finding = eligible["finding"]
-            group, = package["groups"]
-            instruction = self.drafts.validate_instruction(finding["after"], group["content"]["instruction"])
-            if package_fingerprint({**group["content"], "instruction": instruction}) != finding["revised_content_fingerprint"]:
-                raise PackageConflict("The revised wording no longer matches the tested comparison.")
-            saved = self.drafts._save_instruction_revision_from(
-                records.drafts, draft, group, instruction, {"instruction_reuse": eligible},
-            )
+            saved = self.apply_from(records, campaign_id, revision, fingerprint,
+                finding_id=finding_id, correction_id=correction_id, draft_permission=draft_permission)
             records.commit()
             return saved
+
+    def apply_from(self, records, campaign_id, revision, fingerprint, *, finding_id, correction_id, draft_permission="none"):
+        """Join the caller's unit so the draft and its decision receipt commit together."""
+        _reference(finding_id)
+        if not permits({"draft_permission": draft_permission}, "apply_instruction_finding"):
+            raise PermissionError("Allow an instruction draft before applying a finding.")
+        package, draft = self._target(records, campaign_id, revision, fingerprint)
+        eligible = self._eligible(records, package, draft)
+        if not eligible or eligible["finding"]["id"] != finding_id or eligible["correction"]["id"] != correction_id:
+            raise PackageConflict("The finding or buyer correction changed. Reload the brief to review it.")
+        finding = eligible["finding"]
+        group, = package["groups"]
+        instruction = self.drafts.validate_instruction(finding["after"], group["content"]["instruction"])
+        if package_fingerprint({**group["content"], "instruction": instruction}) != finding["revised_content_fingerprint"]:
+            raise PackageConflict("The revised wording no longer matches the tested comparison.")
+        saved = self.drafts._save_instruction_revision_from(
+            records.drafts, draft, group, instruction, {"instruction_reuse": eligible},
+        )
+        return saved

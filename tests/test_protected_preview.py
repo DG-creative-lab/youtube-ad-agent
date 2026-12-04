@@ -95,7 +95,7 @@ class ProtectedPreviewTests(TestCase):
         self.assertNotEqual(upgraded.snapshot, original)
         path = self.path.with_name('upgraded-check.sqlite3'); path.write_bytes(upgraded.snapshot)
         with closing(sqlite3.connect(path)) as db:
-            self.assertEqual(db.execute('SELECT MAX(version) FROM product_schema_migrations').fetchone()[0], 8)
+            self.assertEqual(db.execute('SELECT MAX(version) FROM product_schema_migrations').fetchone()[0], 9)
             for table, before in rows.items():
                 after = db.execute('SELECT * FROM "'+table+'" ORDER BY rowid').fetchall()
                 self.assertEqual(after[:len(before)] if table == 'product_schema_migrations' else after, before, table)

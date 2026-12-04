@@ -310,3 +310,8 @@ html[data-appearance="dark"] main button {background:var(--panel); color:var(--i
   .rail .navigation-content {gap: 18px;}
   .knowledge-page .package-buttons {flex-wrap: wrap;}
 }
+
+.learning-page p, .learning-page dd {overflow-wrap: anywhere;}
+.learning-page pre {white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem;}
+.learning-page textarea {min-height: 100px;}
+.learning-page .package-buttons {margin-block: 20px; flex-wrap: wrap;}

@@ -18,6 +18,7 @@ from campaign_agent.adapters.sqlite_access import SQLiteCampaignAccessReader
 from campaign_agent.adapters.sqlite_agent_runs import SQLiteAgentRunStorage
 from campaign_agent.adapters.sqlite_knowledge import SQLiteKnowledgeStorage
 from campaign_agent.application.knowledge import WorkspaceKnowledge
+from campaign_agent.application.learning_review import CampaignLearning
 from campaign_agent.adapters.sqlite_drafts import SQLiteDraftRepository, SQLiteDraftStorage
 from campaign_agent.adapters.sqlite_planner import (
     SQLiteCatalogStorage, SQLiteConversationStorage, SQLitePlacementCommitStorage,
@@ -214,6 +215,7 @@ def create_runtime(path=DEFAULT_DRAFT_PATH, operator=LOCAL_OPERATOR, model=None,
     )
     remote = (OpenRouterPlanner(main_models, transport=main_transport, request_body=planner_request_body)
               if planner_model is None else planner_model)
+    runtime.learning = CampaignLearning(runtime.instruction_findings)
     runtime.knowledge = WorkspaceKnowledge(drafts, SQLiteKnowledgeStorage(path))
     runtime.planner = PlacementAgent(
         runtime, remote=remote, catalogs=PlacementDiscovery(drafts, SQLiteCatalogStorage(path)),

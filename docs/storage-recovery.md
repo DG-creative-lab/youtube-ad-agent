@@ -2,6 +2,12 @@
 
 13 November 2026 · [Issue #37](https://github.com/DG-creative-lab/youtube-ad-agent/issues/37) · [Staff boundary](hosted-access-boundary.md)
 
+Migration 9 adds campaign Learning decision receipts. Source experiment snapshots
+and observations are preserved; prepare-draft and its receipt share a transaction.
+The first eight journal entries keep their checksums. Restored stores keep
+historical decisions but invalidate their original command-store tokens before
+new commands can replay. See [Learning review](campaign-learning.md).
+
 ## Supported topology
 
 A2a adds schema version 3 for foreground provider connection/verifier,

@@ -7,6 +7,7 @@ from contextlib import closing
 import hashlib
 import sqlite3
 
+from .sqlite_learning_schema import DDL as LEARNING_DDL
 from .sqlite_knowledge import DDL as KNOWLEDGE_DDL
 from .sqlite_task_measurement_schema import DDL as TASK_MEASUREMENT_DDL
 from .sqlite_approval_schema import DDL as APPROVAL_LIFECYCLE_DDL, REVIEW_COMMAND_DDL
@@ -91,6 +92,7 @@ MIGRATIONS = (
     ('package-approval-lifecycle', APPROVAL_LIFECYCLE_DDL),
     ('review-command-recovery', REVIEW_COMMAND_DDL),
     ('workspace-knowledge', KNOWLEDGE_DDL),
+    ('campaign-learning-decisions', LEARNING_DDL),
 
 )
 
