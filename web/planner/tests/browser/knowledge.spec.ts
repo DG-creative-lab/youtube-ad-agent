@@ -93,7 +93,7 @@ test('chat proposes a preference and human review makes the same record effectiv
   await expect(page.getByText('Knowledge proposal saved. Review its exact text in Knowledge base before using it.',{exact:true})).toBeVisible();
   await page.getByRole('link',{name:'Knowledge base',exact:true}).click();
   await page.getByRole('button',{name:'Remembered preference',exact:true}).click();
-  await expect(page.getByText('use plain language.',{exact:true})).toBeVisible();
+  await expect(page.locator('.knowledge-layout > section > .knowledge-text')).toHaveText('use plain language.');
   await expect(page.getByText(/Agent proposal/)).toBeVisible();
   await page.getByRole('button',{name:'Review and use version 1'}).click();
   await expect(page.getByText('Reviewed version is available to new requests.')).toBeVisible();
