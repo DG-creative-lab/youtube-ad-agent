@@ -18,7 +18,7 @@ CHOICES = {'playback': 'both_in_full', 'focus': 'delivery', 'choice': 'scene_fit
 
 
 def collect_request_identities():
-    """Exercise the real runtime's three adapters without opening a network connection."""
+    """Exercise pinned planner-v9 and the structured adapters without a network connection."""
     with TemporaryDirectory() as directory, patch.dict(os.environ, {'OPENROUTER_API_KEY': 'authored-test-key'}):
         requests = []
 
@@ -43,6 +43,8 @@ def collect_request_identities():
             draft_transport=transport_for({'content': json.dumps(CHOICES)}, 'stop'),
         )
         planner = runtime.planner.remote
+        # This baseline pins v9 wire/receipts; v10 has a separately tested Knowledge contract.
+        planner.prompt_version = 'campaign-planner-v9'
         review = runtime.openrouter
         draft = runtime.openrouter_drafts
         context = {

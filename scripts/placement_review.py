@@ -217,6 +217,9 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                              "/api/agent/experiment-next-test", "/api/agent/placements"}:
                 self.post_agent()
                 return
+            if self.path == '/api/knowledge':
+                self.post_knowledge()
+                return
             if self.path == '/api/campaign/edit':
                 self.post_edit()
                 return
@@ -257,6 +260,35 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 self.send(503, {"error": "Could not save the draft. Try again."})
             else:
                 self.send(200, saved)
+
+        def post_knowledge(self):
+            if not self.check_operator():
+                return
+            if self.headers.get('Origin') != self.request_origin or self.headers.get('X-Placement-Review') != 'campaign':
+                self.send(403, {'error': 'Open Knowledge base in the local planner.'})
+                return
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                if self.headers.get_content_type() != 'application/json' or not 0 < length <= 32000:
+                    raise ValueError('Send a bounded JSON Knowledge command.')
+                data = json.loads(self.rfile.read(length))
+                if agent is None:
+                    raise LookupError('Knowledge is unavailable in this mode.')
+                result = agent.knowledge.command(data)
+            except AccessUnavailable:
+                self.send(503, {'error': 'Current workspace authority is unavailable.'})
+            except PermissionError:
+                self.send(403, {'error': 'Knowledge is unavailable with current access.'})
+            except PackageConflict as exc:
+                self.send(409, {'error': str(exc)})
+            except LookupError as exc:
+                self.send(404, {'error': str(exc)})
+            except (ValueError, TypeError, RecursionError) as exc:
+                self.send(400, {'error': str(exc)})
+            except (sqlite3.Error, StorageError, OSError):
+                self.send(503, {'error': 'The Knowledge outcome is unavailable. Recover the original request.'})
+            else:
+                self.send(200, result)
 
         def post_edit(self):
             if not self.check_operator():
@@ -581,7 +613,7 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 else:
                     self.send(404, {"error": "Not found."})
                 return
-            if url.path in {"/", "/campaign"} and (planner_build / "index.html").is_file():
+            if url.path in {"/", "/campaign", "/knowledge"} and (planner_build / "index.html").is_file():
                 self.send(200, (planner_build / "index.html").read_bytes(), "text/html; charset=utf-8")
                 return
             asset = re.fullmatch(r"/assets/([A-Za-z0-9_-]+\.(js|css))", url.path)
@@ -613,7 +645,7 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                         self.send(403, {'error': 'This store is unavailable.'})
                         return
                     self.send(200, {
-                        "commandStore": command_store, "live": live, "maxDraftBytes": MAX_DRAFT_BYTES, "maxPlacements": MAX_PLACEMENTS,
+                        "knowledgeAvailable": agent is not None, "commandStore": command_store, "live": live, "maxDraftBytes": MAX_DRAFT_BYTES, "maxPlacements": MAX_PLACEMENTS,
                         "demoRequest": DEMO_REQUEST,
                         "googleAdsReporting": reporting is not None,
                         "instructionTestLimits": {"initial": INITIAL_SAMPLE_SIZE, "batch": ADDITIONAL_BATCH_SIZE,
@@ -649,6 +681,29 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                     self.send(400, {'error': 'Use a current revision, scoped catalog and available media.'})
                 except (sqlite3.Error, StorageError, CatalogStorageError):
                     self.send(503, {'error': 'Could not load contextual ranking.'})
+                else:
+                    self.send(200, result)
+                return
+            if url.path == '/api/knowledge':
+                if not self.check_operator():
+                    return
+                try:
+                    query = parse_qs(url.query, keep_blank_values=True)
+                    if set(query) - {'id'} or 'id' in query and len(query['id']) != 1:
+                        raise ValueError('Choose a single Knowledge record.')
+                    if agent is None:
+                        raise LookupError('Knowledge is unavailable in this mode.')
+                    result = agent.knowledge.read(query['id'][0] if 'id' in query else None)
+                except AccessUnavailable:
+                    self.send(503, {'error': 'Current workspace authority is unavailable.'})
+                except PermissionError:
+                    self.send(403, {'error': 'Knowledge is unavailable with current access.'})
+                except LookupError as exc:
+                    self.send(404, {'error': str(exc)})
+                except (ValueError, TypeError) as exc:
+                    self.send(400, {'error': str(exc)})
+                except (sqlite3.Error, StorageError, OSError):
+                    self.send(503, {'error': 'Could not load Knowledge. Try again.'})
                 else:
                     self.send(200, result)
                 return

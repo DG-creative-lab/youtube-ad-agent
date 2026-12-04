@@ -21,6 +21,10 @@ class Capability:
 
 # These definitions describe existing handlers; they do not register or authorize tools.
 CAPABILITIES = (
+    Capability('propose_knowledge', 'Propose workspace Knowledge',
+        'Save a proposed note or preference for human review; never publish guidance.',
+        ('draft_write',), ('current_workspace', 'human_review_before_use'),
+        (READ, RUN, 'youtube:campaign.draft'), 'knowledge', mode='workspace_knowledge'),
     Capability('read_campaign', 'Read the campaign',
         'Inspect the saved brief, rules and placements.', ('read',)),
     Capability('inspect_catalog', 'Inspect a placement catalog',
@@ -82,6 +86,8 @@ CAPABILITIES = (
 
 
 def _mode(definition, runtime):
+    if definition.mode == 'workspace_knowledge' and runtime.knowledge is None:
+        return [], False
     if definition.mode == 'offline_contextual_rules' and runtime.contextual_recommendations is None:
         return [], False
     if definition.mode == 'delivery':

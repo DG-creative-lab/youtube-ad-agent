@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, useSyncExternalStore} from "react";
+import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from "react";
 import type {MouseEvent} from "react";
 import {createRoot} from "react-dom/client";
 import {PerformanceReview} from "./PerformanceReview";
@@ -8,6 +8,7 @@ import {AgentActivity} from "./AgentActivity";
 import type {Run, RunResult} from "./AgentActivity";
 import type {DraftPermission} from "./AgentComposer";
 import {CampaignChat} from "./CampaignChat";
+import {KnowledgeBase} from "./KnowledgeBase";
 import {CampaignReview} from "./CampaignReview";
 import type {PackageReview} from "./CampaignReview";
 import {CampaignSetup} from "./CampaignSetup";
@@ -43,6 +44,7 @@ type Draft = {
 
 type Mode = {
   commandStore: string;
+  knowledgeAvailable?: boolean;
   previewScope?: string;
   workspace?: {actor: string; client_id: string; brand_id: string; id: string; fixture: boolean};
   live: boolean;
@@ -65,8 +67,8 @@ type Preparation = {kind: "placement_request"; request: string; model: string; s
 const runKey = "campaign-planner:last-run";
 const pendingStartKey = "campaign-planner:pending-start";
 const operatorKey = "placement-review:operator";
-type Page = "/" | "/campaign";
-const currentPage = (): Page => location.pathname === "/campaign" ? "/campaign" : "/";
+type Page = "/" | "/campaign" | "/knowledge";
+const currentPage = (): Page => location.pathname === "/knowledge" ? "/knowledge" : location.pathname === "/campaign" ? "/campaign" : "/";
 const token = new URLSearchParams(location.hash.slice(1)).get("operator");
 if (token) {
   sessionStorage.setItem(operatorKey, token);
@@ -82,6 +84,9 @@ function App() {
   const viewEpoch = useRef(0);
   const pendingProviderStart = useRef<{path: string; body: Record<string, unknown>; uncertain: boolean} | null>(null);
   const [page, setPage] = useState(currentPage);
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  const [navCollapsed, setNavCollapsed] = useState(false);
   const [reviewBlocked, setReviewBlocked] = useState(false);
   const reviewBlockedRef = useRef(false);
   const [storeMismatch, setStoreMismatch] = useState(false);
@@ -109,7 +114,7 @@ function App() {
   const [historicalSnapshot, setHistoricalSnapshot] = useState<{fingerprint: string; data: unknown}>();
   const [historyError, setHistoryError] = useState("");
 
-  function reviewGuard(blocked: boolean) {reviewBlockedRef.current = blocked; setReviewBlocked(blocked);}
+  const reviewGuard = useCallback((blocked: boolean) => {reviewBlockedRef.current = blocked; setReviewBlocked(blocked);}, []);
   useEffect(() => {
     const leave = (event: BeforeUnloadEvent) => {if (reviewBlockedRef.current) {event.preventDefault(); event.returnValue = "";}};
     const link = (event: globalThis.MouseEvent) => {
@@ -122,8 +127,8 @@ function App() {
   }, []);
   useEffect(() => {
     const restorePage = () => {
-      if (reviewBlockedRef.current && currentPage() !== "/campaign" && !window.confirm("Leave unsaved campaign edits?")) {
-        history.pushState(null, "", "/campaign"); return;
+      if (reviewBlockedRef.current && currentPage() !== pageRef.current && !window.confirm("Leave unsaved campaign edits?")) {
+        history.pushState(null, "", pageRef.current); return;
       }
       setPage(currentPage());
     };
@@ -132,7 +137,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    document.title = `${page === "/" ? "New request" : "Campaign workspace"} · DG Creative Lab`;
+    document.title = `${page === "/knowledge" ? "Knowledge base" : page === "/" ? "New request" : "Campaign workspace"} · DG Creative Lab`;
     document.getElementById("page-heading")?.focus();
   }, [page]);
 
@@ -562,13 +567,15 @@ function App() {
   }
 
   return (
-    <div className="app">
+    <div className={`app${navCollapsed ? " nav-collapsed" : ""}`}>
       <a className="skip-link" href="#workspace-main">Skip to workspace</a>
       <aside className="rail">
         <a className="brand-identity" href="/" onClick={event => follow(event, "/")} aria-label="DG Creative Lab by Dessi Georgieva">
           <img src="/brand/mark.svg" alt="" width="44" height="44" />
           <span className="brand-name">DG Creative Lab<small>By Dessi Georgieva</small></span>
         </a>
+        <button type="button" className="navigation-toggle" aria-expanded={!navCollapsed} aria-controls="workspace-navigation" onClick={() => setNavCollapsed(value => !value)}>{navCollapsed ? "Show navigation" : "Hide navigation"}</button>
+        <div id="workspace-navigation" hidden={navCollapsed} className="navigation-content">
         <nav aria-label="Workspace">
           <span className="rail-label">Workspace</span>
           <a className="new-request" href="/?new=1" onClick={event => {
@@ -578,7 +585,8 @@ function App() {
           }}
              aria-current={home ? "page" : undefined}><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> New request</a>
           <a href="/campaign" onClick={event => follow(event, "/campaign")}
-             aria-current={!home ? "page" : undefined}><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-4 9 4-9 4ZM3 12l9 4 9-4M3 17l9 4 9-4" /></svg>Campaign</a>
+             aria-current={page === "/campaign" ? "page" : undefined}><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-4 9 4-9 4ZM3 12l9 4 9-4M3 17l9 4 9-4" /></svg>Campaign</a>
+          {mode?.knowledgeAvailable && <a href="/knowledge" onClick={event => follow(event, "/knowledge")} aria-current={page === "/knowledge" ? "page" : undefined}>Knowledge base</a>}
           {!mode?.workspace && !mode?.liveInference && <a href="/placements"><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1" /><path d="m10 9 5 3-5 3Z" /></svg>Placements <span aria-hidden="true">↗</span></a>}
         </nav>
         {conversations.length > 0 && <label className="saved-conversations">Saved conversations
@@ -601,13 +609,14 @@ function App() {
             onModelSelect={selection => newConversation(selection.model, true)}
             onProviderChange={fresh => {viewEpoch.current++; if (fresh) newConversation(mainModel, true);}} />}
         </div>
+        </div>
       </aside>
       <main id="workspace-main" tabIndex={-1}>
         <div className="topline">
-          <span>Workspace <span className="crumb-separator" aria-hidden="true">›</span> {home ? "New request" : "Campaign"}</span>
+          <span>Workspace <span className="crumb-separator" aria-hidden="true">›</span> {page === "/knowledge" ? "Knowledge base" : home ? "New request" : "Campaign"}</span>
           {mode && <span className="mode">{mode.previewScope ? "Protected demo" : mode.workspace ? "Offline access fixture" : mode.live ? "Live catalog" : mode.googleAdsReporting ? "Local workspace" : "Local demo"}</span>}
         </div>
-        {home ? (
+        {page === "/knowledge" ? (mode && mode.knowledgeAvailable ? <KnowledgeBase key={mode.commandStore} store={mode.commandStore} disabled={busy || !!packageAction || storeMismatch} request={request} onBlocked={reviewGuard} /> : <div className="knowledge-page"><h1 id="page-heading" tabIndex={-1}>Knowledge base</h1><p>{mode ? "Knowledge is unavailable in this mode." : "Loading the workspace…"}</p></div>) : home ? (
           <div className="home">
             <section className="intake" aria-labelledby="page-heading">
               <h1 id="page-heading" tabIndex={-1}>What would you like to prepare?</h1>

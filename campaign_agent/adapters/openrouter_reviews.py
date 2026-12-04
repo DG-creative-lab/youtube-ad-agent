@@ -219,7 +219,7 @@ class OpenRouterReviews(OpenRouterInference):
 
 
 class OpenRouterPlanner(OpenRouterInference):
-    prompt_version = 'campaign-planner-v9'
+    prompt_version = 'campaign-planner-v10'
 
     def __init__(self, models, *, request_body: Callable[[dict, list[dict], dict], dict], transport=None):
         super().__init__(models, transport=transport)
@@ -230,7 +230,7 @@ class OpenRouterPlanner(OpenRouterInference):
         # checks. Only this comparison uses the default; rendering and receipts
         # keep the original, unmodified saved settings.
         admitted = settings
-        if not settings.get('foreground') and settings.get('prompt_version') in ('campaign-planner-v7', 'campaign-planner-v8'):
+        if not settings.get('foreground') and settings.get('prompt_version') in ('campaign-planner-v7', 'campaign-planner-v8', 'campaign-planner-v9'):
             admitted = {**settings, 'prompt_version': self.prompt_version}
         return super().require_available(admitted, credential)
 

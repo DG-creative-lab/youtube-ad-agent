@@ -9,6 +9,7 @@ import json
 import re
 
 from campaign_agent.access import require_access
+from campaign_agent.application.knowledge import WorkspaceKnowledge
 from campaign_agent.application.campaigns import CampaignDrafts
 from campaign_agent.application.planner_context import PlannerContext
 from campaign_agent.agent.planner import PlacementAgent, MAX_TURNS, SIMULATED
@@ -32,7 +33,7 @@ class RetainedWorkflow(RuntimeError):
     remaining_steps = None
 
 
-PILOT_TOOLS = {'read_campaign', 'inspect_catalog', 'classify_catalog', 'save_placement_draft',
+PILOT_TOOLS = {'propose_knowledge', 'read_campaign', 'inspect_catalog', 'classify_catalog', 'save_placement_draft',
                'ask_clarification', 'respond'}
 
 
@@ -123,12 +124,35 @@ class _CatalogTransactions:
             yield CatalogUnit()
 
 
+class _KnowledgeTransactions:
+    """Bind the same Knowledge commands to the selected local command permits."""
+    def __init__(self, runtime):
+        self.runtime = runtime
+
+    @contextmanager
+    def read(self):
+        with self.runtime.phase({'command': 'read_workspace_knowledge'}, write=False) as (unit, _):
+            yield unit
+
+    @contextmanager
+    def write(self, command=None):
+        runtime = self.runtime
+        with runtime.phase({'command': 'workspace_knowledge', 'body': command}) as (unit, _):
+            class Records:
+                drafts = unit.drafts
+                knowledge = unit.knowledge
+                def commit(self):
+                    runtime.commit(unit)
+            yield Records()
+
+
 class PlacementRuntime:
     """One request-local application graph; effects arrive solely through ports."""
     _history = PlacementAgent._history
     _owned_placement_run = PlacementAgent._owned_placement_run
     _placement_context = PlacementAgent._placement_context
     _save_placement_tool = PlacementAgent._save_placement_tool
+    _propose_knowledge = PlacementAgent._propose_knowledge
 
     def __init__(self, *, context, operator, campaign_id, access, storage: PlacementStorage, receipts: PlannerReceiptStorage,
                  media: PlacementMedia, examples, simulator: MainModel, classifier: PlacementClassifier,
@@ -141,6 +165,7 @@ class PlacementRuntime:
         self.simulator, self.classifier = simulator, classifier
         self.drafts = PlacementDraftCommands(self, context, operator, campaign_id, access, self.examples,
                                              approval_clock, approval_authority)
+        self.knowledge = WorkspaceKnowledge(self.drafts, _KnowledgeTransactions(self))
         self.catalogs = PlacementDiscovery(self.drafts, _CatalogTransactions(self))
         self.conversations = PlacementConversations(self)
         # Only pure reply/outcome methods are used by the selected tool set.
@@ -236,6 +261,7 @@ class PlacementRuntime:
                       'conversation': previous, 'conversation_truncated': truncated, 'after_message': after_message,
                       **context.pin(unit.context, unit.drafts, current),
                       'routing': {'classifier': 'simulated_decision', 'max_classifier_calls': 1}, 'max_turns': MAX_TURNS}
+            source['knowledge_context'] = self.knowledge.pin(unit)
             scope = PlannerRunScope(self.scope.client_id, self.scope.brand_id, self.operator.id, self.drafts.campaign_id)
             unit.planner.upsert_default(scope.client_id, scope.brand_id, scope.actor_id, model)
             unit.runs.create_run(run_id, scope, request, 'running')
@@ -289,7 +315,7 @@ class PlacementRuntime:
         self.receipts.receive_classification(run_id, json.dumps(result))
         return result
 
-    def _tool(self, unit, context, source, history, call, classified):
+    def _tool(self, unit, context, source, history, call, classified, run_id):
         name, args = call['tool'], call['arguments']
         if name not in PILOT_TOOLS or (name == 'respond' and args.get('topic') in {'performance_review', 'experiment_review', 'capabilities'}):
             raise RetainedWorkflow('Continue the received tool through its retained workflow.')
@@ -300,6 +326,8 @@ class PlacementRuntime:
             return model_assignments(args, history, self.drafts.read_from(unit.drafts)['brief']['contexts']), 'running'
         if name in {'read_campaign', 'inspect_catalog', 'classify_catalog'} and args:
             raise ValueError('Unexpected fields')
+        if name == 'propose_knowledge':
+            return self._propose_knowledge(unit, run_id, source, call)
         if name == 'read_campaign':
             return context.read_campaign(unit.context, unit.drafts, source), 'running'
         if name == 'inspect_catalog':
@@ -337,7 +365,7 @@ class PlacementRuntime:
             self.require('youtube:agent.run')
             try:
                 with unit.tool_attempt():
-                    result, status = self._tool(unit, context, source, history, receipt, classified)
+                    result, status = self._tool(unit, context, source, history, receipt, classified, run_id)
             except PackageConflict:
                 raise
             except (ValueError, TypeError):
@@ -413,6 +441,7 @@ class PlacementRuntime:
             return {'run_id': run_id, 'request': request, 'status': status, 'steps': self._history(unit.planner, run_id),
                     'result': verified_result(json.loads(outcome), status) if outcome else None,
                     'planner': {'session_id': source['session_id'], 'settings': source['settings'],
+                                **({'knowledge_context': source['knowledge_context']} if 'knowledge_context' in source else {}),
                                 'draft_permission': source.get('draft_permission', 'none'),
                                 'execution': 'application' if source.get('delivery_request') else 'model',
                                 'delivery_demo_scenario': source.get('delivery_demo_scenario'),

@@ -1,3 +1,5 @@
+import {KnowledgeContextView} from "./KnowledgeBase";
+import type {KnowledgeContext} from "./KnowledgeBase";
 import type {Selection} from "./openrouter-session";
 import {useEffect, useRef} from "react";
 
@@ -30,6 +32,7 @@ export type Conversation = {
   messages: {
     id: number; role: "user" | "assistant"; content: string; run_id: string;
     revision: number; catalog_id: string; kind: string; created_at: string;
+    knowledge_context?: KnowledgeContext;
     review?: ReviewEvidence; experiment_review?: ExperimentReview; review_needs_refresh?: boolean;
   }[];
 };
@@ -74,6 +77,7 @@ export function CampaignChat({conversation, busy, draftRevision}: {conversation:
                   : message.kind === "waiting_for_evidence" ? " · Waiting for evidence" : ""}</span>
         </div>
         <p>{message.content}</p>
+        {message.knowledge_context && <KnowledgeContextView context={message.knowledge_context} />}
         {message.kind === "ready_for_review" && message.revision === draftRevision &&
           <a href="#draft-heading">Review draft revision {message.revision}</a>}
         {message.review && <details className="chat-evidence">

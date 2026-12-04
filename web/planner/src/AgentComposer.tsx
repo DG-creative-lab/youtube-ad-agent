@@ -3,9 +3,9 @@ import {openrouter} from "./openrouter-session";
 import type {Selection} from "./openrouter-session";
 import {AgentCapabilities} from "./AgentCapabilities";
 
-export type DraftPermission = "none" | "placements" | "instruction_test";
+export type DraftPermission = "none" | "placements" | "instruction_test" | "knowledge";
 export const draftPermissionLabels: Record<DraftPermission, string> = {
-  none: "Review only", placements: "Placement draft", instruction_test: "Instruction-test draft",
+  none: "Review only", placements: "Placement draft", instruction_test: "Instruction-test draft", knowledge: "Knowledge proposal",
 };
 
 export function modelLabel(model: string) {
@@ -146,12 +146,11 @@ export function AgentComposer({preview, options, model, onModel, onSubmit, onCat
         onExample={example => {onText(example); setPanel(null); messageInput.current?.focus();}} />
     </section>}
     {panel === "permission" && <section id={`${panelId}-permission`} className="composer-panel" aria-label="Draft permissions">
-      <label>Allowed draft changes
-        <select value={draftPermission} disabled={disabled}
+      <label htmlFor={`${panelId}-draft-permission`}>Allowed draft changes</label>
+        <select id={`${panelId}-draft-permission`} value={draftPermission} disabled={disabled}
           onChange={event => onDraftPermission(event.target.value as DraftPermission)}>
           {Object.entries(draftPermissionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
-      </label>
       <p>Applies only to this request. Review only allows no campaign draft changes. Approval, export and launch are separate actions.</p>
     </section>}
     {panel === "catalog" && <section id={`${panelId}-catalog`} className="composer-panel" aria-label="Catalog options">

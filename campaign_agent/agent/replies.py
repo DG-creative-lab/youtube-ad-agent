@@ -2,7 +2,7 @@
 
 REPLY_VERSION = 1
 TOPICS = ('campaign_summary', 'capabilities', 'approval_and_launch', 'performance_review', 'experiment_review')
-WORKFLOW_CODES = ('approval_required', 'waiting_for_evidence', 'correction_required', 'comparison_fixed',
+WORKFLOW_CODES = ('knowledge_proposed', 'knowledge_not_authorized', 'approval_required', 'waiting_for_evidence', 'correction_required', 'comparison_fixed',
                   'instruction_test_prepared', 'review_refresh_required', 'experiment_review_required',
                   'instruction_draft_not_authorized', 'placement_draft_not_authorized',
                   'experiment_unavailable', 'experiment_waiting', 'experiment_followup_prepared', 'experiment_refresh_required',
@@ -29,7 +29,7 @@ def capability_message(catalogue):
             if 'permission_denied' in item['reason_codes']:
                 reasons.append('not permitted by current access')
             if item['required_draft_permission'] and item['kind'] != 'workspace_action':
-                permission = 'Placement draft' if item['required_draft_permission'] == 'placements' else 'Instruction-test draft'
+                permission = {'placements': 'Placement draft', 'instruction_test': 'Instruction-test draft', 'knowledge': 'Knowledge proposal'}[item['required_draft_permission']]
                 reasons.append(f'choose Changes · {permission} for a new request')
             if item['kind'] == 'workspace_action':
                 reasons.append('use the workspace action with current draft access and eligible evidence')

@@ -1,5 +1,6 @@
 """The local placement save commits draft, step, run and reply together."""
 from typing import ContextManager, Protocol
+from .knowledge import KnowledgeRepository
 from .catalogs import CatalogReader
 from .conversations import ConversationRepository
 from .drafts import DraftRepository
@@ -30,6 +31,7 @@ class PlacementPlannerRepository(PlannerHistoryReader, Protocol):
 
 
 class PlacementRepositories(Protocol):
+    knowledge: KnowledgeRepository
     context: PlannerContextRepository
     runs: PlacementRunRepository
     planner: PlacementPlannerRepository

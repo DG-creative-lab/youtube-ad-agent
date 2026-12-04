@@ -35,6 +35,7 @@ const label = (value: string) => labels[value] ?? value.replaceAll("_", " ");
 // Examples are composer wording, never dispatch definitions or authority.
 const examples: Record<string, string> = {
   read_campaign: "What have we saved in this campaign?",
+  propose_knowledge: "Remember use clear, concise sentences.",
   classify_catalog: "Find placements for the saved campaign.",
   validate_campaign_setup: "Validate the paused campaign setup.",
   review_performance: "Review this campaign performance.",
@@ -79,7 +80,7 @@ export function AgentCapabilities({scope, request, onExample, disabled}: Props) 
           {item.reason_codes.includes("permission_denied") && <p>Unavailable with your current access. A capability example cannot grant access.</p>}
           {item.required_draft_permission && <p>{item.kind === "workspace_action"
             ? "Use the finding's workspace action. It checks current draft access and evidence before preparing an unapproved draft."
-            : `To request a draft, choose Changes · ${item.required_draft_permission === "placements" ? "Placement draft" : "Instruction-test draft"} before sending. This catalogue does not grant permission.`}</p>}
+            : `To request a draft, choose Changes · ${item.required_draft_permission === "knowledge" ? "Knowledge proposal" : item.required_draft_permission === "placements" ? "Placement draft" : "Instruction-test draft"} before sending. This catalogue does not grant permission.`}</p>}
           {item.reason_codes.includes("delivery_metrics_unavailable") && <p>Live delivery metrics are unavailable; only the labelled offline rehearsal is supported.</p>}
           {item.execution_modes.length > 0 && <p><strong>Execution:</strong> {item.execution_modes.map(label).join("; ")}.</p>}
           {item.prerequisites.length > 0 && <p><strong>Requirements:</strong> {item.prerequisites.map(label).join("; ")}.</p>}

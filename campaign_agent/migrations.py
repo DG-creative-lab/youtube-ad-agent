@@ -134,6 +134,35 @@ REVIEW_COMMAND_DDL = (
     "CREATE TRIGGER campaign_edit_commands_owner BEFORE INSERT ON campaign_edit_commands WHEN NOT EXISTS(SELECT 1 FROM campaign_owners WHERE campaign_id=NEW.campaign_id AND client_id=NEW.client_id AND brand_id=NEW.brand_id) BEGIN SELECT RAISE(ABORT,'Command owner unavailable'); END",
 )
 
+KNOWLEDGE_DDL = (
+    '''CREATE TABLE workspace_knowledge (
+        client_id TEXT NOT NULL, brand_id TEXT NOT NULL, workspace_id TEXT NOT NULL, installation_id TEXT NOT NULL,
+        id TEXT NOT NULL, version INTEGER NOT NULL CHECK(version>0), snapshot TEXT NOT NULL,
+        PRIMARY KEY(client_id,brand_id,workspace_id,installation_id,id,version))''',
+    '''CREATE TRIGGER workspace_knowledge_owner BEFORE INSERT ON workspace_knowledge
+        WHEN NOT EXISTS(SELECT 1 FROM brand_workspaces WHERE client_id=NEW.client_id AND brand_id=NEW.brand_id
+            AND workspace_id=NEW.workspace_id AND installation_id=NEW.installation_id)
+        BEGIN SELECT RAISE(ABORT,'Knowledge workspace unavailable'); END''',
+    '''CREATE TRIGGER workspace_knowledge_sequence BEFORE INSERT ON workspace_knowledge
+        WHEN NEW.version<>COALESCE((SELECT MAX(version) FROM workspace_knowledge WHERE client_id=NEW.client_id
+        AND brand_id=NEW.brand_id AND workspace_id=NEW.workspace_id AND installation_id=NEW.installation_id AND id=NEW.id),0)+1
+        BEGIN SELECT RAISE(ABORT,'Knowledge version changed'); END''',
+    '''CREATE TABLE workspace_knowledge_commands (
+        client_id TEXT NOT NULL, brand_id TEXT NOT NULL, workspace_id TEXT NOT NULL, installation_id TEXT NOT NULL,
+        actor_id TEXT NOT NULL, operation_id TEXT NOT NULL, input_hash TEXT NOT NULL, result TEXT NOT NULL,
+        PRIMARY KEY(client_id,brand_id,workspace_id,installation_id,actor_id,operation_id))''',
+    '''CREATE TRIGGER workspace_knowledge_commands_owner BEFORE INSERT ON workspace_knowledge_commands
+        WHEN NOT EXISTS(SELECT 1 FROM brand_workspaces WHERE client_id=NEW.client_id AND brand_id=NEW.brand_id
+            AND workspace_id=NEW.workspace_id AND installation_id=NEW.installation_id)
+        BEGIN SELECT RAISE(ABORT,'Knowledge command workspace unavailable'); END''',
+    *(f"CREATE TRIGGER {table}_no_{op.lower()} BEFORE {op} ON {table} BEGIN SELECT RAISE(ABORT,'Knowledge history is immutable'); END"
+      for table in ('workspace_knowledge', 'workspace_knowledge_commands') for op in ('UPDATE', 'DELETE')),
+    '''CREATE TRIGGER workspace_knowledge_commands_no_replace BEFORE INSERT ON workspace_knowledge_commands
+        WHEN EXISTS(SELECT 1 FROM workspace_knowledge_commands WHERE client_id=NEW.client_id AND brand_id=NEW.brand_id
+        AND workspace_id=NEW.workspace_id AND installation_id=NEW.installation_id AND actor_id=NEW.actor_id AND operation_id=NEW.operation_id)
+        BEGIN SELECT RAISE(ABORT,'Knowledge operation is immutable'); END''',
+)
+
 MIGRATIONS = (
     ('product-ownership', (
         '''CREATE TABLE IF NOT EXISTS brand_workspaces (
@@ -202,6 +231,7 @@ MIGRATIONS = (
     ('trusted-task-measurement', TASK_MEASUREMENT_DDL),
     ('package-approval-lifecycle', APPROVAL_LIFECYCLE_DDL),
     ('review-command-recovery', REVIEW_COMMAND_DDL),
+    ('workspace-knowledge', KNOWLEDGE_DDL),
 
 )
 

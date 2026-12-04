@@ -229,3 +229,13 @@ planner build. Install the pinned Chromium with
 temporary authored stores on port 18769. Set `CAMPAIGN_TEST_PYTHON` to override
 the existing `.local/hosted-venv`/`.venv` interpreter. No provider credentials or
 external application calls are used. See [review acceptance](campaign-review-controls.md).
+
+
+For workspace Knowledge #134, run the native companion
+`python3 -B -m unittest discover -s tests -p test_workspace_knowledge.py -v`, the
+unchanged canonical release gate, and the planner client/build/browser commands.
+The Knowledge browser cases cover both viewport widths, exact historical context,
+original-operation recovery, store replacement, failed reads, keyboard editing,
+retirement, appearance and collapsed navigation. The #123 frozen corpus and
+historical prompt wire fixtures remain unchanged. Offline evidence does not claim
+live model quality or a deployed-revision smoke.

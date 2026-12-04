@@ -1,5 +1,20 @@
 # Source-code map
 
+[Workspace Knowledge](workspace-knowledge.md) uses `domain/knowledge.py` for bounded
+source/context rules, `application/knowledge.py` for review/version/receipt policy,
+`ports/knowledge.py` for records and `adapters/sqlite_knowledge.py` for native
+migration 8 and transactions. The retained recovery registry mirrors its DDL.
+`bootstrap/runtime.py` composes retained commands; `application/planner_runtime.py`
+and `bootstrap/local.py` bind the same commands to typed local permits/units.
+Both planner start paths freeze sources in `planner_jobs`; conversation projections
+expose historical versions while bounded dialogue excludes display-only context.
+Planner-v10 receives Knowledge; v7–v9 remain pinned. `KnowledgeBase.tsx` owns the
+editor, original-operation recovery and source disclosures. Navigation and account
+appearance reuse the planner shell. `test_workspace_knowledge.py` exercises both
+runtime graphs and hosted/preview scope; `knowledge.spec.ts` exercises real browser
+commands and saved state alongside the existing review acceptance suite.
+
+
 [Campaign review controls](campaign-review-controls.md) live in `web/planner/src/CampaignReview.tsx`
 and its pure retained-command helpers in `review-command.ts`. `CampaignDrafts.edit_package`
 owns idempotent operator edits through existing typed draft storage. Migration 7

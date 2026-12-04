@@ -143,6 +143,8 @@ class PlacementAgent:
                        'conversation': previous, 'conversation_truncated': truncated, 'after_message': after_message,
                        **self.review_tools.pin(db, current),
                        'routing': {'classifier': 'simulated_decision', 'max_classifier_calls': 1}, 'max_turns': MAX_TURNS}
+            if settings.get('mode') != 'openrouter' or settings.get('prompt_version') == 'campaign-planner-v10':
+                context['knowledge_context'] = self.owner.knowledge.pin(SQLitePlannerStore(db).placement_repositories)
             request_text = ' '.join(request.split())
             offline_request = request_text.casefold().rstrip('.!?')
             delivery_next_test = DELIVERY_NEXT_TEST_REQUEST.fullmatch(request_text) is not None
@@ -179,14 +181,16 @@ class PlacementAgent:
             raise PackageConflict('The campaign changed. Start a new request from the latest revision.')
         if source.get('settings', {}).get('charging_profile', '').startswith('preview-text-tools/'):
             # Application-owned vocabulary, scoped and checked against the run's revision.
-            if source['settings'].get('prompt_version') in ('campaign-planner-v8', 'campaign-planner-v9'):
+            if source['settings'].get('prompt_version') in ('campaign-planner-v8', 'campaign-planner-v9', 'campaign-planner-v10'):
                 source['campaign_contexts'] = current['brief']['contexts']
             else:
                 source.pop('campaign_contexts', None)
-            if source['settings'].get('prompt_version') == 'campaign-planner-v9':
+            if source['settings'].get('prompt_version') in ('campaign-planner-v9', 'campaign-planner-v10'):
                 source['measurement_capabilities'] = self.owner.performance.measurement_capabilities()
             else:
                 source.pop('measurement_capabilities', None)
+        if 'knowledge_context' in source:
+            self.owner.knowledge.validate(SQLitePlannerStore(db).placement_repositories, source['knowledge_context'])
         return source
 
     def _history(self, records: PlannerHistoryReader, run_id):
@@ -372,6 +376,8 @@ class PlacementAgent:
             raise PermissionError('The conversation scope or model has changed.')
         if self.drafts.read_from(unit.drafts)['revision'] != source['revision']:
             raise PackageConflict('The campaign changed. Start a new request from the latest revision.')
+        if 'knowledge_context' in source:
+            self.owner.knowledge.validate(unit, source['knowledge_context'])
         return source
 
     def _commit_placement_turn(self, run_id, position, receipt):
@@ -434,6 +440,23 @@ class PlacementAgent:
         SQLitePlannerStore(db).update_outcome(run_id, json.dumps(result))
         self.conversations.finish(SQLitePlannerStore(db).conversations, run_id, result, status)
 
+    def _propose_knowledge(self, unit: PlacementRepositories, run_id, source, call):
+        args = call['arguments']
+        if source['settings'].get('mode') == 'openrouter' and source['settings'].get('prompt_version') != 'campaign-planner-v10':
+            raise ValueError('Knowledge proposals require the current planner version.')
+        if not permits(source, 'propose_knowledge'):
+            return {'revision': source['revision'], 'message': 'Choose Changes · Knowledge proposal for a new request, or add the note in Knowledge base.',
+                    'reply_version': REPLY_VERSION, 'reply_code': 'knowledge_not_authorized'}, 'needs_input'
+        if set(args) != {'title', 'kind', 'text', 'source_url'}:
+            raise ValueError('Send exact Knowledge proposal fields.')
+        operation = package_fingerprint({'run_id': run_id, 'call_id': call['call_id'], 'kind': 'knowledge'})[:32]
+        data = dict(args, action='save', id=operation, expected_version=0, operation_id=operation,
+                    store_id=self.drafts._store_from(unit.drafts))
+        record = self.owner.knowledge.command_from(unit, data, proposed_by_agent=True)
+        return {'revision': source['revision'], 'knowledge_proposal': record,
+                'message': 'Knowledge proposal saved. Review its exact text in Knowledge base before using it.',
+                'reply_version': REPLY_VERSION, 'reply_code': 'knowledge_proposed'}, 'answered'
+
     def _tool(self, db, run_id, source, history, call, classified, captured_review=None):
         name, args = call['tool'], call['arguments']
         if source.get('settings', {}).get('charging_profile', '').startswith('preview-text-tools/') and name in {'review_performance', 'validate_campaign_setup'}:
@@ -443,15 +466,18 @@ class PlacementAgent:
             return model_assignments(args, history, self.drafts._read(db)['brief']['contexts']), 'running'
         if name in {'read_campaign', 'inspect_catalog', 'classify_catalog', 'review_performance', 'load_experiment_evidence'} and args:
             raise ValueError('Unexpected fields')
+        if name == 'propose_knowledge':
+            return self._propose_knowledge(SQLitePlannerStore(db).placement_repositories, run_id, source, call)
         if name == 'read_campaign':
             draft = self.drafts._read(db)
             package = self.drafts._package_review(db, self.drafts.campaign_id, draft['revision'])[0]['package']
             corrections = [self.owner.performance.correction_for_comparison(db, package, group['creative_version'])
                            for group in package['groups']]
             return {'brief': draft['brief'], 'policy': draft['policy'], 'revision': draft['revision'],
+                    **({'knowledge_context': source['knowledge_context']} if 'knowledge_context' in source else {}),
                     **({'measurement_capabilities': self.owner.performance.measurement_capabilities()}
                        if source.get('settings', {}).get('mode') != 'openrouter'
-                       or source['settings'].get('prompt_version') == 'campaign-planner-v9' else {}),
+                       or source['settings'].get('prompt_version') in ('campaign-planner-v9', 'campaign-planner-v10') else {}),
                     'draft_permission': source.get('draft_permission', 'none'),
                     'package_approved': self.drafts._package_review(db, self.drafts.campaign_id, draft['revision'])[0]['approval'] is not None,
                     'reporting_scenario': source.get('reporting_scenario', 'balanced'),
@@ -551,6 +577,7 @@ class PlacementAgent:
                     'result': verified_result(json.loads(outcome), status) if outcome else None,
                     **({'diagnostics': trace_projection(run_id,status,source['settings'],records.inference_trace_rows(run_id))} if source['settings'].get('foreground') else {}),
                     'planner': {'session_id': source['session_id'], 'settings': source['settings'],
+                                **({'knowledge_context': source['knowledge_context']} if 'knowledge_context' in source else {}),
                                 'draft_permission': source.get('draft_permission', 'none'),
                                 'execution': 'application' if source.get('delivery_request') else 'model',
                                 'delivery_demo_scenario': source.get('delivery_demo_scenario'),

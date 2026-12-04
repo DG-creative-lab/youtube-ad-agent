@@ -109,3 +109,18 @@ class PlacementRouter:
             return self.legacy.read(run_id)
         result = self.placement.read(run_id)
         return self.legacy.read(run_id) if self._retained(result) else result
+
+
+class KnowledgeRouter:
+    """Keep local Knowledge commands under current permits and retained borrows native."""
+    def __init__(self, legacy, placement, runtime):
+        self.legacy, self.placement, self.runtime = legacy, placement, runtime
+
+    def __getattr__(self, name):
+        return getattr(self.legacy, name)
+
+    def read(self, record_id=None):
+        return (self.legacy if self.runtime.foreground else self.placement).read(record_id)
+
+    def command(self, data):
+        return (self.legacy if self.runtime.foreground else self.placement).command(data)
