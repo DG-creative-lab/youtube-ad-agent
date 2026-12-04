@@ -99,7 +99,9 @@ class CampaignLearningTests(unittest.TestCase):
             self.assertEqual(before[table],after[table])
         with closing(sqlite3.connect(self.fixture.path)) as db:
             self.assertEqual(db.execute('SELECT snapshot FROM instruction_findings').fetchone()[0], json.dumps(self.finding))
-            for sql in ('UPDATE campaign_learning_decisions SET decision=decision','DELETE FROM campaign_learning_decisions'):
+            for sql in ('UPDATE campaign_learning_decisions SET decision=decision','DELETE FROM campaign_learning_decisions',
+                        'INSERT OR REPLACE INTO campaign_learning_decisions SELECT * FROM campaign_learning_decisions',
+                        "INSERT INTO campaign_learning_decisions SELECT client_id,brand_id,'foreign-campaign',actor_id,'new-operation',finding_id,'new-id',input_hash,decision,result FROM campaign_learning_decisions LIMIT 1"):
                 with self.assertRaises(sqlite3.IntegrityError):db.execute(sql)
 
     def test_failure_after_draft_rolls_back_receipt_and_revision(self):
