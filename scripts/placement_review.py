@@ -217,6 +217,9 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                              "/api/agent/experiment-next-test", "/api/agent/placements"}:
                 self.post_agent()
                 return
+            if self.path == '/api/campaign/learning':
+                self.post_learning()
+                return
             if self.path == '/api/knowledge':
                 self.post_knowledge()
                 return
@@ -287,6 +290,35 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 self.send(400, {'error': str(exc)})
             except (sqlite3.Error, StorageError, OSError):
                 self.send(503, {'error': 'The Knowledge outcome is unavailable. Recover the original request.'})
+            else:
+                self.send(200, result)
+
+        def post_learning(self):
+            if not self.check_operator():
+                return
+            if self.headers.get('Origin') != self.request_origin or self.headers.get('X-Placement-Review') != 'campaign':
+                self.send(403, {'error': 'Open Learning in the local planner.'})
+                return
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                if self.headers.get_content_type() != 'application/json' or not 0 < length <= 32000:
+                    raise ValueError('Send a bounded JSON Learning command.')
+                data = json.loads(self.rfile.read(length))
+                if agent is None:
+                    raise LookupError('Learning is unavailable in this mode.')
+                result = agent.learning.command(data)
+            except AccessUnavailable:
+                self.send(503, {'error': 'Current workspace authority is unavailable.'})
+            except PermissionError:
+                self.send(403, {'error': 'Learning is unavailable with current access.'})
+            except PackageConflict as exc:
+                self.send(409, {'error': str(exc)})
+            except LookupError as exc:
+                self.send(404, {'error': str(exc)})
+            except (ValueError, TypeError, RecursionError) as exc:
+                self.send(400, {'error': str(exc)})
+            except (sqlite3.Error, StorageError, OSError):
+                self.send(503, {'error': 'The Learning outcome is unavailable. Recover the original request.'})
             else:
                 self.send(200, result)
 
@@ -613,7 +645,7 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 else:
                     self.send(404, {"error": "Not found."})
                 return
-            if url.path in {"/", "/campaign", "/knowledge"} and (planner_build / "index.html").is_file():
+            if url.path in {"/", "/campaign", "/knowledge", "/learning"} and (planner_build / "index.html").is_file():
                 self.send(200, (planner_build / "index.html").read_bytes(), "text/html; charset=utf-8")
                 return
             asset = re.fullmatch(r"/assets/([A-Za-z0-9_-]+\.(js|css))", url.path)
@@ -645,7 +677,7 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                         self.send(403, {'error': 'This store is unavailable.'})
                         return
                     self.send(200, {
-                        "knowledgeAvailable": agent is not None, "commandStore": command_store, "live": live, "maxDraftBytes": MAX_DRAFT_BYTES, "maxPlacements": MAX_PLACEMENTS,
+                        "learningAvailable": agent is not None, "knowledgeAvailable": agent is not None, "commandStore": command_store, "live": live, "maxDraftBytes": MAX_DRAFT_BYTES, "maxPlacements": MAX_PLACEMENTS,
                         "demoRequest": DEMO_REQUEST,
                         "googleAdsReporting": reporting is not None,
                         "instructionTestLimits": {"initial": INITIAL_SAMPLE_SIZE, "batch": ADDITIONAL_BATCH_SIZE,
@@ -704,6 +736,29 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                     self.send(400, {'error': str(exc)})
                 except (sqlite3.Error, StorageError, OSError):
                     self.send(503, {'error': 'Could not load Knowledge. Try again.'})
+                else:
+                    self.send(200, result)
+                return
+            if url.path == '/api/campaign/learning':
+                if not self.check_operator():
+                    return
+                try:
+                    query = parse_qs(url.query, keep_blank_values=True)
+                    if set(query) - {'finding_id'} or 'finding_id' in query and len(query['finding_id']) != 1:
+                        raise ValueError('Choose a single Learning record.')
+                    if agent is None:
+                        raise LookupError('Learning is unavailable in this mode.')
+                    result = agent.learning.read(query['finding_id'][0] if 'finding_id' in query else None)
+                except AccessUnavailable:
+                    self.send(503, {'error': 'Current workspace authority is unavailable.'})
+                except PermissionError:
+                    self.send(403, {'error': 'Learning is unavailable with current access.'})
+                except LookupError as exc:
+                    self.send(404, {'error': str(exc)})
+                except (ValueError, TypeError) as exc:
+                    self.send(400, {'error': str(exc)})
+                except (sqlite3.Error, StorageError, OSError):
+                    self.send(503, {'error': 'Could not load Learning. Try again.'})
                 else:
                     self.send(200, result)
                 return

@@ -1,5 +1,17 @@
 # Campaign agent build plan
 
+## Current-campaign Learning review · #135
+
+PR #152 was human-merged at `d882df8194b6d9b3519a5b160ae94663d54fa27f`.
+The [Learning review contract](campaign-learning.md) exposes existing saved
+findings and experiment evidence for the authorized campaign. Inspect, prepare an
+unapproved wording draft, keep current guidance and retire use one application
+service with exact source/target checks and atomic decision receipts. Migration 9
+is additive. Reads perform no inference or collection. Chat links open the same
+finding; preferences never alter observations. Direct offline implementation and
+companion acceptance use no subagents. Human review/merge and deployed smoke
+remain separate. Project sharing and project guidance remain #55/#58.
+
 ## Workspace Knowledge and visible run context · #134 / functional #133
 
 PR #151 was human-merged at `2b220510156347ac9a586e04eb92c3509789ba63`.

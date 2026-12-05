@@ -20,11 +20,12 @@ class InstructionTestTests(unittest.TestCase):
     def setUp(self):
         directory = Path(self.enterContext(TemporaryDirectory()))
         self.path = directory / "draft.sqlite"
-        self.media = directory / "media"
-        self.media.mkdir()
-        for example in EXAMPLES:
-            for name in {example.preview, *(take[2] for take in example.takes)}:
-                (self.media / name).write_bytes(name.encode())
+        self.media = getattr(self, "fixture_media", directory / "media")
+        if not hasattr(self, "fixture_media"):
+            self.media.mkdir()
+            for example in EXAMPLES:
+                for name in {example.preview, *(take[2] for take in example.takes)}:
+                    (self.media / name).write_bytes(name.encode())
         self.runtime = AgentRuntime(self.path, media_dir=self.media)
         self.drafts = self.runtime.drafts
         self.viewer = self.runtime.performance.viewer

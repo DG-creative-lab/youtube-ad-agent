@@ -44,7 +44,7 @@ with TemporaryDirectory(prefix='campaign-review-browser-') as temp:
                     with closing(sqlite3.connect(server.path)) as db:
                         data=json.loads(db.execute('SELECT snapshot FROM campaign_revisions ORDER BY revision DESC LIMIT 1').fetchone()[0])
                         counts={t:db.execute('SELECT COUNT(*) FROM '+t).fetchone()[0] for t in (
-                            'workspace_knowledge','workspace_knowledge_commands','campaign_revisions','campaign_edit_commands','package_approval_commands','package_approval_grants','package_approval_revocations','agent_runs')}
+                            'campaign_learning_decisions','instruction_findings','instruction_test_evidence_snapshots','instruction_test_assignments','viewer_events','workspace_knowledge','workspace_knowledge_commands','campaign_revisions','campaign_edit_commands','package_approval_commands','package_approval_grants','package_approval_revocations','agent_runs')}
                     self.send(200,{'draft':data,'counts':counts});return
                 super().do_GET()
             def do_POST(self):
@@ -52,6 +52,19 @@ with TemporaryDirectory(prefix='campaign-review-browser-') as temp:
                     if not self.check_operator():return
                     if self.path in ('/__test/reset','/__test/swap'):
                         server.offset=0;select_store()
+                    elif self.path=='/__test/learning':
+                        sys.path.insert(0,str(ROOT/'tests'))
+                        from test_instruction_tests import InstructionTestTests
+                        fixture=InstructionTestTests()
+                        fixture.fixture_media=DEMO_MEDIA_DIR
+                        try:
+                            fixture.setUp()
+                            finding=fixture.save_reuse_finding()
+                            fixture.fresh_brief()
+                            with closing(sqlite3.connect(fixture.path)) as source, closing(sqlite3.connect(server.path)) as target:
+                                source.backup(target)
+                            self.send(200,{'finding_id':finding['id']});return
+                        finally:fixture.doCleanups()
                     elif self.path=='/__test/expire':server.offset+=604801
                     else:self.send(404,{});return
                     self.send(200,{'ok':True});return

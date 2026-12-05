@@ -5,6 +5,47 @@ from .sqlite_viewer import _ViewerUnit
 
 
 class _EvidenceUnit(_ViewerUnit):
+    def learning_findings(self, scope, finding_id=None):
+        with self.drafts._use() as store:
+            return store.connection.execute("""
+                SELECT f.snapshot,f.retired,f.comparison_key FROM instruction_findings f
+                JOIN instruction_tests t ON t.id=json_extract(f.snapshot,'$.test_id')
+                    AND t.client_id=f.client_id AND t.brand_id=f.brand_id
+                WHERE f.client_id=? AND f.brand_id=? AND t.campaign_id=? AND (? IS NULL OR f.id=?)
+                ORDER BY f.rowid DESC LIMIT 101
+            """, (*scope, finding_id, finding_id)).fetchall()
+
+    def learning_tests(self, scope):
+        with self.drafts._use() as store:
+            return [r[0] for r in store.connection.execute(
+                "SELECT snapshot FROM instruction_tests WHERE client_id=? AND brand_id=? AND campaign_id=? ORDER BY rowid DESC LIMIT 101", scope)]
+
+    def learning_snapshot(self, scope, test_id, snapshot_id):
+        with self.drafts._use() as store:
+            row = store.connection.execute("""SELECT s.snapshot FROM instruction_test_evidence_snapshots s
+                JOIN instruction_tests t ON t.id=s.test_id WHERE t.client_id=? AND t.brand_id=? AND t.campaign_id=?
+                AND t.id=? AND s.id=?""", (*scope, test_id, snapshot_id)).fetchone()
+            return row[0] if row else None
+
+    def learning_history(self, scope, finding_id, target=None):
+        with self.drafts._use() as store:
+            return [r[0] for r in store.connection.execute("""SELECT decision FROM campaign_learning_decisions
+                WHERE client_id=? AND brand_id=? AND campaign_id=? AND finding_id=?
+                AND (? IS NULL OR (json_extract(decision,'$.target.revision')=?
+                                   AND json_extract(decision,'$.target.fingerprint')=?))
+                ORDER BY rowid DESC LIMIT 51""", (*scope, finding_id,
+                    target[0] if target else None, target[0] if target else None, target[1] if target else None))]
+
+    def learning_receipt(self, scope, actor, operation):
+        with self.drafts._use() as store:
+            return store.connection.execute("""SELECT input_hash,result FROM campaign_learning_decisions
+                WHERE client_id=? AND brand_id=? AND campaign_id=? AND actor_id=? AND operation_id=?""", (*scope, actor, operation)).fetchone()
+
+    def append_learning_decision(self, scope, actor, operation, finding_id, decision_id, digest, decision, result):
+        with self.drafts._use(write=True) as store:
+            store.connection.execute("INSERT INTO campaign_learning_decisions VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (*scope, actor, operation, finding_id, decision_id, digest, decision, result))
+
     def performance_review_row(self, key, attribution, review_id=None):
         with self.drafts._use() as store:
             return SQLitePlannerContext(store.connection).saved_review_row(*key, attribution, review_id)

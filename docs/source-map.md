@@ -1,5 +1,16 @@
 # Source-code map
 
+[Campaign Learning](campaign-learning.md) is owned by
+`application/learning_review.py`, composed in `bootstrap/runtime.py`. It uses
+`InstructionFindings` and the typed evidence storage boundary; draft preparation
+joins the existing writer's unit with an append-only decision receipt. Native
+queries stay in `adapters/sqlite_evidence.py`; additive migration 9 lives in
+`adapters/sqlite_learning_schema.py` with the retained recovery-registry mirror.
+`CampaignLearning.tsx` owns campaign inspection/decisions and read-only Chat links.
+Both HTTP adapters expose `/api/campaign/learning`; `/learning?finding_id=…`
+opens the same scoped evidence. Reads do not collect or infer. This does not move
+the remaining native evidence graph into the completed placement pilot.
+
 [Workspace Knowledge](workspace-knowledge.md) uses `domain/knowledge.py` for bounded
 source/context rules, `application/knowledge.py` for review/version/receipt policy,
 `ports/knowledge.py` for records and `adapters/sqlite_knowledge.py` for native
