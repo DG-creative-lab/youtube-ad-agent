@@ -48,7 +48,7 @@ class CampaignIntake:
                 return result
             identity = package_fingerprint({'scope': self.scope, 'actor': self.drafts.operator.id, 'operation': operation})[:32]
             campaign = 'campaign-' + identity
-            result = {'campaign_id': campaign, 'session_id': identity, 'run_id': operation, 'request': request}
+            result = {'campaign_id': campaign, 'session_id': identity, 'run_id': package_fingerprint({'campaign': campaign, 'phase': 'initial-brief'})[:32], 'request': request}
             self.target_access(campaign, create=True)
             unit.create_campaign(self.drafts.context, campaign, json.dumps(seed(campaign)))
             unit.append_receipt(self.scope, self.drafts.operator.id, operation, digest, json.dumps(result))

@@ -87,11 +87,11 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
       </select>
     </header>
     <div className="brief-transcript" ref={transcript}>
-      <CampaignChat conversation={view?.conversation ?? null} busy={busy} draftRevision={view?.draft.revision} />
+      <CampaignChat conversation={view?.conversation ?? null} busy={busy} draftRevision={view?.draft.revision} onReviewDraft={() => setInspect(true)} />
       {!campaign && <p>Paste the brief, even if it is rough. Reviewed workspace Knowledge will be linked to the request. Attachments and URL fetching are unavailable.</p>}
       {view?.context_changed && <p role="status">Reviewed source material changed. Its dependent handoff is stale; revise the brief before preparing it again.</p>}
       {view && <details open={inspect} onToggle={event => setInspect(event.currentTarget.open)}>
-        <summary>Inspect campaign brief and drafts · revision {view.draft.revision}</summary>
+        <summary id="draft-heading">Inspect campaign brief and drafts · revision {view.draft.revision}</summary>
         <p>Campaign {view.draft.campaign_id}. This is an internal working draft; package approval and export are unavailable.</p>
         <pre>{JSON.stringify(view.draft.brief, null, 2)}</pre>
         <ul>{view.draft.preparation_drafts.map(draft => <li key={draft.id}>{draft.title} · {draft.status}</li>)}</ul>

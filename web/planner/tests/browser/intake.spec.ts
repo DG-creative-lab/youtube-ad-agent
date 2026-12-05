@@ -15,6 +15,8 @@ async function send(page: any, text: string) {
 test('create → reload → correct → stale handoff; composer stays visible with long chat', async ({page,request}, info) => {
   await send(page,brief);
   await expect(page).toHaveURL(/campaign=campaign-/);
+  await page.getByRole('link',{name:'Review draft revision 2'}).click();
+  await expect(page.locator('details').filter({has:page.locator('#draft-heading')})).toHaveAttribute('open','');
   const url = page.url();
   await page.reload();
   await expect(page.getByText('Campaign brief saved.',{exact:false})).toBeVisible();

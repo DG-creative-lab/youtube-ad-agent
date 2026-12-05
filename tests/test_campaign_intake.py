@@ -184,6 +184,10 @@ class CampaignIntakeTests(unittest.TestCase):
         self.assertEqual(result['draft']['brief']['constraints']['clip_seconds'],8)
         self.assertEqual(self.counts()['campaign_intake_commands'],1)
 
+    def test_no_local_policy_fallback_for_an_unsupported_authority_graph(self):
+        self.runtime.drafts.access = object()
+        with self.assertRaises(PermissionError): LocalCampaignIntake(self.runtime)
+
     def test_final_draft_authority_loss_rolls_back_and_recovers_received_turn_once(self):
         from campaign_agent.adapters.sqlite_drafts import SQLiteDraftRepository
         view = self.intake.create(self.body)

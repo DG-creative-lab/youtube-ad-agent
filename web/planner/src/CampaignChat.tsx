@@ -59,7 +59,7 @@ function ExperimentEvidence({review, needsRefresh}: {review: ExperimentReview; n
   </details>;
 }
 
-export function CampaignChat({conversation, busy, draftRevision}: {conversation: Conversation | null; busy: boolean; draftRevision?: number}) {
+export function CampaignChat({conversation, busy, draftRevision, onReviewDraft}: {conversation: Conversation | null; busy: boolean; draftRevision?: number; onReviewDraft?: () => void}) {
   const messages = useRef<HTMLOListElement>(null);
   const latest = conversation?.latest_message;
   useEffect(() => {
@@ -79,7 +79,7 @@ export function CampaignChat({conversation, busy, draftRevision}: {conversation:
         <p>{message.content}</p>
         {message.knowledge_context && <KnowledgeContextView context={message.knowledge_context} />}
         {message.kind === "ready_for_review" && message.revision === draftRevision &&
-          <a href="#draft-heading">Review draft revision {message.revision}</a>}
+          <a href="#draft-heading" onClick={onReviewDraft}>Review draft revision {message.revision}</a>}
         {message.review && <details className="chat-evidence">
           <summary>Review evidence · revision {message.review.revision}{message.review_needs_refresh ? " · Refresh needed" : ""}</summary>
           <h3>Sample delivery · Fictional</h3>

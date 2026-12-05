@@ -1,6 +1,7 @@
 """Explicit local-only assembly for conversational working briefs."""
 import re
 from campaign_agent.application.intake import CampaignIntake
+from campaign_agent.adapters.local_access import LocalDemoAccess
 from campaign_agent.adapters.sqlite_intake import SQLiteIntakeStorage
 from campaign_agent.bootstrap.runtime import create_runtime, DEMO_MEDIA_DIR
 from campaign_agent.domain.access_binding import LOCAL_CONTEXT, LOCAL_OPERATOR
@@ -11,7 +12,8 @@ from campaign_agent.domain.errors import PackageConflict
 
 class LocalCampaignIntake:
     def __init__(self, runtime, *, simulator=None):
-        if runtime.operator != LOCAL_OPERATOR or runtime.drafts.context != LOCAL_CONTEXT or runtime.foreground is not None:
+        if (runtime.operator != LOCAL_OPERATOR or runtime.drafts.context != LOCAL_CONTEXT or runtime.foreground is not None
+                or not isinstance(runtime.drafts.access, LocalDemoAccess)):
             raise PermissionError('Working-brief creation is available only in the explicit local workspace.')
         self.source, self.simulator = runtime, simulator
         self.commands = CampaignIntake(runtime.drafts, SQLiteIntakeStorage(runtime.drafts.path))
