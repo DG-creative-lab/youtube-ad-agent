@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 
 from campaign_agent.ports.drafts import CampaignDraftReader, CampaignDraftRepository, CampaignDraftStorage, DraftReader, DraftRepository
+from campaign_agent.domain.briefs import revise as revise_brief, SCHEMA as BRIEF_SCHEMA
 from campaign_agent.domain.errors import StaleDraft, PackageConflict
 from campaign_agent.domain.placements import VIDEO_ID
 from campaign_agent.domain.approvals import (ApprovalGrant, ApprovalRevocation, POLICY as APPROVAL_POLICY,
@@ -249,6 +250,8 @@ class CampaignDrafts:
             self.require("youtube:campaign.approve")
             review, key = self._review_from(records, campaign_id, revision)
             self._require_current_package(review, revision, fingerprint)
+            if self.read_from(records)['brief'].get('schema') == BRIEF_SCHEMA:
+                raise PackageConflict('This is an internal working brief, not a delivery package. No package approval or export is available.')
             old = self._approval_request(records, key, 'approve', operation_id, payload)
             if old is not None:
                 self._finish_approval(records, campaign_id, revision, fingerprint,
@@ -314,6 +317,8 @@ class CampaignDrafts:
             return result
 
     def require_approved_from(self, records: CampaignDraftReader, campaign_id, revision, fingerprint):
+        if self.read_from(records)['brief'].get('schema') == BRIEF_SCHEMA:
+            raise PackageConflict('A working brief cannot authorize export, publication or setup.')
         """Validate approval against the current unit and return the reviewed package."""
         review, _ = self._review_from(records, campaign_id, revision)
         self._require_current_package(review, revision, fingerprint)
@@ -353,6 +358,26 @@ class CampaignDrafts:
                 self._save_approval_request(records, key, 'export', operation_id, payload, result)
             unit.commit()
             return old if old is not None else result
+
+    def save_brief_from(self, records, source, operation):
+        if source.get('settings', {}).get('mode') != 'simulated':
+            raise PermissionError('Conversational intake currently supports offline preparation only.')
+        self.require('youtube:campaign.draft')
+        current = self.read_from(records)
+        if current['revision'] != source['revision']:
+            raise PackageConflict('The brief changed. Read the latest conversation.')
+        saved, stale = revise_brief(current, source['request'], source.get('knowledge_context', {}), operation)
+        if saved is None:
+            return {'revision': current['revision'], 'message': 'What product task should the viewer be able to try?',
+                    'reply_version': 1, 'reply_code': 'brief_question'}, 'needs_input'
+        self.require('youtube:campaign.draft')
+        records.append_snapshot(self.campaign_id, saved['revision'], json.dumps(saved))
+        self.require('youtube:campaign.draft')
+        text = 'Campaign brief saved. Its first-use goal is proposed; no generation or outcome is claimed.'
+        if stale:
+            text += ' Made stale by this correction: ' + ', '.join(stale) + '. Prepare those drafts again before using them.'
+        return {'revision': saved['revision'], 'message': text, 'stale_drafts': stale,
+                'reply_version': 1, 'reply_code': 'brief_saved'}, 'ready_for_review'
 
     def register_catalog(self, rows):
         """Record independently supplied entries admitted by the local CLI."""
@@ -500,6 +525,8 @@ class CampaignDrafts:
             # A reordered list of the same exact placements is unchanged content.
             if sorted(rows, key=lambda r: (r['creative'], r['id'])) == sorted(current['placements'], key=lambda r: (r['creative'], r['id'])):
                 rows = current['placements']
+            if current['brief'].get('schema') == BRIEF_SCHEMA:
+                raise ValueError('Edit working briefs through their original conversation command.')
             changed = (rows != current['placements'] or payload['title'] != current['brief']['title']
                        or payload['goal'] != current['brief']['goal'])
             saved = current

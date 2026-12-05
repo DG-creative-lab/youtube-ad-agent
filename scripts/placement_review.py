@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if not __package__:
     sys.path.insert(0, str(ROOT))
 
+from campaign_agent.bootstrap.intake import LocalCampaignIntake
 from campaign_agent.bootstrap.local import create_local_planner
 from campaign_agent.bootstrap.runtime import DEMO_MEDIA_DIR, create_drafts, create_viewer
 from campaign_agent.agent.run import DEMO_REQUEST, RUN_ID
@@ -124,6 +125,10 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
         if register_catalogs:
             for name, label in (("catalog.json", "Voice comparison demo"), ("catalog-alternate.json", "Alternate creator demo")):
                 agent.planner.catalogs.register(label, json.loads((ROOT / "examples/placement-review" / name).read_text()))
+    try:
+        intake = LocalCampaignIntake(agent) if agent is not None else None
+    except PermissionError:
+        intake = None  # Unsupported authority graph; never fall back to local creation.
     setup_commands = ({'/api/campaign/setup/validate': agent.setup.validate,
                        '/api/campaign/setup/create': agent.setup.create,
                        '/api/campaign/setup/reconcile': agent.setup.reconcile} if agent else {})
@@ -207,6 +212,9 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 except PermissionError:
                     self.send(403, {'error': 'This store is unavailable.'})
                     return
+            if self.path == '/api/campaign/intake' or self.path.startswith('/api/campaign/intake/'):
+                self.post_intake()
+                return
             if self.path.startswith('/api/openrouter/'):
                 self.post_provider()
                 return
@@ -263,6 +271,42 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 self.send(503, {"error": "Could not save the draft. Try again."})
             else:
                 self.send(200, saved)
+
+        def post_intake(self):
+            if not self.check_operator():
+                return
+            if (self.headers.get('Origin') != self.request_origin or self.headers.get('X-Placement-Review') != 'campaign'
+                    or self.headers.get('X-OpenRouter-Key') is not None):
+                self.send(403, {'error': 'Use the local working-brief conversation without credential headers.'})
+                return
+            try:
+                if intake is None:
+                    raise LookupError('Working-brief intake is unavailable in this mode.')
+                length = self.headers.get('Content-Length', '')
+                if self.headers.get_content_type() != 'application/json' or not re.fullmatch('[0-9]{1,5}', length) or not 0 < int(length) <= 12000:
+                    raise ValueError('Send a bounded JSON working brief.')
+                data = parse_command(self.rfile.read(int(length)))
+                if self.path == '/api/campaign/intake':
+                    result = intake.create(data)
+                else:
+                    match = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})', self.path)
+                    if match is None:
+                        raise LookupError('Working campaign unavailable.')
+                    result = intake.message(match[1], data)
+            except PackageConflict as error:
+                self.send(409, {'error': str(error)})
+            except (AccessUnavailable, StorageError, sqlite3.Error, OSError):
+                self.send(503, {'error': 'Working-brief storage or current authority is unavailable. Recover the original request.'})
+            except PermissionError:
+                self.send(403, {'error': 'Working-brief access is unavailable.'})
+            except LookupError as error:
+                self.send(404, {'error': str(error)})
+            except (ValueError, ProviderError, TypeError, RecursionError) as error:
+                self.send(400, {'error': str(error)})
+            except ReviewInferenceError:
+                self.send(409, {'error': 'The original preparation needs recovery. No new inference request was made.'})
+            else:
+                self.send(200, result)
 
         def post_knowledge(self):
             if not self.check_operator():
@@ -645,7 +689,7 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 else:
                     self.send(404, {"error": "Not found."})
                 return
-            if url.path in {"/", "/campaign", "/knowledge", "/learning"} and (planner_build / "index.html").is_file():
+            if url.path in {"/", "/campaign", "/knowledge", "/learning", "/brief"} and (planner_build / "index.html").is_file():
                 self.send(200, (planner_build / "index.html").read_bytes(), "text/html; charset=utf-8")
                 return
             asset = re.fullmatch(r"/assets/([A-Za-z0-9_-]+\.(js|css))", url.path)
@@ -677,7 +721,7 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                         self.send(403, {'error': 'This store is unavailable.'})
                         return
                     self.send(200, {
-                        "learningAvailable": agent is not None, "knowledgeAvailable": agent is not None, "commandStore": command_store, "live": live, "maxDraftBytes": MAX_DRAFT_BYTES, "maxPlacements": MAX_PLACEMENTS,
+                        "intakeAvailable": intake is not None, "learningAvailable": agent is not None, "knowledgeAvailable": agent is not None, "commandStore": command_store, "live": live, "maxDraftBytes": MAX_DRAFT_BYTES, "maxPlacements": MAX_PLACEMENTS,
                         "demoRequest": DEMO_REQUEST,
                         "googleAdsReporting": reporting is not None,
                         "instructionTestLimits": {"initial": INITIAL_SAMPLE_SIZE, "batch": ADDITIONAL_BATCH_SIZE,
@@ -713,6 +757,28 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                     self.send(400, {'error': 'Use a current revision, scoped catalog and available media.'})
                 except (sqlite3.Error, StorageError, CatalogStorageError):
                     self.send(503, {'error': 'Could not load contextual ranking.'})
+                else:
+                    self.send(200, result)
+                return
+            if url.path == '/api/campaign/intake' or url.path.startswith('/api/campaign/intake/'):
+                if not self.check_operator():
+                    return
+                try:
+                    if intake is None or url.query:
+                        raise LookupError('Working-brief intake is unavailable.')
+                    if url.path == '/api/campaign/intake':
+                        result = {'campaigns': intake.commands.list()}
+                    else:
+                        match = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})', url.path)
+                        if match is None:
+                            raise LookupError('Working campaign unavailable.')
+                        result = intake.read(match[1])
+                except PermissionError:
+                    self.send(403, {'error': 'Working-brief access is unavailable.'})
+                except LookupError as error:
+                    self.send(404, {'error': str(error)})
+                except (StorageError, AccessUnavailable, sqlite3.Error, OSError):
+                    self.send(503, {'error': 'Could not reopen the working campaign.'})
                 else:
                     self.send(200, result)
                 return

@@ -6,6 +6,20 @@ Placement discovery, draft saving, export and the two-take comparison run locall
 
 Start with the [product brief](docs/product-brief.md), [architecture](docs/architecture-plan.md), [design direction](docs/design-direction.md) and [build plan](docs/build-plan.md).
 
+## From a rough brief to a saved working campaign
+
+In the local planner, open **Campaign briefs** and paste a brief. The keyless text
+baseline saves a distinct campaign and conversation, links reviewed Knowledge,
+and extracts explicit numeric-second constraints. Reload its URL to resume. A
+material correction marks the previous product-task handoff stale; ask “Prepare
+those drafts again” to make a new internal draft. The composer stays available
+while the transcript scrolls. Inspect brief/history/drafts on request.
+
+This is offline preparation, not general LLM interpretation or live generation.
+Working briefs cannot approve/export a delivery package. Hosted creation, uploads,
+scene discovery and participant measurement remain future slices.
+[Contract and limitations](docs/conversational-campaign-intake.md).
+
 ## Read-only contextual ranking
 
 The rules-only ranking compares a registered, permitted catalog with the current

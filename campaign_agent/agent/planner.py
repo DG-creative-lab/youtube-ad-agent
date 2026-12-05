@@ -97,7 +97,7 @@ class PlacementAgent:
         with self.read_storage.read() as records:
             return records.job_exists_row(run_id) is not None
 
-    def start(self, request, model, session_id, run_id, catalog_id, after_message=None, draft_permission='none', provider_selection_id=None):
+    def start(self, request, model, session_id, run_id, catalog_id, after_message=None, draft_permission='none', provider_selection_id=None, expected_revision=None):
         if self.owner.foreground:
             self.owner.foreground.guard_data({'request':request,'model':model,'session_id':session_id,'run_id':run_id,
                 'catalog_id':catalog_id,'after_message':after_message,'draft_permission':draft_permission,
@@ -125,6 +125,8 @@ class PlacementAgent:
                 if (source['request'], source['settings'], source['session_id'], source['catalog_id']) != (
                         request, settings, session_id, catalog_id):
                     raise ValueError('This run ID belongs to a different request.')
+                if source.get('expected_revision') != expected_revision:
+                    raise ValueError('This run ID has a different expected campaign revision.')
                 if source.get('after_message') != after_message:
                     raise ValueError('This run ID belongs to a different conversation turn.')
                 if source.get('draft_permission', 'none') != draft_permission:
@@ -135,6 +137,8 @@ class PlacementAgent:
             expected = (self.owner.drafts.scope.client_id, self.owner.drafts.scope.brand_id, self.owner.operator.id, json.dumps(settings))
             self.catalogs.read(SQLitePlannerStore(db).catalogs, catalog_id)
             current = self.drafts._read(db)
+            if expected_revision is not None and (type(expected_revision) is not int or current['revision'] != expected_revision):
+                raise PackageConflict('The campaign changed. Reload before sending the request.')
             previous, truncated = self.conversations.begin(SQLitePlannerStore(db).conversations, session_id, settings, run_id, request,
                                                           catalog_id, current['revision'], after_message)
             context = {'request': request, 'session_id': session_id, 'catalog_id': catalog_id,
@@ -143,6 +147,8 @@ class PlacementAgent:
                        'conversation': previous, 'conversation_truncated': truncated, 'after_message': after_message,
                        **self.review_tools.pin(db, current),
                        'routing': {'classifier': 'simulated_decision', 'max_classifier_calls': 1}, 'max_turns': MAX_TURNS}
+            if expected_revision is not None:
+                context['expected_revision'] = expected_revision
             if settings.get('mode') != 'openrouter' or settings.get('prompt_version') == 'campaign-planner-v10':
                 context['knowledge_context'] = self.owner.knowledge.pin(SQLitePlannerStore(db).placement_repositories)
             request_text = ' '.join(request.split())
@@ -353,6 +359,9 @@ class PlacementAgent:
                                   'reply_version': REPLY_VERSION, 'reply_code': 'turn_limit'}, 'needs_input'
             if status != 'running':
                 self._finish(db, run_id, result, status)
+            if receipt['tool'] == 'save_campaign_brief':
+                self.owner.require('youtube:campaign.draft')
+                self.owner.require('youtube:agent.run')
         return True
 
     def _owned_placement_run(self, unit: PlacementCommitUnit, run_id):
@@ -466,6 +475,10 @@ class PlacementAgent:
             return model_assignments(args, history, self.drafts._read(db)['brief']['contexts']), 'running'
         if name in {'read_campaign', 'inspect_catalog', 'classify_catalog', 'review_performance', 'load_experiment_evidence'} and args:
             raise ValueError('Unexpected fields')
+        if name == 'save_campaign_brief':
+            if args or source['settings']['mode'] != 'simulated' or not permits(source, name):
+                raise ValueError('Working brief changes require a scoped internal draft request.')
+            return self.drafts.save_brief_from(SQLitePlannerStore(db).placement_repositories.drafts, source, run_id)
         if name == 'propose_knowledge':
             return self._propose_knowledge(SQLitePlannerStore(db).placement_repositories, run_id, source, call)
         if name == 'read_campaign':

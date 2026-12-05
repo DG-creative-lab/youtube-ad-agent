@@ -315,3 +315,25 @@ html[data-appearance="dark"] main button {background:var(--panel); color:var(--i
 .learning-page pre {white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem;}
 .learning-page textarea {min-height: 100px;}
 .learning-page .package-buttons {margin-block: 20px; flex-wrap: wrap;}
+
+/* The brief conversation scrolls independently; its composer stays in the viewport. */
+.intake-app { height: 100dvh; overflow: hidden; }
+.intake-app main { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.intake-page { margin-inline: 32px; width: calc(100% - 64px); display: flex; flex: 1; flex-direction: column; min-height: 0; max-width: 880px; }
+.brief-heading { flex: none; padding-block: 10px; }
+.brief-heading h1 { font-size: clamp(1.1rem, 2vw, 1.7rem); max-height: 4em; overflow: auto; }
+.brief-heading p, .brief-heading label { font-size: .8rem; color: var(--muted); }
+.brief-heading select { max-width: 100%; display: block; min-height: 44px; }
+.brief-transcript { flex: 1; min-height: 0; overflow: auto; overflow-wrap: anywhere; padding-block: 12px; }
+.brief-transcript pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.brief-composer.agent-composer { flex: none; margin: 0; padding-block: 10px max(10px, env(safe-area-inset-bottom)); max-width: none; background: var(--panel); }
+.brief-composer textarea { width: 100%; min-height: 54px; max-height: 100px; resize: vertical; border: 1px solid var(--line); padding: 10px; }
+.brief-composer button { min-height: 44px; margin-top: 6px; }
+@media (max-width: 700px) {
+  .intake-app { display: flex; flex-direction: column; }
+  .intake-app .rail { flex: none; height: auto; max-height: 22dvh; overflow: auto; padding: 8px 14px; gap: 8px; }
+  .intake-app main { flex: 1; padding: 10px 14px 0; }
+  .intake-app .topline { display: none; }
+  .intake-page { margin-inline: 0; width: 100%; }
+  .brief-heading p { margin-block: 4px; }
+}

@@ -65,6 +65,8 @@ class SimulatedPlanner:
             call = ('inspect_catalog', {})
         elif 'read_campaign' not in observed:
             call = ('read_campaign', {})
+        elif observed.get('read_campaign', {}).get('brief', {}).get('schema') == 'campaign-brief/v1':
+            call = ('respond', {'topic': 'campaign_summary'}) if request.strip(' .?!') in ('summary', 'status', 'show brief', 'inspect brief', 'approve', 'export', 'launch') else ('save_campaign_brief', {})
         elif 'campaign setup' in request and any(term in request for term in ('prepare', 'validate')):
             call = ('validate_campaign_setup', {})
         elif review_request:
