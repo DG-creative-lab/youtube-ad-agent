@@ -130,6 +130,14 @@ class InstructionFindings:
             package, draft = self._target(records, campaign_id, revision, fingerprint)
             return self._eligible(records, package, draft)
 
+    def require_decision_from(self, records: EvidenceReader, revision, fingerprint, finding_id,
+                              expected_decision_id=None):
+        """Legacy writers have no acknowledgement of an existing target decision."""
+        history = records.learning_history(self.scope, finding_id, (revision, fingerprint))
+        latest = json.loads(history[0])["id"] if history else None
+        if latest != expected_decision_id:
+            raise PackageConflict("A Learning decision exists for this package. Refresh Learning before changing it.")
+
     def retire(self, campaign_id, revision, fingerprint, *, finding_id):
         self.drafts.require("youtube:learning.manage")
         _reference(finding_id)
@@ -138,6 +146,7 @@ class InstructionFindings:
             finding = self._latest_match(records, package)
             if not finding or finding["id"] != finding_id:
                 raise PackageConflict("This finding is no longer available for this brief.")
+            self.require_decision_from(records, revision, fingerprint, finding_id)
             self.drafts.require("youtube:learning.manage")
             if not records.retire_finding(self.scope, finding_id):
                 raise PackageConflict("This finding is no longer available for this brief.")
@@ -154,12 +163,14 @@ class InstructionFindings:
             records.commit()
             return saved
 
-    def apply_from(self, records, campaign_id, revision, fingerprint, *, finding_id, correction_id, draft_permission="none"):
+    def apply_from(self, records, campaign_id, revision, fingerprint, *, finding_id, correction_id,
+                   draft_permission="none", expected_decision_id=None):
         """Join the caller's unit so the draft and its decision receipt commit together."""
         _reference(finding_id)
         if not permits({"draft_permission": draft_permission}, "apply_instruction_finding"):
             raise PermissionError("Allow an instruction draft before applying a finding.")
         package, draft = self._target(records, campaign_id, revision, fingerprint)
+        self.require_decision_from(records, revision, fingerprint, finding_id, expected_decision_id)
         eligible = self._eligible(records, package, draft)
         if not eligible or eligible["finding"]["id"] != finding_id or eligible["correction"]["id"] != correction_id:
             raise PackageConflict("The finding or buyer correction changed. Reload the brief to review it.")

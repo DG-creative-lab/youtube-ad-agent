@@ -27,10 +27,14 @@ class _EvidenceUnit(_ViewerUnit):
                 AND t.id=? AND s.id=?""", (*scope, test_id, snapshot_id)).fetchone()
             return row[0] if row else None
 
-    def learning_history(self, scope, finding_id):
+    def learning_history(self, scope, finding_id, target=None):
         with self.drafts._use() as store:
             return [r[0] for r in store.connection.execute("""SELECT decision FROM campaign_learning_decisions
-                WHERE client_id=? AND brand_id=? AND campaign_id=? AND finding_id=? ORDER BY rowid DESC LIMIT 51""", (*scope, finding_id))]
+                WHERE client_id=? AND brand_id=? AND campaign_id=? AND finding_id=?
+                AND (? IS NULL OR (json_extract(decision,'$.target.revision')=?
+                                   AND json_extract(decision,'$.target.fingerprint')=?))
+                ORDER BY rowid DESC LIMIT 51""", (*scope, finding_id,
+                    target[0] if target else None, target[0] if target else None, target[1] if target else None))]
 
     def learning_receipt(self, scope, actor, operation):
         with self.drafts._use() as store:

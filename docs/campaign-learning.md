@@ -29,8 +29,12 @@ write, subject to current access/store checks; the UI refreshes current state.
 
 Decisions preserve action, reason, actor, source and target references. Later
 decisions require a fresh projection; a delayed older command cannot override
-one. Existing legacy callers retain their contracts. The new UI uses the shared
-Learning command; project guidance promotion remains #58.
+one. Legacy prepare/retire requests cannot acknowledge a newer decision, so they
+are rejected once a decision exists for that exact finding and target package.
+A refreshed Learning command carries the validated predecessor into the shared
+writer. Decisions for an earlier brief do not block an unrelated new target.
+Existing legacy callers remain available before that target has a decision.
+The new UI uses the shared Learning command; project guidance promotion remains #58.
 
 Lists show at most 100 recent findings/experiments with explicit truncation; exact
 finding links remain scoped and inspectable. Decision histories retain all native

@@ -195,6 +195,79 @@ class CampaignLearningTests(unittest.TestCase):
             with self.assertRaises(PermissionError):self.learning.command(body)
         self.assertEqual(self.counts(),before)
 
+    def test_http_keep_fences_delayed_legacy_writers_and_fresh_learning_prepare_recovers_once(self):
+        from email.message import Message
+        from io import BytesIO
+        from types import SimpleNamespace
+        from scripts.placement_review import build_handler
+        handler=build_handler(False,self.fixture.path,operator_token='authored-learning',
+                              media_dir=self.fixture.media,initialize=False,register_catalogs=False)
+        def post(path,body):
+            request=object.__new__(handler)
+            payload=json.dumps(body).encode()
+            request.path,request.rfile=path,BytesIO(payload)
+            request.server=SimpleNamespace(request_origin='http://127.0.0.1:18765',
+                viewer_origin='http://127.0.0.1:18766',viewer_request=False)
+            request.headers=Message()
+            for key,value in {'Host':'127.0.0.1:18765','Origin':request.server.request_origin,
+                'X-Local-Operator':'authored-learning','X-Placement-Review':'campaign',
+                'X-Campaign-Store':self.runtime.drafts.command_store(),
+                'Content-Type':'application/json','Content-Length':str(len(payload))}.items():
+                request.headers[key]=value
+            results=[]
+            request.send=lambda status,body,*args,**kwargs:results.append((status,body))
+            request.do_POST()
+            self.assertEqual(len(results),1)
+            return results[0]
+        target=self.learning.read()['target']
+        eligible=self.runtime.instruction_findings.read(target['campaign_id'],target['revision'],target['fingerprint'])
+        legacy={'finding_id':self.finding['id'],'correction_id':eligible['correction']['id'],
+                'draft_permission':'instruction_test'}
+        keep=self.body('keep')
+        status,kept=post('/api/campaign/learning',keep)
+        self.assertEqual(status,200,kept)
+        before=self.counts()
+        for action,fields in (('apply',legacy),('retire',{'finding_id':self.finding['id']})):
+            with self.subTest(action=action):
+                status,result=post('/api/campaign/instruction-finding/'+action,{**target,**fields})
+                self.assertEqual(status,409,result)
+                self.assertEqual(self.counts(),before)
+        status,_=post('/api/campaign/instruction-finding/apply',
+            {**target,**legacy,'expected_decision_id':kept['decision']['id']})
+        self.assertEqual(status,400)  # Internal acknowledgements are not a legacy HTTP authority.
+        self.assertEqual(self.counts(),before)
+        reopened=create_runtime(self.fixture.path,media_dir=self.fixture.media)
+        with reopened.instruction_findings.storage.write() as records:
+            with self.assertRaises(PackageConflict):
+                reopened.instruction_findings.apply_from(records,target['campaign_id'],target['revision'],
+                                                       target['fingerprint'],**legacy)
+        self.assertEqual(self.counts(),before)
+        # A deliberate change after inspecting the keep decision uses its new token.
+        prepare=self.body('prepare')
+        status,prepared=post('/api/campaign/learning',prepare)
+        self.assertEqual(status,200,prepared)
+        self.assertEqual(prepared['draft_revision'],5)
+        status,recovered=post('/api/campaign/learning',prepare)
+        self.assertEqual(status,200,recovered)
+        self.assertTrue(recovered['recovered'])
+        self.assertEqual(recovered['decision'],prepared['decision'])
+        after=self.counts()
+        self.assertEqual(len(after['campaign_revisions']),len(before['campaign_revisions'])+1)
+        self.assertEqual(len(after['campaign_learning_decisions']),2)
+        self.assertEqual([d['action'] for d in self.projection()['history']],['prepare','keep'])
+        for table in before.keys()-{'campaign_revisions','campaign_learning_decisions'}:
+            self.assertEqual(before[table],after[table])
+
+    def test_earlier_brief_decision_does_not_block_legacy_prepare_for_a_new_target(self):
+        self.learning.command(self.body('keep'))
+        target=self.fixture.fresh_brief()
+        service=self.runtime.instruction_findings
+        eligible=service.read(*target)
+        saved=service.apply(*target,finding_id=self.finding['id'],
+            correction_id=eligible['correction']['id'],draft_permission='instruction_test')
+        self.assertEqual(saved['revision'],6)
+        self.assertEqual(len(self.counts()['campaign_learning_decisions']),1)
+
 
 class LearningHostedRouteTests(unittest.TestCase):
     def test_hosted_read_scope_csrf_store_and_storage_failure(self):

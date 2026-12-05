@@ -65,7 +65,9 @@ class CampaignLearning:
         eligible = self.findings._eligible(records, package, draft) if package and draft else None
         applicable = bool(current and not retired and not superseded and eligible and eligible['finding']['id'] == finding['id'])
         history = [json.loads(v) for v in records.learning_history(self.scope, finding['id'])]
-        kept = next((v for v in history if v['target'] == target), None)
+        target_history = records.learning_history(self.scope, finding['id'],
+            (target['revision'], target['fingerprint'])) if target else []
+        kept = json.loads(target_history[0]) if target_history else None
         applied = bool(draft and draft.get('instruction_reuse', {}).get('finding', {}).get('id') == finding['id'])
         status = ('retired' if retired else 'superseded' if superseded else 'applied' if applied else
                   'kept_current' if kept and kept['action'] == 'keep' else 'pending' if applicable else 'inapplicable')
@@ -81,6 +83,7 @@ class CampaignLearning:
             'eligible': eligible, 'latest_decision': history[0]['id'] if history else None})
         return {'finding': finding, 'evidence': evidence, 'status': status, 'explanation': explanation,
             'source_current': current, 'applicable': applicable, 'review_token': token,
+            'target_decision_id': kept['id'] if kept else None,
             'can_prepare': applicable and self.allowed(records, 'prepare'),
             'can_keep': applicable and self.allowed(records, 'keep'),
             'can_retire': not retired and not superseded and self.allowed(records, 'retire'),
@@ -144,6 +147,8 @@ class CampaignLearning:
             capability = {'prepare': 'can_prepare', 'keep': 'can_keep', 'retire': 'can_retire'}[action]
             if shown['review_token'] != data['review_token'] or not shown[capability]:
                 raise PackageConflict('The finding, evidence, correction or target changed. Refresh Learning before deciding.')
+            self.findings.require_decision_from(records, data['revision'], data['fingerprint'],
+                data['finding_id'], shown['target_decision_id'])
             decision = {'id': package_fingerprint({'scope': self.identity, 'actor': actor, 'operation': operation}),
                 'action': action, 'reason': data['reason'].strip(), 'actor_id': actor,
                 'decided_at': datetime.now(timezone.utc).isoformat(), 'finding_id': data['finding_id'],
@@ -153,7 +158,8 @@ class CampaignLearning:
             result = {'decision': decision, 'recovered': False}
             if action == 'prepare':
                 saved = self.findings.apply_from(records, data['campaign_id'], data['revision'], data['fingerprint'],
-                    finding_id=data['finding_id'], correction_id=shown['correction']['id'], draft_permission=data['draft_permission'])
+                    finding_id=data['finding_id'], correction_id=shown['correction']['id'], draft_permission=data['draft_permission'],
+                    expected_decision_id=shown['target_decision_id'])
                 result['draft_revision'] = saved['revision']
             elif action == 'retire':
                 if not records.retire_finding(self.scope, data['finding_id']):
