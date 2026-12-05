@@ -34,6 +34,7 @@ test('create → reload → correct → stale handoff; composer stays visible wi
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole('textbox').focus();
   await expect(page.getByRole('textbox')).toBeFocused();
+  expect(await page.getByRole('textbox').evaluate(element => getComputedStyle(element).outlineStyle)).toBe('solid');
   await page.screenshot({path:'test-results/intake-'+info.project.name+'.png',fullPage:true});
 });
 test('lost create acknowledgement recovers the original campaign once after reload',async ({page,request}) => {

@@ -328,6 +328,7 @@ html[data-appearance="dark"] main button {background:var(--panel); color:var(--i
 .brief-transcript pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .brief-composer.agent-composer { flex: none; margin: 0; padding-block: 10px max(10px, env(safe-area-inset-bottom)); max-width: none; background: var(--panel); }
 .brief-composer textarea { width: 100%; min-height: 54px; max-height: 100px; resize: vertical; border: 1px solid var(--line); padding: 10px; }
+.brief-composer textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .brief-composer button { min-height: 44px; margin-top: 6px; }
 @media (max-width: 700px) {
   .intake-app { display: flex; flex-direction: column; }
