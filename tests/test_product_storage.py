@@ -65,11 +65,13 @@ class ProductStorageTests(unittest.TestCase):
     def test_unversioned_learning_history_migrates_and_restores_exactly(self):
         def author_old_history(db):
             legacy_ownership(db)
-            # The current walkthrough needs its validity records while authoring
-            # the fixture. Strip these before capturing the pre-policy database.
-            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='package_approval_grants'").fetchone():
-                for sql in migrations.APPROVAL_LIFECYCLE_DDL:
-                    db.execute(sql)
+            # Today's walkthrough requires approval and decision-fence records.
+            # Strip this scaffolding before capturing the actual pre-policy store.
+            for table, ddl in (('package_approval_grants', migrations.APPROVAL_LIFECYCLE_DDL),
+                               ('campaign_learning_decisions', migrations.LEARNING_DDL)):
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (table,)).fetchone():
+                    for sql in ddl:
+                        db.execute(sql)
         with patch('campaign_agent.adapters.sqlite_workspace_admission.migrate', side_effect=author_old_history):
             learning = walkthrough(self.path)
             old = AgentRuntime(self.path, media_dir=DEMO_MEDIA_DIR)
@@ -79,10 +81,12 @@ class ProductStorageTests(unittest.TestCase):
             setup = old.setup.validate('tts-sample', revision, fingerprint)
             old.setup.create('tts-sample', revision, fingerprint, setup['id'])
         with closing(sqlite3.connect(self.path)) as db, db:
-            for table in ('package_approval_commands', 'package_approval_revocations', 'package_approval_grants'):
+            for table in ('campaign_learning_decisions', 'package_approval_commands',
+                          'package_approval_revocations', 'package_approval_grants'):
                 db.execute('DROP TABLE ' + table)
         before = rows(self.path)
         self.assertNotIn('product_schema_migrations', before)
+        self.assertNotIn('campaign_learning_decisions', before)
         self.assertTrue(before['instruction_findings'])
         self.assertTrue(before['instruction_test_evidence_snapshots'])
         self.assertTrue(before['simulated_campaigns'])

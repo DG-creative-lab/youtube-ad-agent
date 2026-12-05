@@ -268,6 +268,23 @@ class CampaignLearningTests(unittest.TestCase):
         self.assertEqual(saved['revision'],6)
         self.assertEqual(len(self.counts()['campaign_learning_decisions']),1)
 
+    def test_missing_decision_storage_fails_closed_without_a_draft_write(self):
+        from campaign_agent.ports.storage_errors import StorageError
+        target=self.learning.read()['target']
+        service=self.runtime.instruction_findings
+        eligible=service.read(target['campaign_id'],target['revision'],target['fingerprint'])
+        before=self.counts()
+        with closing(sqlite3.connect(self.fixture.path)) as db,db:
+            db.execute('DROP TABLE campaign_learning_decisions')
+        with self.assertRaises(StorageError):
+            service.apply(target['campaign_id'],target['revision'],target['fingerprint'],
+                finding_id=self.finding['id'],correction_id=eligible['correction']['id'],
+                draft_permission='instruction_test')
+        with closing(sqlite3.connect(self.fixture.path)) as db:
+            for table,rows in before.items():
+                if table!='campaign_learning_decisions':
+                    self.assertEqual(db.execute('SELECT * FROM '+table).fetchall(),rows)
+
 
 class LearningHostedRouteTests(unittest.TestCase):
     def test_hosted_read_scope_csrf_store_and_storage_failure(self):
