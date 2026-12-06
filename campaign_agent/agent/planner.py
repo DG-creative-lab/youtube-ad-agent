@@ -20,6 +20,7 @@ from .conversations import CampaignConversations
 from .replies import REPLY_VERSION, clarification, reply, verified_result
 from .review_tools import CampaignReviewTools
 from .draft_permissions import DRAFT_PERMISSIONS, permits
+from campaign_agent.ports.intake import BRIEF_MODEL_PROMPT
 
 
 ID = re.compile(r'[0-9a-f]{32}')
@@ -135,8 +136,9 @@ class PlacementAgent:
             if settings['mode']=='openrouter' and (self.web_disabled or self.remote.web_disabled):
                 self._require_model_available(settings)
             expected = (self.owner.drafts.scope.client_id, self.owner.drafts.scope.brand_id, self.owner.operator.id, json.dumps(settings))
-            self.catalogs.read(SQLitePlannerStore(db).catalogs, catalog_id)
             current = self.drafts._read(db)
+            if current['brief'].get('schema') != 'campaign-brief/v1':
+                self.catalogs.read(SQLitePlannerStore(db).catalogs, catalog_id)
             if expected_revision is not None and (type(expected_revision) is not int or current['revision'] != expected_revision):
                 raise PackageConflict('The campaign changed. Reload before sending the request.')
             previous, truncated = self.conversations.begin(SQLitePlannerStore(db).conversations, session_id, settings, run_id, request,
@@ -149,13 +151,15 @@ class PlacementAgent:
                        'routing': {'classifier': 'simulated_decision', 'max_classifier_calls': 1}, 'max_turns': MAX_TURNS}
             if expected_revision is not None:
                 context['expected_revision'] = expected_revision
-            if settings.get('mode') != 'openrouter' or settings.get('prompt_version') == 'campaign-planner-v10':
+            if current['brief'].get('schema') == 'campaign-brief/v1':
+                context['brief_intake'] = True
+            if settings.get('mode') != 'openrouter' or settings.get('prompt_version') in ('campaign-planner-v10', BRIEF_MODEL_PROMPT):
                 context['knowledge_context'] = self.owner.knowledge.pin(SQLitePlannerStore(db).placement_repositories)
             request_text = ' '.join(request.split())
             offline_request = request_text.casefold().rstrip('.!?')
             delivery_next_test = DELIVERY_NEXT_TEST_REQUEST.fullmatch(request_text) is not None
             demo_scenario = self.owner.delivery.demo_scenario
-            if (delivery_next_test or DELIVERY_REQUEST.fullmatch(request_text)
+            if not context.get('brief_intake') and (delivery_next_test or DELIVERY_REQUEST.fullmatch(request_text)
                     or (self.owner.delivery.reporting is None and offline_request == 'review ad viewer activity')
                     or (demo_scenario and offline_request == 'review demo delivery')):
                 try:
@@ -299,10 +303,10 @@ class PlacementAgent:
             if self.owner.foreground: self.owner.foreground.before_commit(source['settings'])
             self.owner.require("youtube:agent.run")
             classified = None
-            if receipt['tool'] == 'classify_catalog' and not receipt['arguments'] and not source.get('settings', {}).get('charging_profile', '').startswith('preview-text-tools/'):
+            if not source.get('brief_intake') and receipt['tool'] == 'classify_catalog' and not receipt['arguments'] and not source.get('settings', {}).get('charging_profile', '').startswith('preview-text-tools/'):
                 classified = self._classify(run_id)
             captured_review = None
-            if receipt['tool'] == 'review_performance' and not receipt['arguments']:
+            if not source.get('brief_intake') and receipt['tool'] == 'review_performance' and not receipt['arguments']:
                 with closing(sqlite3.connect(self.path)) as db:
                     source = self._context(db, run_id)
                     approved = self.review_tools.approved(db, source)
@@ -359,7 +363,7 @@ class PlacementAgent:
                                   'reply_version': REPLY_VERSION, 'reply_code': 'turn_limit'}, 'needs_input'
             if status != 'running':
                 self._finish(db, run_id, result, status)
-            if receipt['tool'] == 'save_campaign_brief':
+            if receipt['tool'] in {'save_campaign_brief', 'prepare_campaign_handoff'}:
                 self.owner.require('youtube:campaign.draft')
                 self.owner.require('youtube:agent.run')
         return True
@@ -451,7 +455,9 @@ class PlacementAgent:
 
     def _propose_knowledge(self, unit: PlacementRepositories, run_id, source, call):
         args = call['arguments']
-        if source['settings'].get('mode') == 'openrouter' and source['settings'].get('prompt_version') != 'campaign-planner-v10':
+        if source.get('brief_intake') and (args.get('kind') != 'preference' or args.get('source_url') != ''):
+            raise ValueError('Only the explicitly requested preference may be proposed from intake.')
+        if source['settings'].get('mode') == 'openrouter' and source['settings'].get('prompt_version') not in ('campaign-planner-v10', BRIEF_MODEL_PROMPT):
             raise ValueError('Knowledge proposals require the current planner version.')
         if not permits(source, 'propose_knowledge'):
             return {'revision': source['revision'], 'message': 'Choose Changes · Knowledge proposal for a new request, or add the note in Knowledge base.',
@@ -468,6 +474,12 @@ class PlacementAgent:
 
     def _tool(self, db, run_id, source, history, call, classified, captured_review=None):
         name, args = call['tool'], call['arguments']
+        if source.get('brief_intake') and name not in {
+                'read_campaign', 'respond', 'save_campaign_brief', 'prepare_campaign_handoff',
+                'ask_brief_question', 'propose_knowledge'}:
+            raise ValueError('This capability is unavailable in working-brief intake.')
+        if source.get('brief_intake') and name == 'respond' and args.get('topic') != 'campaign_summary':
+            raise ValueError('Use the current working-brief summary.')
         if source.get('settings', {}).get('charging_profile', '').startswith('preview-text-tools/') and name in {'review_performance', 'validate_campaign_setup'}:
             raise ValueError('This tool uses evaluation fixtures and is unavailable for live requests.')
         if name == 'classify_catalog' and source.get('settings', {}).get('charging_profile', '').startswith('preview-text-tools/'):
@@ -476,9 +488,25 @@ class PlacementAgent:
         if name in {'read_campaign', 'inspect_catalog', 'classify_catalog', 'review_performance', 'load_experiment_evidence'} and args:
             raise ValueError('Unexpected fields')
         if name == 'save_campaign_brief':
-            if args or source['settings']['mode'] != 'simulated' or not permits(source, name):
+            structured = source['settings'].get('prompt_version') == BRIEF_MODEL_PROMPT
+            if not permits(source, name) or (not structured and (args or source['settings']['mode'] != 'simulated')):
                 raise ValueError('Working brief changes require a scoped internal draft request.')
-            return self.drafts.save_brief_from(SQLitePlannerStore(db).placement_repositories.drafts, source, run_id)
+            if structured and set(args) != {'proposal'}:
+                raise ValueError('Supply a supported product-task proposal.')
+            return self.drafts.save_brief_from(SQLitePlannerStore(db).placement_repositories.drafts, source, run_id,
+                                               proposal=args['proposal'] if structured else None)
+        if name == 'prepare_campaign_handoff':
+            if args or not source.get('brief_intake') or not permits(source, name):
+                raise ValueError('Prepare only this current working brief with draft access.')
+            return self.drafts.save_brief_from(SQLitePlannerStore(db).placement_repositories.drafts, source, run_id, prepare=True)
+        if name == 'ask_brief_question':
+            questions = {'product_task': 'What product task should the viewer be able to try?',
+                         'source_conflict': 'Reviewed sources conflict. Which reviewed version should guide this brief?',
+                         'material_constraint': 'What material constraint should this brief use?'}
+            if not source.get('brief_intake') or set(args) != {'reason'} or args['reason'] not in questions:
+                raise ValueError('Choose a supported brief clarification.')
+            return {'revision': source['revision'], 'message': questions[args['reason']],
+                    'reply_version': 1, 'reply_code': 'brief_question'}, 'needs_input'
         if name == 'propose_knowledge':
             return self._propose_knowledge(SQLitePlannerStore(db).placement_repositories, run_id, source, call)
         if name == 'read_campaign':

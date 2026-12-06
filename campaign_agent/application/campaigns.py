@@ -6,7 +6,8 @@ from pathlib import Path
 import re
 
 from campaign_agent.ports.drafts import CampaignDraftReader, CampaignDraftRepository, CampaignDraftStorage, DraftReader, DraftRepository
-from campaign_agent.domain.briefs import revise as revise_brief, SCHEMA as BRIEF_SCHEMA
+from campaign_agent.domain.briefs import revise as revise_brief, SCHEMA as BRIEF_SCHEMA, is_preparation_request
+from campaign_agent.ports.intake import BRIEF_MODEL_PROMPT
 from campaign_agent.domain.errors import StaleDraft, PackageConflict
 from campaign_agent.domain.placements import VIDEO_ID
 from campaign_agent.domain.approvals import (ApprovalGrant, ApprovalRevocation, POLICY as APPROVAL_POLICY,
@@ -359,21 +360,37 @@ class CampaignDrafts:
             unit.commit()
             return old if old is not None else result
 
-    def save_brief_from(self, records, source, operation):
-        if source.get('settings', {}).get('mode') != 'simulated':
-            raise PermissionError('Conversational intake currently supports offline preparation only.')
+    def save_brief_from(self, records, source, operation, *, proposal=None, prepare=False):
+        settings = source.get('settings', {})
+        if settings.get('mode') != 'simulated' and not (
+                settings.get('mode') == 'openrouter' and settings.get('prompt_version') == BRIEF_MODEL_PROMPT
+                and (proposal is not None or prepare)):
+            raise PermissionError('Use an admitted working-brief interpretation or offline preparation.')
         self.require('youtube:campaign.draft')
         current = self.read_from(records)
         if current['revision'] != source['revision']:
             raise PackageConflict('The brief changed. Read the latest conversation.')
-        saved, stale = revise_brief(current, source['request'], source.get('knowledge_context', {}), operation)
+        knowledge = source.get('knowledge_context', {})
+        preparing = prepare or proposal is None and is_preparation_request(source['request'])
+        old_sources = {(r['id'], r['version']) for r in current['brief'].get('sources', [])}
+        new_sources = {(r['id'], r['version']) for r in knowledge.get('sources', [])}
+        if preparing and current['brief'].get('task') and old_sources != new_sources:
+            return {'revision': current['revision'], 'message': 'Reviewed Knowledge changed. Revise the brief with its current sources before preparing another handoff.',
+                    'reply_version': 1, 'reply_code': 'brief_question'}, 'needs_input'
+        saved, stale = revise_brief(current, source['request'], knowledge, operation,
+                                   proposal=proposal, prepare=prepare)
         if saved is None:
             return {'revision': current['revision'], 'message': 'What product task should the viewer be able to try?',
                     'reply_version': 1, 'reply_code': 'brief_question'}, 'needs_input'
+        if saved == current:
+            return {'revision': current['revision'], 'message': 'The saved brief is already current. No new revision or handoff was created.',
+                    'reply_version': 1, 'reply_code': 'brief_saved'}, 'ready_for_review'
         self.require('youtube:campaign.draft')
         records.append_snapshot(self.campaign_id, saved['revision'], json.dumps(saved))
         self.require('youtube:campaign.draft')
         text = 'Campaign brief saved. Its first-use goal is proposed; no generation or outcome is claimed.'
+        if proposal is not None:
+            text += ' Proposed product task: ' + saved['brief']['task']
         if stale:
             text += ' Made stale by this correction: ' + ', '.join(stale) + '. Prepare those drafts again before using them.'
         return {'revision': saved['revision'], 'message': text, 'stale_drafts': stale,

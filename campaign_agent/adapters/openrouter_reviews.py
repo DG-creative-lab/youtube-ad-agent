@@ -11,6 +11,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from campaign_agent.domain.inference_errors import ReviewInferenceError
 from campaign_agent.domain.fingerprints import package_fingerprint
+from campaign_agent.ports.intake import BRIEF_MODEL_PROMPT
 from campaign_agent.domain.instruction_requests import (
     ASSESSMENT_SCHEMA,
     ASSESSMENT_SYSTEM,
@@ -297,3 +298,8 @@ class OpenRouterPlanner(OpenRouterInference):
             raise ProviderError('model_arguments_invalid')
         return {'call_id': call.get('id'), 'tool': function.get('name'), 'arguments': arguments,
                 'inference': receipt['inference']}
+
+
+class OpenRouterBriefPlanner(OpenRouterPlanner):
+    """A separate prompt pin; existing campaign planner prompts stay unchanged."""
+    prompt_version = BRIEF_MODEL_PROMPT

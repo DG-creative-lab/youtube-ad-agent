@@ -166,6 +166,7 @@
     "campaign_agent/application/intake.py": "application",
     "campaign_agent/adapters/sqlite_intake.py": "outbound",
     "campaign_agent/adapters/sqlite_intake_schema.py": "outbound",
-    "campaign_agent/bootstrap/intake.py": "bootstrap"
+    "campaign_agent/bootstrap/intake.py": "bootstrap",
+    "campaign_agent/agent/brief_models.py": "application"
   }
 }
