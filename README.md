@@ -111,6 +111,16 @@ For the authored portable delivery walkthrough, use
 
 Choose **Try the offline example** on the home screen to open the campaign workspace and run the recorded agent against the fictional catalog. The workspace shows the completed steps, saved draft revision, placements and comparison links. **Resume preparation** continues a run interrupted in the same browser tab. Use **Placements** to search, edit selections or export placement URLs. Rebuild after editing the React source.
 
+**Campaign briefs** creates a separate saved working campaign. Use its keyless
+narration example, reload the conversation and correct the clip duration to see
+the old handoff become stale. **Preparation → Campaign-scoped model** first admits
+the campaign, then uses its own qualified account/model/budget to interpret the
+brief from reviewed Knowledge. A qualified server composition is required; an
+environment key or another campaign's connection cannot enable browser inference.
+No live route is activated by default. See the [Stage 1 contract and
+limitations](docs/conversational-campaign-intake.md). A brief is an internal draft,
+with no product generation, delivery or measured outcome.
+
 In the campaign workspace, review the setup, preview the bundled cuts and choose **Approve package**. **Export setup** downloads a JSON handoff with fictional placement labels. Review links allow switching between the examples whose content still matches the package. If the draft, comparison text or media changes, reload and review the package before approving it again. **Approval history** shows the saved contents of each approval recorded with a snapshot.
 
 To rehearse campaign creation, ask **“Validate the campaign setup”** in chat or choose **Validate paused setup** in **Campaign setup**. Review the simulated account, creative groups, destinations and placement IDs, then choose **Approve and create paused campaign**. The workspace shows the separately saved provider read-back and simulated resource IDs. If creation is uncertain, **Check provider read-back** checks for that same operation. This flow uses the local simulated provider and a zero budget.

@@ -1,7 +1,7 @@
 """Explicit draft authority for one buyer request; model text cannot grant it."""
 
 DRAFT_PERMISSIONS = ('none', 'placements', 'instruction_test', 'knowledge', 'brief')
-WRITE_TOOLS = {'save_campaign_brief': 'brief', 'propose_knowledge': 'knowledge', 'save_placement_draft': 'placements', 'prepare_next_test': 'instruction_test',
+WRITE_TOOLS = {'save_campaign_brief': 'brief', 'prepare_campaign_handoff': 'brief', 'propose_knowledge': 'knowledge', 'save_placement_draft': 'placements', 'prepare_next_test': 'instruction_test',
                'apply_instruction_finding': 'instruction_test'}
 
 

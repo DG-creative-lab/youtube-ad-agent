@@ -72,3 +72,73 @@ test('IME confirmation never submits a partially composed brief',async ({page,re
   await page.getByRole('button',{name:'Send brief message'}).click();
   await expect(page).toHaveURL(/campaign=campaign-/);
 });
+
+async function reviewedProduct(request: any) {
+  const proof = {...headers, Origin:'http://127.0.0.1:18769', 'X-Placement-Review':'campaign'};
+  const mode = await (await request.get('/api/mode',{headers})).json();
+  const id = crypto.randomUUID().replaceAll('-','');
+  const response = await request.post('/api/knowledge',{headers:proof,data:{action:'save',id,expected_version:0,
+    operation_id:crypto.randomUUID().replaceAll('-',''),store_id:mode.commandStore,
+    title:'Authored voice product',kind:'product_note',text:'Generate and play narration for an eight-second clip.',source_url:''}});
+  expect(response.ok()).toBe(true);
+  const reviewed = await request.post('/api/knowledge',{headers:proof,data:{action:'review',id,expected_version:1,
+    operation_id:crypto.randomUUID().replaceAll('-',''),store_id:mode.commandStore}});
+  expect(reviewed.ok()).toBe(true);
+}
+async function connectBrief(page: any, reconnect = false) {
+  await page.locator('.intake-page').getByRole('button',{name:/^OpenRouter /}).click();
+  const dialog = page.locator('.intake-page dialog');
+  await dialog.getByLabel(reconnect ? 'Original OpenRouter key' : 'OpenRouter key',{exact:true}).fill('fixture-openrouter-a-key-not-a-real-secret');
+  await dialog.getByRole('button',{name:reconnect ? 'Reconnect original key' : 'Connect OpenRouter',exact:true}).click();
+  if (!reconnect) await dialog.getByRole('button',{name:'Use Authored tool model',exact:true}).click();
+  await expect(dialog.getByText('Connected in this tab',{exact:true})).toBeVisible();
+  await dialog.getByRole('button',{name:'Close OpenRouter account',exact:true}).click();
+}
+async function modelCampaign(page: any, request: any) {
+  await reviewedProduct(request);
+  await page.locator('.brief-heading summary').click();
+  await page.getByLabel('Brief preparation',{exact:true}).selectOption('provider');
+  await send(page,'Help with our voice product launch.');
+  await expect(page.getByRole('button',{name:'Resume saved brief request',exact:true})).toBeVisible();
+  expect((await (await request.get('/__test/state',{headers})).json()).provider_calls).toBe(0);
+  await connectBrief(page);
+}
+test('campaign-scoped authored provider interprets reviewed context, reopens and corrects without a permission toggle',async ({page,request},info) => {
+  await modelCampaign(page,request);
+  await page.getByRole('button',{name:'Resume saved brief request',exact:true}).click();
+  await expect(page.getByText('Proposed product task:',{exact:false})).toBeVisible();
+  const campaign = new URL(page.url()).searchParams.get('campaign');
+  const saved = await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  expect(saved.draft.brief.constraints.clip_seconds).toBe(8);
+  expect(saved.draft.brief.interpretation.status).toBe('proposed');
+  await send(page,'Change the clip to 6 seconds.');
+  await expect(page.getByText('Made stale by this correction:',{exact:false})).toBeVisible();
+  expect((await (await request.get('/__test/state',{headers})).json()).provider_calls).toBe(4);
+  await page.reload();
+  await expect(page.getByRole('textbox')).toBeVisible();
+  expect((await (await request.get('/__test/state',{headers})).json()).provider_calls).toBe(4);
+  await connectBrief(page,true);
+  await send(page,'Prepare those drafts again.');
+  const result = await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  expect(result.draft.preparation_drafts.map((d:any)=>d.status)).toEqual(['stale','current']);
+  expect(result.draft.preparation_drafts[1].constraints.clip_seconds).toBe(6);
+  const rect = await page.getByRole('button',{name:'Send brief message',exact:true}).boundingBox();
+  expect(rect!.y+rect!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  expect(await page.evaluate(()=>JSON.stringify(sessionStorage).includes('fixture-openrouter-a-key-not-a-real-secret'))).toBe(false);
+  await page.screenshot({path:'test-results/brief-model-'+info.project.name+'.png',fullPage:true});
+});
+test('lost model acknowledgement recovers the same campaign turn after reconnect without another completion',async ({page,request}) => {
+  await modelCampaign(page,request);
+  await page.route('**/api/campaign/intake/*/run',async route=>{await route.fetch();await route.abort();},{times:1});
+  await page.getByRole('button',{name:'Resume saved brief request',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Recover original brief request',exact:true})).toBeEnabled();
+  const before = await (await request.get('/__test/state',{headers})).json();
+  expect(before.provider_calls).toBe(2);
+  await page.reload();
+  await connectBrief(page,true);
+  await page.getByRole('button',{name:'Recover original brief request',exact:true}).click();
+  await expect(page.getByText('Proposed product task:',{exact:false})).toBeVisible();
+  const after = await (await request.get('/__test/state',{headers})).json();
+  expect(after.provider_calls).toBe(2);
+  expect(after.counts.campaign_revisions).toBe(before.counts.campaign_revisions);
+});

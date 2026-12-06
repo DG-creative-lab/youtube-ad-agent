@@ -31,6 +31,20 @@ function rig(handler) {
   return {session,storage,calls};
 }
 const connect = async session => {const input={value:sentinel}; const pending=session.connect(input); assert.equal(input.value,''); await pending;};
+test('independent campaign namespaces retain no key and cannot overwrite another connection metadata',async()=>{
+  const storage=new MemoryStorage();
+  const wire=async()=>result(connectResult());
+  const first=new OpenRouterSession(storage,wire,'brief:first:');
+  const second=new OpenRouterSession(storage,wire,'brief:second:');
+  await connect(first);await connect(second);
+  first.logout();
+  assert.equal(second.snapshot().state,'connected');
+  assert.equal(storage.getItem('brief:first:connection_id'),null);
+  assert.equal(storage.getItem('brief:second:connection_id'),connection);
+  assert.equal(storage.getItem('campaign-openrouter:connection_id'),null);
+  assert.equal(JSON.stringify([...storage.values]).includes(sentinel),false);
+  second.logout();
+});
 test('input immediately clears, metadata only persists, keys only on allowed explicit POSTs',async()=>{
   const {session,storage,calls}=rig(); await connect(session);
   await session.models('fixture');await session.select('fixture/model',revision,'0.25');

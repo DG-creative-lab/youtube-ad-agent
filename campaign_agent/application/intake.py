@@ -26,8 +26,12 @@ class CampaignIntake:
             require_access(self.drafts.operator, self.drafts.context, self.drafts.access, capability, campaign)
 
     def create(self, data):
-        if not isinstance(data, dict) or set(data) != {'request', 'operation_id', 'store_id'}:
+        if not isinstance(data, dict) or set(data) not in (
+                {'request', 'operation_id', 'store_id'}, {'request', 'operation_id', 'store_id', 'model'}):
             raise ValueError('Send a brief, original operation and store identity.')
+        model = data.get('model', 'simulated')
+        if not isinstance(model, str) or not model.strip() or len(model) > 200:
+            raise ValueError('Choose a supported brief model.')
         request = request_text(data['request'])
         if not isinstance(data['store_id'], str) or not data['store_id']:
             raise ValueError('Supply the current store identity.')
@@ -48,7 +52,8 @@ class CampaignIntake:
                 return result
             identity = package_fingerprint({'scope': self.scope, 'actor': self.drafts.operator.id, 'operation': operation})[:32]
             campaign = 'campaign-' + identity
-            result = {'campaign_id': campaign, 'session_id': identity, 'run_id': package_fingerprint({'campaign': campaign, 'phase': 'initial-brief'})[:32], 'request': request}
+            result = {'campaign_id': campaign, 'session_id': identity, 'run_id': package_fingerprint({'campaign': campaign, 'phase': 'initial-brief'})[:32],
+                      'request': request, 'model': model}
             self.target_access(campaign, create=True)
             unit.create_campaign(self.drafts.context, campaign, json.dumps(seed(campaign)))
             unit.append_receipt(self.scope, self.drafts.operator.id, operation, digest, json.dumps(result))

@@ -2,6 +2,8 @@
 from typing import ContextManager, Protocol
 from .drafts import CampaignDraftRepository
 
+BRIEF_MODEL_PROMPT = 'campaign-brief-v1'
+
 
 class IntakeUnit(Protocol):
     drafts: CampaignDraftRepository

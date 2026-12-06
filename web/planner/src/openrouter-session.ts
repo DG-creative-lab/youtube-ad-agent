@@ -94,10 +94,10 @@ export class OpenRouterSession {
   #selectionEpoch = 0;
   #snapshot: AccountSnapshot;
   readonly tabId: string;
-  constructor(private storage: Storage, private fetcher: typeof fetch = fetch.bind(globalThis)) {
-    this.tabId = storage.getItem(prefix + "tab_id") ?? id();
-    storage.setItem(prefix + "tab_id", this.tabId);
-    const connectionId = storage.getItem(prefix + "connection_id");
+  constructor(private storage: Storage, private fetcher: typeof fetch = fetch.bind(globalThis), private namespace = prefix) {
+    this.tabId = storage.getItem(this.namespace + "tab_id") ?? id();
+    storage.setItem(this.namespace + "tab_id", this.tabId);
+    const connectionId = storage.getItem(this.namespace + "connection_id");
     this.#snapshot = {state: connectionId ? "reconnect" : "disconnected", connectionId, expiresAt: null, selection: null, epoch: 0};
   }
   snapshot = () => this.#snapshot;
@@ -107,7 +107,7 @@ export class OpenRouterSession {
     this.#key = null; this.#keySession = null;
     clearTimeout(this.#timer);
     this.#query++; this.#selectionEpoch++;
-    if (forget) this.storage.removeItem(prefix + "connection_id");
+    if (forget) this.storage.removeItem(this.namespace + "connection_id");
     this.#publish({state, epoch: this.#snapshot.epoch + 1, ...(forget && {connectionId: null, expiresAt: null, selection: null})});
   }
   clear = () => this.#invalidate(this.#snapshot.connectionId ? "reconnect" : "disconnected");
@@ -155,8 +155,8 @@ export class OpenRouterSession {
       : start);
   }
   #assertCredentialMetadata() {
-    if (this.storage.getItem(prefix + "tab_id") !== this.tabId
-      || this.storage.getItem(prefix + "connection_id") !== this.#snapshot.connectionId) {
+    if (this.storage.getItem(this.namespace + "tab_id") !== this.tabId
+      || this.storage.getItem(this.namespace + "connection_id") !== this.#snapshot.connectionId) {
       this.logout();
       throw new RequestError("This tab's connection metadata changed or was cleared. Reload the workspace before connecting again.", 409, "client_context_changed");
     }
@@ -255,7 +255,7 @@ export class OpenRouterSession {
         {operation_id: id(), tab_id: this.tabId, ...(!replace && old && {resume_connection_id: old})}, true);
       this.assertCurrent(epoch);
       if (!/^[a-f0-9]{64}$/.test(result.connection_id) || !Number.isFinite(result.expires_at) || result.expires_at * 1000 <= Date.now()) throw new RequestError("The connection response is unavailable. Enter the key again to retry.", 503);
-      this.storage.setItem(prefix + "connection_id", result.connection_id);
+      this.storage.setItem(this.namespace + "connection_id", result.connection_id);
       this.#publish({state: "connected", connectionId: result.connection_id, expiresAt: result.expires_at});
       this.#timer = setTimeout(() => this.#invalidate("expired"), Math.max(0, result.expires_at * 1000 - Date.now()));
     } catch (error) {
@@ -291,7 +291,7 @@ export class OpenRouterSession {
     if (result.model !== model || result.profile !== profile || result.max_run_cost_usd !== budget || result.connection_id !== this.#snapshot.connectionId) {
       throw new RequestError("The selected settings do not match this request.", 409, "selection_stale");
     }
-    if (profile === "planner") {this.storage.setItem(prefix + "display_model", model); this.#publish({selection: result});}
+    if (profile === "planner") {this.storage.setItem(this.namespace + "display_model", model); this.#publish({selection: result});}
     return result;
   }
   hydrate(settings?: Partial<Selection>) {

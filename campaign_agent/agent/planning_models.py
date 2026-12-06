@@ -45,7 +45,7 @@ class SimulatedPlanner:
     """A transparent authored responder that branches on tool observations, not step position."""
     def next_turn(self, context, history, settings):
         observed = {step['tool']: step['result'] for step in history if 'error' not in step['result']}
-        request = context['request'].lower()
+        request = context['request'].strip().lower()
         previous = [message['content'].lower() for message in context.get('conversation', []) if message.get('role') == 'user']
         referential = any(term in request for term in ('same context', 'more like that', 'more of those'))
         prior_focus = next((text for text in reversed(previous)
@@ -60,7 +60,7 @@ class SimulatedPlanner:
         review_request = any(term in request for term in review_terms) or (followup_test and
                          any(any(term in text for term in review_terms) for text in previous))
         if request.startswith('remember ') and context.get('draft_permission') == 'knowledge':
-            call = ('propose_knowledge', {'title': 'Remembered preference', 'kind': 'preference', 'text': context['request'][9:].strip(), 'source_url': ''})
+            call = ('propose_knowledge', {'title': 'Remembered preference', 'kind': 'preference', 'text': context['request'].strip()[9:].strip(), 'source_url': ''})
         elif settings['model'] == 'simulated-inspect' and 'inspect_catalog' not in observed:
             call = ('inspect_catalog', {})
         elif 'read_campaign' not in observed:

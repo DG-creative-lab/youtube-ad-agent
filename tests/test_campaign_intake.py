@@ -2,11 +2,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import json
+import io
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 from uuid import uuid4
 
 from campaign_agent.bootstrap.runtime import create_runtime, DEMO_MEDIA_DIR
@@ -33,6 +34,107 @@ class CampaignIntakeTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as db:
             return {table: db.execute('SELECT COUNT(*) FROM '+table).fetchone()[0]
                     for table in ('campaign_intake_commands','campaign_revisions','planner_messages','planner_jobs')}
+
+    def model_intake(self, calls, *, web=False):
+        self.enterContext(patch.dict('os.environ', {'OPENROUTER_API_KEY': 'authored-test-key'}))
+        def response(request, **kwargs):
+            name, arguments = calls.pop(0)
+            return io.BytesIO(json.dumps({'model': 'example/brief:free',
+                'usage': {'prompt_tokens': 100, 'completion_tokens': 100, 'cost': 0},
+                'choices': [{'finish_reason': 'tool_calls', 'message': {'tool_calls': [{
+                    'id': uuid4().hex, 'type': 'function', 'function': {
+                        'name': name, 'arguments': json.dumps(arguments)}}]}}]}).encode())
+        transport = Mock(side_effect=response)
+        runtime = create_runtime(self.path, media_dir=DEMO_MEDIA_DIR, main_models=('example/brief:free',),
+                                 main_transport=transport, web=web)
+        return LocalCampaignIntake(runtime), transport
+
+    def test_grounded_model_brief_reuses_current_knowledge_and_native_replay(self):
+        record = self.runtime.knowledge.command(dict(action='save', id=uuid4().hex, expected_version=0,
+            operation_id=uuid4().hex, store_id=self.body['store_id'], title='Voice product', kind='product_note',
+            text='Generate and play narration for an eight-second clip.', source_url=''))
+        self.runtime.knowledge.command(dict(action='review', id=record['id'], expected_version=1,
+            operation_id=uuid4().hex, store_id=self.body['store_id']))
+        proposal = dict(title='Try narration', task='Generate and play one narration line for the clip.', clip_seconds=8,
+            evidence=[{'source': f"knowledge:{record['id']}:2", 'quote': 'Generate and play narration'}],
+            assumptions=['The viewer can choose to skip.'])
+        calls = [('read_campaign', {}), ('save_campaign_brief', {'proposal': proposal}),
+                 ('read_campaign', {}), ('save_campaign_brief', {'proposal': proposal | {'clip_seconds': 6,
+                     'evidence': [{'source': 'request', 'quote': 'six seconds'}]}})]
+        self.intake, transport = self.model_intake(calls)
+        body = self.body | {'request': 'Help with our voice product launch.', 'model': 'example/brief:free'}
+        view = self.intake.create(body)
+        self.assertEqual(view['draft']['brief']['constraints']['clip_seconds'], 8)
+        self.assertEqual(view['draft']['brief']['interpretation']['status'], 'proposed')
+        self.assertEqual(view['conversation']['settings']['prompt_version'], 'campaign-brief-v1')
+        self.assertEqual(transport.call_count, 2)
+        before = self.counts()
+        self.assertEqual(self.intake.create(body), view)
+        self.assertEqual(self.counts(), before)
+        self.assertEqual(transport.call_count, 2)
+        # Reopening only reads. New requests retain the campaign's selected model.
+        self.assertEqual(self.intake.read(view['draft']['campaign_id'])['draft'], view['draft'])
+        changed = self.message(view, 'Use six seconds.')
+        self.assertEqual(changed['draft']['brief']['constraints']['clip_seconds'], 6)
+        self.assertEqual(changed['draft']['preparation_drafts'][0]['status'], 'stale')
+        self.assertEqual(transport.call_count, 4)
+
+    def test_model_cannot_invoke_unrelated_tools_or_save_fabricated_evidence(self):
+        for tool, arguments in (
+                ('validate_campaign_setup', {}),
+                ('classify_catalog', {}),
+                ('save_campaign_brief', {'proposal': dict(title='Invented', task='Generate a line.', clip_seconds=8,
+                    evidence=[{'source': 'other-campaign', 'quote': 'approved'}], assumptions=[])})):
+            with self.subTest(tool=tool):
+                self.intake, transport = self.model_intake([
+                    (tool, arguments), ('ask_brief_question', {'reason': 'product_task'})])
+                from campaign_agent.agent.planner import PlacementAgent
+                with patch.object(PlacementAgent, '_classify', side_effect=AssertionError('No specialist dispatch from intake')):
+                    view = self.intake.create(self.body | {'operation_id': uuid4().hex,
+                        'request': 'Help with our launch.', 'model': 'example/brief:free'})
+                self.assertEqual(view['run']['status'], 'needs_input')
+                self.assertEqual(view['draft']['revision'], 1)
+                self.assertEqual(view['draft']['brief']['task'], '')
+                self.assertEqual(view['draft']['preparation_drafts'], [])
+                self.assertEqual(transport.call_count, 2)
+
+    def test_browser_intake_cannot_fall_back_to_an_environment_model_credential(self):
+        intake, transport = self.model_intake([], web=True)
+        before = self.counts()
+        with self.assertRaises(PermissionError):
+            intake.create(self.body | {'model': 'example/brief:free'})
+        self.assertEqual(self.counts(), before)
+        transport.assert_not_called()
+
+    def test_pre_upgrade_intake_job_recovers_its_original_catalog_binding(self):
+        admitted = self.intake.commands.create(self.body)
+        runtime, _ = self.intake.runtime(admitted['campaign_id'])
+        catalog = runtime.planner.catalogs.register('Prior intake placeholder', [
+            {'video_id': 'BRIEF000001', 'description': 'Authored placeholder, no selected video.', 'source': 'synthetic'}])
+        run = runtime.planner.start(admitted['request'], 'simulated', admitted['session_id'], admitted['run_id'], catalog,
+            after_message=0, draft_permission='brief', expected_revision=1)
+        runtime.planner.resume(run, max_steps=1)
+        before = self.counts()
+        view = self.intake.create(self.body)
+        self.assertEqual(view['run']['status'], 'ready_for_review')
+        self.assertEqual(view['draft']['revision'], 2)
+        self.assertEqual(view['conversation']['messages'][0]['catalog_id'], catalog)
+        self.assertEqual(self.counts()['planner_jobs'], before['planner_jobs'])
+
+    def test_explicit_remember_proposes_preference_without_making_it_effective(self):
+        view = self.intake.create(self.body)
+        remembered = self.message(view, 'Remember keep narration examples concise.')
+        self.assertEqual(remembered['draft'], view['draft'])
+        records = self.runtime.knowledge.read()['records']
+        self.assertEqual(len(records), 1)
+        self.assertEqual((records[0]['kind'], records[0]['status']), ('preference', 'proposed'))
+        self.assertEqual(remembered['conversation']['messages'][-1]['content'],
+                         'Knowledge proposal saved. Review its exact text in Knowledge base before using it.')
+        self.runtime.knowledge.command(dict(action='review',id=records[0]['id'],expected_version=1,
+            operation_id=uuid4().hex,store_id=self.body['store_id']))
+        updated = self.message(remembered, 'Change the clip to 6 seconds.')
+        self.assertEqual(updated['draft']['brief']['sources'][0]['version'], 2)
+        self.assertEqual(updated['draft']['brief']['sources'][0]['kind'], 'preference')
 
     def test_create_replay_reopen_and_material_correction_preserve_native_history(self):
         before = self.runtime.drafts.read()
@@ -174,7 +276,12 @@ class CampaignIntakeTests(unittest.TestCase):
         stale = self.intake.read(view['draft']['campaign_id'])
         self.assertTrue(stale['context_changed'])
         self.assertEqual(stale['draft']['preparation_drafts'][0]['status'], 'stale')
-        revised = self.message(view, 'Change the clip to 6 seconds.')
+        blocked = self.message(view, 'Prepare those drafts again.')
+        self.assertEqual(blocked['run']['status'], 'needs_input')
+        self.assertEqual(blocked['draft']['revision'], view['draft']['revision'])
+        self.assertEqual(len(blocked['draft']['preparation_drafts']), 1)
+        self.assertIn('Reviewed Knowledge changed', blocked['conversation']['messages'][-1]['content'])
+        revised = self.message(blocked, 'Change the clip to 6 seconds.')
         self.assertEqual(revised['draft']['brief']['sources'], [])
         self.assertEqual(revised['conversation']['messages'][0]['knowledge_context']['sources'][0]['version'], 2)
 
@@ -265,7 +372,11 @@ class CampaignIntakeHttpTests(unittest.TestCase):
         from io import BytesIO
         from types import SimpleNamespace
         from scripts.placement_review import build_handler
-        handler = build_handler(False,self.path,operator_token='authored',media_dir=DEMO_MEDIA_DIR,initialize=False,register_catalogs=False)
+        from support.brief_provider import BriefProvider
+        provider = BriefProvider()
+        handler = build_handler(False,self.path,operator_token='authored',media_dir=DEMO_MEDIA_DIR,initialize=False,register_catalogs=False,
+            provider_metadata=provider.metadata, provider_profiles=provider.metadata.profiles,
+            provider_completion_transport=provider.transport)
         def call(method,path,body=None,**headers):
             request = object.__new__(handler)
             raw = json.dumps(body).encode() if body is not None else b''
@@ -289,3 +400,80 @@ class CampaignIntakeHttpTests(unittest.TestCase):
         target=url+'/'+view['draft']['campaign_id']
         self.assertEqual(call('GET',target)[1]['draft'],view['draft'])
         self.assertEqual(call('GET',url+'/campaign-'+'f'*32)[0],404)
+        # Admission has no inference. Only a connection owned by the actual
+        # target campaign may qualify the first model turn.
+        _, draft = call('POST', url, self.body | {'operation_id': uuid4().hex, 'model': 'provider',
+                                                'request': 'Help with our voice product launch.'})
+        self.assertIsNone(draft['conversation'])
+        self.assertEqual(provider.calls, [])
+        prefix = url + '/' + draft['draft']['campaign_id']
+        key = {'X-OpenRouter-Key': provider.metadata.keys[0]}
+        tab = uuid4().hex
+        status, connection = call('POST', prefix+'/openrouter/connect',
+                                  {'operation_id': uuid4().hex, 'tab_id': tab}, **key)
+        self.assertEqual(status, 200, connection)
+        binding = {'connection_id': connection['connection_id'], 'tab_id': tab}
+        _, catalogue = call('POST', prefix+'/openrouter/models', binding | {'search': '', 'cursor': None}, **key)
+        status, selected = call('POST', prefix+'/openrouter/select', binding | {'operation_id': uuid4().hex,
+            'model_id': 'fixture/tool-model', 'catalogue_revision': catalogue['catalogue_revision'],
+            'profile': 'planner', 'max_run_cost_usd': '0'}, **key)
+        self.assertEqual(status, 200, selected)
+        command = {'request': draft['initial_request']['request'], 'operation_id': draft['initial_request']['run_id'],
+                   'revision': 1, 'after_message': 0, 'store_id': draft['store_id'],
+                   'model': selected['model'], 'provider_selection_id': selected['selection_id']}
+        # A valid, same-workspace selection for another campaign is not authority.
+        _, other = call('POST', url, self.body | {'operation_id': uuid4().hex, 'model': 'provider'})
+        other_command = command | {'operation_id': other['initial_request']['run_id'], 'store_id': other['store_id']}
+        rejected, denial = call('POST', url+'/'+other['draft']['campaign_id']+'/run', other_command, **key)
+        self.assertEqual(rejected, 403, denial)
+        self.assertEqual(denial['code'], 'credential_mismatch')
+        self.assertEqual(provider.calls, [])
+        status, result = call('POST', prefix+'/run', command, **key)
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result['run']['status'], 'needs_input')
+        self.assertEqual(result['draft']['revision'], 1)
+        self.assertEqual(len(provider.calls), 2)
+        status, replayed = call('POST', prefix+'/run', command, **key)
+        self.assertEqual(status, 200, replayed)
+        self.assertEqual(len(provider.calls), 2)
+        record = self.runtime.knowledge.command(dict(action='save',id=uuid4().hex,expected_version=0,
+            operation_id=uuid4().hex,store_id=self.body['store_id'],title='Voice product',kind='product_note',
+            text='Generate and play narration for an eight-second clip.',source_url=''))
+        self.runtime.knowledge.command(dict(action='review',id=record['id'],expected_version=1,
+            operation_id=uuid4().hex,store_id=self.body['store_id']))
+        followup = command | {'request': 'Use the reviewed product task.', 'operation_id': uuid4().hex,
+                              'after_message': result['conversation']['latest_message']}
+        status, saved = call('POST', prefix+'/run', followup, **key)
+        self.assertEqual(status, 200, saved)
+        self.assertEqual(saved['draft']['brief']['constraints']['clip_seconds'], 8)
+        self.assertEqual(saved['draft']['brief']['interpretation']['status'], 'proposed')
+        # A received completion survives a process failure before its draft
+        # commit; the fresh HTTP request reuses that receipt and exact selection.
+        from campaign_agent.agent.planner import PlacementAgent
+        commit = PlacementAgent._commit_legacy_turn
+        def interrupted(agent, run, position, receipt, *args):
+            if receipt['tool'] == 'save_campaign_brief':
+                raise RuntimeError('Authored stop after receiving the proposal')
+            return commit(agent, run, position, receipt, *args)
+        correction = followup | {'request': 'Change the clip to 6 seconds.', 'operation_id': uuid4().hex,
+            'revision': saved['draft']['revision'], 'after_message': saved['conversation']['latest_message']}
+        with patch.object(PlacementAgent, '_commit_legacy_turn', new=interrupted):
+            with self.assertRaises(RuntimeError):
+                call('POST', prefix+'/run', correction, **key)
+        count = len(provider.calls)
+        self.assertEqual(call('GET', prefix)[1]['draft']['revision'], saved['draft']['revision'])
+        status, recovered = call('POST', prefix+'/run', correction, **key)
+        self.assertEqual(status, 200, recovered)
+        self.assertEqual(recovered['draft']['brief']['constraints']['clip_seconds'], 6)
+        self.assertEqual(len(provider.calls), count)
+        self.assertEqual(recovered['draft']['revision'], saved['draft']['revision'] + 1)
+        call('POST', prefix+'/openrouter/disconnect', binding)
+        denied = correction | {'operation_id': uuid4().hex, 'revision': recovered['draft']['revision'],
+                               'after_message': recovered['conversation']['latest_message']}
+        status, denial = call('POST', prefix+'/run', denied, **key)
+        self.assertEqual(status, 409, denial)
+        self.assertEqual(denial['code'], 'connection_expired')
+        self.assertEqual(len(provider.calls), count)
+        self.assertEqual(call('GET', prefix)[1]['draft'], recovered['draft'])
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertNotIn(provider.metadata.keys[0], '\n'.join(db.iterdump()))

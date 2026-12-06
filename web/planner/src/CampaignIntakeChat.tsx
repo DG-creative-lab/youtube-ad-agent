@@ -1,11 +1,14 @@
-import {useEffect, useId, useRef, useState} from "react";
+import {useEffect, useId, useMemo, useRef, useState} from "react";
 import {CampaignChat} from "./CampaignChat";
 import type {Conversation} from "./CampaignChat";
 import {openrouter} from "./openrouter-session";
+import type {Selection} from "./openrouter-session";
+import {OpenRouterAccount} from "./OpenRouterAccount";
+import {intakeSession} from "./intake-session";
 
 type Summary = {campaign_id: string; session_id: string; title: string; revision: number};
-type View = {context_changed?: boolean; draft: {campaign_id: string; revision: number; brief: {title: string; task: string; constraints: Record<string,unknown>}; preparation_drafts: {id: string; title: string; status: string}[]}; conversation: Conversation | null; campaigns: Summary[]; store_id: string; run?: {run_id: string; status: string} | null; initial_request?: {request: string; run_id: string} | null};
-type Pending = {sourceStore: string; campaign: string; body: Record<string,unknown>};
+type View = {mode?: string; model?: string; context_changed?: boolean; draft: {campaign_id: string; revision: number; brief: {title: string; task: string; constraints: Record<string,unknown>}; preparation_drafts: {id: string; title: string; status: string}[]}; conversation: Conversation | null; campaigns: Summary[]; store_id: string; run?: {run_id: string; status: string} | null; initial_request?: {request: string; run_id: string} | null};
+type Pending = {sourceStore: string; campaign: string; body: Record<string,unknown>; provider?: boolean};
 const pendingKey = "campaign-intake:pending-v1";
 const path = (id: string) => "/api/campaign/intake" + (id ? "/" + encodeURIComponent(id) : "");
 
@@ -22,9 +25,21 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     catch { return null; }
   });
   const [inspect, setInspect] = useState(false);
+  const [preparation, setPreparation] = useState("simulated");
+  const session = useMemo(() => campaign ? intakeSession(campaign, sourceStore) : null, [campaign, sourceStore]);
   const epoch = useRef(0);
   const transcript = useRef<HTMLDivElement>(null);
   const mismatch = Boolean(pending && pending.sourceStore !== sourceStore);
+
+  useEffect(() => {
+    if (!session) return;
+    const clear = () => session.clear();
+    window.addEventListener("pagehide", clear);
+    window.addEventListener("pageshow", clear);
+    return () => {clear(); window.removeEventListener("pagehide", clear); window.removeEventListener("pageshow", clear);};
+  }, [session]);
+
+  useEffect(() => {session?.hydrate(view?.conversation?.settings as Partial<Selection> | undefined);}, [session, view?.conversation]);
 
   useEffect(() => {
     const current = ++epoch.current;
@@ -47,7 +62,11 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     setBusy(true); setError("");
     try {
       openrouter.assertSafe(command.body);
-      const result = await request<View>(path(command.campaign), command.body);
+      session?.assertSafe(command.body);
+      if (command.provider && (!session || command.campaign !== campaign)) throw new Error("Reopen the original campaign before recovering this model request.");
+      const result = command.provider
+        ? await session!.request<View>("/api/agent/run", command.body, true)
+        : await request<View>(path(command.campaign), command.body);
       if (epoch.current !== current) return;
       sessionStorage.removeItem(pendingKey); setPending(null); setText("");
       setView(result); setCampaigns(result.campaigns);
@@ -65,13 +84,19 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     if (!text.trim() || pending || busy || (campaign && !view)) return;
     try {
       openrouter.assertSafe(text);
+      session?.assertSafe(text);
       if (/(?:sk-(?:or-v1-|proj-)?[a-z0-9_-]{16,}|bearer\s+[a-z0-9_.-]{20,})/i.test(text)) throw new Error("Remove credentials from the brief.");
     } catch (failure) {setText(""); setError(failure instanceof Error ? failure.message : "This text cannot be retained."); return;}
     try {
+      const provider = Boolean(campaign && view?.model === "provider");
+      const selected = session?.snapshot().selection;
+      if (provider && (!selected || !session?.canUse(selected))) throw new Error("Connect this campaign's original account and choose a qualified model before sending.");
       const body = {request: text, operation_id: crypto.randomUUID().replaceAll("-", ""),
         store_id: view?.store_id ?? sourceStore,
-        ...(campaign && {revision: view!.draft.revision, after_message: view!.conversation?.latest_message ?? 0})};
-      const command = {sourceStore, campaign, body};
+        ...(!campaign && {model: preparation}),
+        ...(campaign && {revision: view!.draft.revision, after_message: view!.conversation?.latest_message ?? 0}),
+        ...(provider && {model: selected!.model, provider_selection_id: selected!.selection_id})};
+      const command = {sourceStore, campaign, body, provider};
       sessionStorage.setItem(pendingKey, JSON.stringify(command)); setPending(command); void execute(command);
     } catch {setError("Could not retain the original request. Your text is still here; free browser storage before sending.");}
   }
@@ -79,7 +104,17 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
   return <section className="intake-page" aria-labelledby="brief-heading">
     <header className="brief-heading">
       <h1 id="brief-heading">{view?.draft.brief.title ?? "Prepare a campaign brief"}</h1>
-      <p>Offline brief preparation · Your task wording is preserved. No model inference, generation or delivery.</p>
+      <p>{(view?.model === "provider" || view?.mode === "model_proposal") ? "Model interpretation · Proposed tasks retain their evidence. No product generation or delivery." : "Offline brief preparation · Your task wording is preserved. No model inference, generation or delivery."}</p>
+      {!campaign && <details><summary>Preparation · {preparation === "simulated" ? "Keyless text baseline" : "Campaign-scoped model"}</summary>
+        <label htmlFor={id+"-preparation"}>Brief preparation</label>
+        <select id={id+"-preparation"} value={preparation} disabled={busy || Boolean(pending)} onChange={event => setPreparation(event.target.value)}>
+          <option value="simulated">Keyless text baseline</option><option value="provider">Campaign-scoped model</option>
+        </select><p>The model path first saves this campaign, then requires its own qualified account, model and budget.</p></details>}
+      {view?.model === "provider" && session && <OpenRouterAccount key={campaign+sourceStore} session={session}
+        ready={!busy} selectionBusy={busy || Boolean(view.conversation)} defaultBudget="0"
+        settingsDescription="Model and budget bind this campaign conversation. Create a new campaign to change them."
+        onChange={() => setError("")} onModelSettings={() => setError("")}
+        onModelSelect={() => setError("")} />}
       <label htmlFor={id+"-campaign"}>Saved campaign conversations (100 most recent)</label>
       <select id={id+"-campaign"} value={campaign} disabled={busy || Boolean(pending)} onChange={event => choose(event.target.value)}>
         <option value="">New campaign</option>
@@ -88,7 +123,8 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     </header>
     <div className="brief-transcript" ref={transcript}>
       <CampaignChat conversation={view?.conversation ?? null} busy={busy} draftRevision={view?.draft.revision} onReviewDraft={() => setInspect(true)} />
-      {!campaign && <p>Paste the brief, even if it is rough. Reviewed workspace Knowledge will be linked to the request. Attachments and URL fetching are unavailable.</p>}
+      {!campaign && <><p>Paste the brief, even if it is rough. Reviewed workspace Knowledge will be linked to the request. Attachments and URL fetching are unavailable.</p>
+        <button type="button" disabled={busy || Boolean(pending)} onClick={() => {setPreparation("simulated"); setText("Promote a voice tool: let viewers generate and play narration for an 8 second clip.");}}>Use keyless narration example</button></>}
       {view?.context_changed && <p role="status">Reviewed source material changed. Its dependent handoff is stale; revise the brief before preparing it again.</p>}
       {view && <details open={inspect} onToggle={event => setInspect(event.currentTarget.open)}>
         <summary id="draft-heading">Inspect campaign brief and drafts · revision {view.draft.revision}</summary>
@@ -97,8 +133,16 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
         <ul>{view.draft.preparation_drafts.map(draft => <li key={draft.id}>{draft.title} · {draft.status}</li>)}</ul>
         <p>Approved Knowledge, confirmed preferences, conversation and campaign artifacts remain separate. Correct or retire preferences in Knowledge. Retirement removes future context; it does not erase historical receipts or backups.</p>
       </details>}
-      {!pending && view?.run?.status === "running" && <button disabled={busy} onClick={() => void execute({sourceStore,campaign,body:{run_id:view.run!.run_id,store_id:view.store_id}})}>Resume saved preparation</button>}
-      {!pending && view?.initial_request && <button disabled={busy} onClick={() => void execute({sourceStore,campaign,body:{request:view.initial_request!.request,operation_id:view.initial_request!.run_id,revision:1,after_message:0,store_id:view.store_id}})}>Resume saved brief request</button>}
+      {!pending && view?.run?.status === "running" && <button disabled={busy} onClick={() => void execute({sourceStore,campaign,provider:view.model === "provider",body:{run_id:view.run!.run_id,store_id:view.store_id}})}>Resume saved preparation</button>}
+      {!pending && view?.initial_request && <button disabled={busy} onClick={() => {
+        const provider = view.model === "provider";
+        const selected = session?.snapshot().selection;
+        if (provider && (!selected || !session?.canUse(selected))) {setError("Connect this campaign's account and choose a qualified model first."); return;}
+        const command = {sourceStore,campaign,provider,body:{request:view.initial_request!.request,operation_id:view.initial_request!.run_id,
+          revision:1,after_message:0,store_id:view.store_id,...(provider && {model:selected!.model,provider_selection_id:selected!.selection_id})}};
+        try {sessionStorage.setItem(pendingKey, JSON.stringify(command)); setPending(command); void execute(command);}
+        catch {setError("Could not retain the original request. Free browser storage before resuming.");}
+      }}>Resume saved brief request</button>}
       {error && <p className="error" role="alert">{error}</p>}
       {pending && <div role="status"><p>{mismatch ? "This request belongs to another store. Recovery is blocked." : "An original request is retained. Recover it before sending another message."}</p>
         <button disabled={busy || mismatch} onClick={() => void execute(pending)}>Recover original brief request</button>
@@ -108,7 +152,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     <form className="brief-composer agent-composer" onSubmit={event => {event.preventDefault(); submit();}}>
       <label htmlFor={id+"-message"}>{campaign ? "Refine this campaign" : "Campaign brief"}</label>
       <textarea id={id+"-message"} rows={2} maxLength={1500} value={text} disabled={busy || Boolean(pending)} required
-        onChange={event => {try {openrouter.assertSafe(event.target.value); setText(event.target.value);} catch {setText(""); setError("Keep provider keys in account controls.");}}}
+        onChange={event => {try {openrouter.assertSafe(event.target.value); session?.assertSafe(event.target.value); setText(event.target.value);} catch {setText(""); setError("Keep provider keys in account controls.");}}}
         onKeyDown={event => {if (event.key === "Enter" && !event.shiftKey) {event.preventDefault(); if (!event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) event.currentTarget.form?.requestSubmit();}}} />
       <button type="submit" disabled={busy || Boolean(pending) || !text.trim() || Boolean(campaign && !view)}>{busy ? "Saving…" : "Send brief message"}</button>
     </form>
