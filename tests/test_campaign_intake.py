@@ -68,7 +68,10 @@ class CampaignIntakeTests(unittest.TestCase):
         view = self.intake.create(self.body | {'request': 'Prepare a campaign'})
         original = view['draft']
         revisions = self.counts()['campaign_revisions']
-        for request in ('Prepare those drafts again.', 'Prepare the handoff', 'Prepare draft', 'Prepare a draft'):
+        for request in ('Prepare those drafts again.', 'Prepare the handoff', 'Prepare draft', 'Prepare a draft',
+                        'Prepare a draft ', ' Prepare a draft', 'Prepare a draft\n',
+                        '\t Prepare  a\n draft. \n', '  Prepare those drafts again.\n',
+                        ' Prepare\tthe handoff ', '\nPrepare draft\t', 'Prepare a draft . \n'):
             with self.subTest(request=request):
                 view = self.message(view, request)
                 self.assertEqual(view['run']['status'], 'needs_input')
@@ -80,8 +83,9 @@ class CampaignIntakeTests(unittest.TestCase):
                 self.assertEqual(view['draft'], original)
                 self.assertEqual(view['draft']['preparation_drafts'], [])
         clarified = self.message(view, 'Generate and play narration for an 8 second clip.')
-        prepared = self.message(clarified, 'Prepare those drafts again.')
+        prepared = self.message(clarified, '  Prepare those drafts again.\n')
         self.assertEqual(prepared['run']['status'], 'ready_for_review')
+        self.assertEqual(prepared['draft']['brief'], clarified['draft']['brief'])
         self.assertEqual([d['status'] for d in prepared['draft']['preparation_drafts']], ['superseded', 'current'])
         self.assertEqual(prepared['draft']['preparation_drafts'][-1]['task'], clarified['draft']['brief']['task'])
 
