@@ -29,13 +29,22 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
   });
   const [inspect, setInspect] = useState(false);
   const [preparation, setPreparation] = useState("simulated");
-  const activeConversation = freshConversation ?? (conversationId || view?.conversation?.id);
+  const mismatch = Boolean(pending && (pending.sourceStore !== sourceStore
+    || (view && pending.campaign === view.draft.campaign_id && pending.body?.store_id !== view.store_id)));
+  const campaignMismatch = Boolean(pending && pending.campaign !== campaign);
+  const retainedConversation = pending?.sourceStore === sourceStore && !campaignMismatch && pending?.provider
+    && typeof pending.body?.conversation_id === "string" && /^[0-9a-f]{32}$/.test(pending.body.conversation_id)
+    ? pending.body.conversation_id : undefined;
+  const recoveryConversation = !freshConversation && retainedConversation !== conversationId ? retainedConversation : undefined;
+  const recoveryStore = recoveryConversation ? pending?.body?.store_id : undefined;
+  const pendingConversation = view?.draft.campaign_id === campaign && pending?.body?.store_id === view.store_id
+    ? retainedConversation : undefined;
+  const activeConversation = freshConversation ?? pendingConversation ?? (conversationId || view?.conversation?.id);
   // Original conversations retain their pre-upgrade credential namespace.
   const credentialConversation = activeConversation && activeConversation !== (view?.initial_session_id ?? campaign.replace(/^campaign-/, "")) ? activeConversation : undefined;
   const session = useMemo(() => campaign ? intakeSession(campaign, sourceStore, credentialConversation) : null, [campaign, sourceStore, credentialConversation]);
   const epoch = useRef(0);
   const transcript = useRef<HTMLDivElement>(null);
-  const mismatch = Boolean(pending && pending.sourceStore !== sourceStore);
 
   useEffect(() => {
     if (!session) return;
@@ -45,15 +54,32 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     return () => {clear(); window.removeEventListener("pagehide", clear); window.removeEventListener("pageshow", clear);};
   }, [session]);
 
-  useEffect(() => {if (!freshConversation) session?.hydrate(view?.conversation?.settings as Partial<Selection> | undefined);}, [session, view?.conversation, freshConversation]);
+  useEffect(() => {
+    if (!freshConversation && (!pendingConversation || view?.conversation?.id === pendingConversation))
+      session?.hydrate(view?.conversation?.settings as Partial<Selection> | undefined);
+  }, [session, view?.conversation, freshConversation, pendingConversation]);
 
   useEffect(() => {
     const current = ++epoch.current;
     setView(undefined); setError("");
     void request<{campaigns: Summary[]}>(path("")).then(result => {if (epoch.current === current) setCampaigns(result.campaigns);}).catch(() => {if (epoch.current === current) setError("Could not load saved campaigns. Retry opening the conversation.");});
-    if (campaign) void request<View>(path(campaign) + (conversationId ? "?conversation=" + encodeURIComponent(conversationId) : "")).then(result => {if (epoch.current === current) {setView(result); setCampaigns(result.campaigns);}}).catch(failure => {if (epoch.current === current) setError(failure instanceof Error ? failure.message : "Could not reopen the campaign.");});
+    if (campaign) void (async () => {
+      let result = await request<View>(path(campaign) + (conversationId ? "?conversation=" + encodeURIComponent(conversationId) : ""));
+      if (result.draft.campaign_id !== campaign) throw new Error("This saved conversation belongs to another campaign.");
+      // The source workspace and each admitted campaign have distinct store bindings.
+      // Read the campaign first; retained browser metadata grants no authority.
+      if (recoveryConversation && recoveryStore === result.store_id && result.conversations.some(item => item.id === recoveryConversation)) {
+        const restored = await request<View>(path(campaign) + "?conversation=" + encodeURIComponent(recoveryConversation));
+        if (restored.store_id !== result.store_id || restored.draft.campaign_id !== campaign)
+          throw new Error("This saved conversation belongs to another campaign or store.");
+        result = restored;
+      }
+      return result;
+    })().then(result => {
+      if (epoch.current === current) {setView(result); setCampaigns(result.campaigns);}
+    }).catch(failure => {if (epoch.current === current) setError(failure instanceof Error ? failure.message : "Could not reopen the campaign.");});
     return () => {epoch.current++;};
-  }, [campaign, conversationId, sourceStore, request]);
+  }, [campaign, conversationId, sourceStore, request, recoveryConversation, recoveryStore]);
 
   useEffect(() => {transcript.current?.scrollTo({top: transcript.current.scrollHeight});}, [view?.conversation?.latest_message]);
 
@@ -63,7 +89,8 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
   }
 
   async function execute(command: Pending) {
-    if (command.sourceStore !== sourceStore) {setError("This request belongs to another store. Recovery is blocked."); return;}
+    if (command.sourceStore !== sourceStore || command.body?.store_id !== (command.campaign ? view?.store_id : sourceStore)) {setError("This request belongs to another store. Recovery is blocked."); return;}
+    if (command.campaign !== campaign) {setError("Reopen the original campaign before recovering this request."); return;}
     const current = epoch.current;
     setBusy(true); setError("");
     try {
@@ -173,8 +200,8 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
         catch {setError("Could not retain the original request. Free browser storage before resuming.");}
       }}>Resume saved brief request</button>}
       {error && <p className="error" role="alert">{error}</p>}
-      {pending && <div role="status"><p>{mismatch ? "This request belongs to another store. Recovery is blocked." : "An original request is retained. Recover it before sending another message."}</p>
-        <button disabled={busy || mismatch} onClick={() => void execute(pending)}>Recover original brief request</button>
+      {pending && <div role="status"><p>{mismatch ? "This request belongs to another store. Recovery is blocked." : campaignMismatch ? "Reopen the original campaign before recovering this request." : "An original request is retained. Recover it before sending another message."}</p>
+        <button disabled={busy || mismatch || campaignMismatch || Boolean(campaign && !view)} onClick={() => void execute(pending)}>Recover original brief request</button>
         <button disabled={busy} onClick={() => {sessionStorage.removeItem(pendingKey); setPending(null); setError("");}}>Discard retained request</button>
       </div>}
     </div>

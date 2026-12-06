@@ -134,8 +134,14 @@ The brief view reuses the saved transcript component. Its transcript scrolls whi
 the composer remains in the viewport. Brief/draft inspection is disclosed on
 request; there is no permanent activity or report panel. Pending browser commands
 retain the original source store, target and operation, reject known credentials,
-and cannot recover into another store. Scope changes remount the view and fence
-late responses. Enter submission respects IME composition.
+and cannot recover into another store or campaign. On reload, a retained model
+request selects its own conversation and credential namespace only after matching
+the source workspace and the server-read campaign store binding. This takes
+precedence over an older conversation URL without changing the saved command.
+If its first turn never reached admission, reconnect still uses that conversation's
+metadata; an already committed turn recovers without another completion or revision.
+Scope changes remount the view and fence late responses. Enter submission respects
+IME composition.
 
 ## Acceptance and remaining gates
 
