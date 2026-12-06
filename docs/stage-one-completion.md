@@ -42,7 +42,11 @@ qualification, budget admission, expiry, revocation and receipt recovery for the
 actual target campaign. Offline commands cannot be used to bypass that boundary.
 
 The browser path admits a campaign before account/model selection, uses separate
-campaign/store session metadata, and keeps credentials only in active memory.
+campaign/store/conversation session metadata, and keeps credentials only in active memory.
+Expired connections can be replaced through a new, freshly qualified conversation
+in the same campaign. Existing history and run bindings remain immutable; reads
+can select old conversations without inference. Replaying an admitted operation
+uses its saved draft permission rather than reclassifying its request.
 The existing server composition must supply reviewed charging profiles and its
 completion transport. Missing live qualification remains unavailable; no account,
 profile, deployment or provider call is activated by this implementation pass.

@@ -62,11 +62,17 @@ class LocalCampaignIntake:
             'request': result['request'], 'operation_id': result['run_id'], 'revision': 1,
             'after_message': 0, 'store_id': runtime.drafts.command_store()})
 
-    def read(self, campaign):
+    def read(self, campaign, conversation_id=None):
         runtime, item = self.runtime(campaign)
+        conversations = runtime.planner.conversations.list()
+        if conversation_id is not None and (not isinstance(conversation_id, str) or not re.fullmatch('[0-9a-f]{32}', conversation_id)):
+            raise ValueError('Choose a valid saved conversation.')
+        selected = conversation_id or (conversations[0]['id'] if conversations else item['session_id'])
         try:
-            conversation = runtime.planner.conversations.read(item['session_id'])
+            conversation = runtime.planner.conversations.read(selected)
         except LookupError:
+            if conversation_id is not None:
+                raise
             conversation = None
         run = runtime.planner.read(conversation['latest_run_id']) if conversation and conversation['latest_run_id'] else None
         draft = runtime.drafts.read()
@@ -77,7 +83,8 @@ class LocalCampaignIntake:
             for artifact in draft['preparation_drafts']:
                 if artifact['status'] == 'current':
                     artifact.update(status='stale', stale_reason='A reviewed source changed or was retired.')
-        return {'draft': draft, 'conversation': conversation, 'run': run, 'context_changed': context_changed,
+        return {'draft': draft, 'conversation': conversation, 'conversations': conversations,
+                'initial_session_id': item['session_id'], 'run': run, 'context_changed': context_changed,
                 'initial_request': item if conversation is None else None,
                 'campaigns': self.commands.list(), 'mode': 'offline_text_baseline' if item.get('model', 'simulated') == 'simulated' else 'model_proposal',
                 'model': item.get('model', 'simulated'),
@@ -100,49 +107,68 @@ class LocalCampaignIntake:
             if runtime.drafts.command_store() != data['store_id']:
                 raise PackageConflict('This request belongs to a different store.')
             existing = runtime.planner.read(data['run_id'])
-            if existing['planner']['session_id'] != item['session_id']:
-                raise PermissionError('Resume the original campaign conversation.')
+            session_id = existing['planner']['session_id']
+            runtime.planner.conversations.read(session_id)  # Same actor/workspace/campaign ownership.
             if existing['planner']['settings'].get('foreground'):
                 if foreground is None:
                     raise ProviderError('waiting_for_credentials')
                 foreground.use_run(data['run_id'])
             self.advance(runtime, data['run_id'])
-            return self.read(campaign)
+            return self.read(campaign, session_id)
         fields = {'request','operation_id','revision','after_message','store_id'}
-        if not isinstance(data, dict) or set(data) not in (fields, fields | {'model', 'provider_selection_id'}):
+        provider_fields = fields | {'model', 'provider_selection_id'}
+        if not isinstance(data, dict) or set(data) not in (
+                fields, provider_fields, provider_fields | {'conversation_id'},
+                provider_fields | {'conversation_id', 'conversation_nonce'}):
             raise ValueError('Send an exact working-brief request and its original references.')
         request_text(data['request'])
         if (type(data['revision']) is not int or data['revision'] < 1
                 or type(data['after_message']) is not int or data['after_message'] < 0
-                or not isinstance(data['store_id'], str)):
+                or not isinstance(data['store_id'], str)
+                or not isinstance(data['operation_id'], str) or not re.fullmatch('[0-9a-f]{32}', data['operation_id'])
+                or 'conversation_id' in data and (not isinstance(data['conversation_id'], str)
+                                                   or not re.fullmatch('[0-9a-f]{32}', data['conversation_id']))):
             raise ValueError('Supply current campaign, conversation and store references.')
         runtime, item = self.runtime(campaign)
         runtime = bind(runtime)
         if runtime.drafts.command_store() != data['store_id']:
             raise PackageConflict('This request belongs to a different store. Reload before continuing.')
+        existing = runtime.planner.read(data['operation_id']) if runtime.planner.owns(data['operation_id']) else None
+        session_id = existing['planner']['session_id'] if existing else data.get('conversation_id', item['session_id'])
+        if existing and 'conversation_id' in data and data['conversation_id'] != session_id:
+            raise PackageConflict('Recover this operation in its original conversation.')
+        if 'conversation_nonce' in data:
+            nonce = data['conversation_nonce']
+            if (not isinstance(nonce, str) or not re.fullmatch('[0-9a-f]{32}', nonce)
+                    or session_id != package_fingerprint('working-brief-conversation/v1:'+campaign+':'+nonce)[:32]):
+                raise ValueError('Use a fresh conversation identity bound to this campaign.')
         # The retained conversation column is a context identity for briefs,
         # not a catalog. Brief preparation performs no discovery or catalog write.
         catalog = package_fingerprint({'working_brief': campaign})[:32]
         try:
-            conversation = runtime.planner.conversations.read(item['session_id'])
+            conversation = runtime.planner.conversations.read(session_id)
         except LookupError:
             conversation = None
+        if conversation is None and session_id != item['session_id'] and 'conversation_nonce' not in data:
+            raise ValueError('A new conversation requires its campaign-bound identity.')
         if conversation:
             original = next((m for m in conversation['messages']
                              if m['role'] == 'user' and m['run_id'] == data['operation_id']), None)
             if original:
                 catalog = original['catalog_id']  # Recover pre-upgrade admitted jobs unchanged.
-        permission = 'knowledge' if request_text(data['request']).casefold().startswith('remember ') else 'brief'
+        permission = (existing['planner']['draft_permission'] if existing else
+                      'knowledge' if request_text(data['request']).casefold().startswith('remember ') else 'brief')
         provider = item.get('model') == 'provider'
-        if provider and (foreground is None or set(data) != fields | {'model', 'provider_selection_id'}):
+        if provider and (foreground is None or set(data) not in (
+                provider_fields, provider_fields | {'conversation_id'}, provider_fields | {'conversation_id', 'conversation_nonce'})):
             raise ProviderError('waiting_for_credentials')
         if not provider and (set(data) != fields or foreground is not None and foreground.credential is not None):
             raise ProviderError('invalid_request')
-        run = runtime.planner.start(data['request'], data['model'] if provider else item.get('model', 'simulated'), item['session_id'], data['operation_id'], catalog,
+        run = runtime.planner.start(data['request'], data['model'] if provider else item.get('model', 'simulated'), session_id, data['operation_id'], catalog,
                                     after_message=data['after_message'], draft_permission=permission,
                                     provider_selection_id=data['provider_selection_id'] if provider else None,
                                     expected_revision=data['revision'])
         if provider:
             foreground.use_run(run)
         outcome = self.advance(runtime, run)
-        return {**self.read(campaign), 'run': outcome}
+        return {**self.read(campaign, session_id), 'run': outcome}

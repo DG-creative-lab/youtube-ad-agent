@@ -142,3 +142,37 @@ test('lost model acknowledgement recovers the same campaign turn after reconnect
   expect(after.provider_calls).toBe(2);
   expect(after.counts.campaign_revisions).toBe(before.counts.campaign_revisions);
 });
+
+test('expired connection continues the same campaign through a fresh qualified conversation and retains old history',async ({page,request},info) => {
+  await modelCampaign(page,request);
+  await page.getByRole('button',{name:'Resume saved brief request',exact:true}).click();
+  await expect(page.getByText('Proposed product task:',{exact:false})).toBeVisible();
+  const campaign = new URL(page.url()).searchParams.get('campaign');
+  const original = await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  expect((await (await request.get('/__test/state',{headers})).json()).provider_calls).toBe(2);
+  await request.post('/__test/expire-provider',{headers});
+  await page.getByRole('textbox').fill('Change the clip to 6 seconds.');
+  await page.getByRole('button',{name:'New conversation for this campaign',exact:true}).click();
+  await connectBrief(page);
+  await page.getByRole('button',{name:'Send brief message',exact:true}).click();
+  await expect(page.getByText('Made stale by this correction:',{exact:false})).toBeVisible();
+  const current = await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  expect(current.draft.campaign_id).toBe(original.draft.campaign_id);
+  expect(current.draft.brief.constraints.clip_seconds).toBe(6);
+  expect(current.conversation.id).not.toBe(original.conversation.id);
+  expect(current.conversation.settings.connection_id).not.toBe(original.conversation.settings.connection_id);
+  expect(current.conversations).toHaveLength(2);
+  await page.reload();
+  await expect(page.getByLabel('Saved conversations in this campaign',{exact:true})).toHaveValue(current.conversation.id);
+  await page.getByLabel('Saved conversations in this campaign',{exact:true}).selectOption(original.conversation.id);
+  await expect(page).toHaveURL(new RegExp('conversation='+original.conversation.id));
+  const old = await (await request.get(endpoint+'/'+campaign+'?conversation='+original.conversation.id,{headers})).json();
+  expect(old.conversation).toEqual(original.conversation);
+  expect((await (await request.get('/__test/state',{headers})).json()).provider_calls).toBe(4);
+  await page.getByLabel('Saved conversations in this campaign',{exact:true}).selectOption(current.conversation.id);
+  await expect(page.getByText('Made stale by this correction:',{exact:false})).toBeVisible();
+  const rect = await page.getByRole('button',{name:'Send brief message',exact:true}).boundingBox();
+  expect(rect!.y+rect!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:'test-results/brief-continuation-'+info.project.name+'.png',fullPage:true});
+});

@@ -14,6 +14,7 @@ from campaign_agent.bootstrap.runtime import create_runtime, DEMO_MEDIA_DIR
 from campaign_agent.bootstrap.intake import LocalCampaignIntake
 from campaign_agent.adapters.sqlite_intake import IntakeUnit
 from campaign_agent.domain.errors import PackageConflict
+from campaign_agent.domain.fingerprints import package_fingerprint
 
 
 class CampaignIntakeTests(unittest.TestCase):
@@ -120,6 +121,42 @@ class CampaignIntakeTests(unittest.TestCase):
         self.assertEqual(view['draft']['revision'], 2)
         self.assertEqual(view['conversation']['messages'][0]['catalog_id'], catalog)
         self.assertEqual(self.counts()['planner_jobs'], before['planner_jobs'])
+
+    def test_pre_upgrade_remember_operation_keeps_its_admitted_brief_permission(self):
+        from campaign_agent.adapters.sqlite_planner import SQLitePlannerStore
+        body = self.body | {'request': 'Remember keep narration examples concise.'}
+        append_receipt = IntakeUnit.append_receipt
+        create_job = SQLitePlannerStore.create_job
+        def legacy_receipt(unit, scope, actor, operation, digest, result):
+            legacy = json.loads(result)
+            legacy.pop('model', None)
+            return append_receipt(unit, scope, actor, operation, digest, json.dumps(legacy))
+        def legacy_job(store, run, session, snapshot):
+            legacy = json.loads(snapshot)
+            legacy.pop('brief_intake', None)
+            return create_job(store, run, session, json.dumps(legacy))
+        with patch.object(IntakeUnit, 'append_receipt', new=legacy_receipt):
+            admitted = self.intake.commands.create(body)
+        runtime, _ = self.intake.runtime(admitted['campaign_id'])
+        catalog = runtime.planner.catalogs.register('Prior intake placeholder', [
+            {'video_id': 'BRIEF000001', 'description': 'Authored pre-upgrade context.', 'source': 'synthetic'}])
+        with patch.object(SQLitePlannerStore, 'create_job', new=legacy_job):
+            run = runtime.planner.start(admitted['request'], 'simulated', admitted['session_id'], admitted['run_id'], catalog,
+                after_message=0, draft_permission='brief', expected_revision=1)
+        runtime.planner.resume(run, max_steps=1)
+        original = runtime.planner.read(run)['planner']
+        with closing(sqlite3.connect(self.path)) as db:
+            original_job = db.execute('SELECT snapshot FROM planner_jobs WHERE run_id=?', (run,)).fetchone()[0]
+        recovered = self.intake.create(body)
+        self.assertEqual(recovered['run']['status'], 'ready_for_review')
+        self.assertEqual(recovered['run']['planner']['draft_permission'], 'brief')
+        self.assertEqual(recovered['run']['planner']['settings'], original['settings'])
+        self.assertEqual(self.runtime.knowledge.read()['records'], [])
+        before = self.counts()
+        self.intake.create(body)
+        self.assertEqual(self.counts(), before)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute('SELECT snapshot FROM planner_jobs WHERE run_id=?', (run,)).fetchone()[0], original_job)
 
     def test_explicit_remember_proposes_preference_without_making_it_effective(self):
         view = self.intake.create(self.body)
@@ -366,29 +403,122 @@ class CampaignIntakeTests(unittest.TestCase):
 
 
 class CampaignIntakeHttpTests(unittest.TestCase):
-    setUp = CampaignIntakeTests.setUp
-    def test_actual_handler_auth_origin_shape_replay_and_readback(self):
+    def qualified(self, prefix):
+        key = {'X-OpenRouter-Key': self.provider.metadata.keys[0]}
+        tab = uuid4().hex
+        status, connected = self.call('POST', prefix+'/openrouter/connect',
+            {'operation_id': uuid4().hex, 'tab_id': tab}, **key)
+        self.assertEqual(status, 200, connected)
+        binding = {'connection_id': connected['connection_id'], 'tab_id': tab}
+        _, catalogue = self.call('POST', prefix+'/openrouter/models', binding | {'search': '', 'cursor': None}, **key)
+        status, selected = self.call('POST', prefix+'/openrouter/select', binding | {'operation_id': uuid4().hex,
+            'model_id': 'fixture/tool-model', 'catalogue_revision': catalogue['catalogue_revision'],
+            'profile': 'planner', 'max_run_cost_usd': '0'}, **key)
+        self.assertEqual(status, 200, selected)
+        return key, binding, selected
+
+    def test_expired_connection_can_continue_same_campaign_in_a_fresh_qualified_conversation(self):
+        record = self.runtime.knowledge.command(dict(action='save', id=uuid4().hex, expected_version=0,
+            operation_id=uuid4().hex, store_id=self.body['store_id'], title='Voice product', kind='product_note',
+            text='Generate and play narration for an eight-second clip.', source_url=''))
+        self.runtime.knowledge.command(dict(action='review', id=record['id'], expected_version=1,
+            operation_id=uuid4().hex, store_id=self.body['store_id']))
+        _, admitted = self.call('POST', '/api/campaign/intake', self.body | {'model': 'provider'})
+        prefix = '/api/campaign/intake/' + admitted['draft']['campaign_id']
+        key, binding, selected = self.qualified(prefix)
+        command = dict(request=admitted['initial_request']['request'], operation_id=admitted['initial_request']['run_id'],
+            revision=1, after_message=0, store_id=admitted['store_id'], model=selected['model'],
+            provider_selection_id=selected['selection_id'])
+        status, first = self.call('POST', prefix+'/run', command, **key)
+        self.assertEqual(status, 200, first)
+        original_session = first['conversation']['id']
+        with closing(sqlite3.connect(self.path)) as db:
+            original_job = db.execute('SELECT snapshot FROM planner_jobs WHERE run_id=?', (command['operation_id'],)).fetchone()[0]
+        self.clock[0] += 3601
+        status, expired = self.call('POST', prefix+'/openrouter/connect',
+            {'tab_id': binding['tab_id'], 'resume_connection_id': binding['connection_id'], 'operation_id': uuid4().hex}, **key)
+        self.assertEqual(status, 409, expired)
+        self.assertEqual(expired['code'], 'connection_expired')
+        key, _, fresh = self.qualified(prefix)
+        continuation = command | dict(request='Change the clip to 6 seconds.', operation_id=uuid4().hex,
+            revision=first['draft']['revision'], after_message=first['conversation']['latest_message'],
+            model=fresh['model'], provider_selection_id=fresh['selection_id'])
+        self.assertEqual(self.call('POST', prefix+'/run', continuation, **key)[0], 403)
+        self.assertEqual(len(self.provider.calls), 2)
+        nonce = uuid4().hex
+        new_session = package_fingerprint('working-brief-conversation/v1:'+admitted['draft']['campaign_id']+':'+nonce)[:32]
+        continuation.update(conversation_id=new_session, conversation_nonce=nonce, after_message=0)
+        status, continued = self.call('POST', prefix+'/run', continuation, **key)
+        self.assertEqual(status, 200, continued)
+        self.assertEqual(continued['draft']['campaign_id'], first['draft']['campaign_id'])
+        self.assertEqual(continued['draft']['brief']['constraints']['clip_seconds'], 6)
+        self.assertEqual(continued['conversation']['id'], new_session)
+        self.assertEqual(continued['conversation']['settings']['connection_id'], fresh['connection_id'])
+        self.assertEqual(len(self.provider.calls), 4)
+        status, old = self.call('GET', prefix+'?conversation='+original_session)
+        self.assertEqual(status, 200, old)
+        self.assertEqual(old['conversation'], first['conversation'])
+        self.assertEqual(old['run']['planner']['settings']['selection_id'], selected['selection_id'])
+        self.assertEqual(self.call('GET', prefix)[1]['conversation']['id'], new_session)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute('SELECT snapshot FROM planner_jobs WHERE run_id=?',
+                                       (command['operation_id'],)).fetchone()[0], original_job)
+        self.call('POST', prefix+'/run', continuation, **key)
+        self.assertEqual(len(self.provider.calls), 4)
+        status, resumed = self.call('POST', prefix+'/run', {'run_id': continuation['operation_id'],
+                                                          'store_id': continued['store_id']}, **key)
+        self.assertEqual(status, 200, resumed)
+        self.assertEqual(resumed['conversation']['id'], new_session)
+        retarget = continuation | {'operation_id': command['operation_id']}
+        self.assertEqual(self.call('POST', prefix+'/run', retarget, **key)[0], 409)
+        # Neither an owned foreign conversation nor a reserved initial identity
+        # can be adopted into this campaign before its original conversation runs.
+        other = LocalCampaignIntake(self.runtime).create(self.body | {'operation_id': uuid4().hex})
+        foreign = continuation | {'operation_id': uuid4().hex, 'revision': continued['draft']['revision'],
+                                  'conversation_id': other['conversation']['id']}
+        foreign.pop('conversation_nonce')
+        self.assertEqual(self.call('POST', prefix+'/run', foreign, **key)[0], 403)
+        self.assertEqual(self.call('GET', prefix+'?conversation='+other['conversation']['id'])[0], 403)
+        _, pending = self.call('POST', '/api/campaign/intake', self.body | {'operation_id': uuid4().hex, 'model': 'provider'})
+        reserved = foreign | {'conversation_id': pending['initial_request']['session_id']}
+        self.assertEqual(self.call('POST', prefix+'/run', reserved, **key)[0], 400)
+        self.assertEqual(len(self.provider.calls), 4)
+    def setUp(self):
+        from dataclasses import replace
+        from functools import partial
+        from time import time
+        from campaign_agent.bootstrap.runtime import create_provider_sessions
+        from scripts.placement_review import build_handler
+        from support.brief_provider import BriefProvider
+        CampaignIntakeTests.setUp(self)
+        self.clock = [time()]
+        self.provider = BriefProvider()
+        profiles = tuple(replace(p, expires_at=self.clock[0]+86400) for p in self.provider.metadata.profiles)
+        self.handler = build_handler(False,self.path,operator_token='authored',media_dir=DEMO_MEDIA_DIR,initialize=False,register_catalogs=False,
+            provider_metadata=self.provider.metadata, provider_profiles=profiles,
+            provider_completion_transport=self.provider.transport,
+            provider_sessions_factory=partial(create_provider_sessions, clock=lambda: self.clock[0]))
+
+    def call(self, method, path, body=None, **headers):
         from email.message import Message
         from io import BytesIO
         from types import SimpleNamespace
-        from scripts.placement_review import build_handler
-        from support.brief_provider import BriefProvider
-        provider = BriefProvider()
-        handler = build_handler(False,self.path,operator_token='authored',media_dir=DEMO_MEDIA_DIR,initialize=False,register_catalogs=False,
-            provider_metadata=provider.metadata, provider_profiles=provider.metadata.profiles,
-            provider_completion_transport=provider.transport)
-        def call(method,path,body=None,**headers):
-            request = object.__new__(handler)
-            raw = json.dumps(body).encode() if body is not None else b''
-            request.path,request.rfile = path,BytesIO(raw)
-            request.server = SimpleNamespace(request_origin='http://127.0.0.1:18765',viewer_origin='http://127.0.0.1:18766',viewer_request=False)
-            request.headers = Message()
-            defaults={'Host':'127.0.0.1:18765','X-Local-Operator':'authored','Origin':'http://127.0.0.1:18765',
-                      'X-Placement-Review':'campaign','Content-Type':'application/json','Content-Length':str(len(raw))}
-            for key,value in (defaults | headers).items():request.headers[key]=value
-            responses=[];request.send=lambda status,data,*a,**kw:responses.append((status,data))
-            getattr(request,'do_'+method)()
-            return responses[0]
+        request = object.__new__(self.handler)
+        raw = json.dumps(body).encode() if body is not None else b''
+        request.path, request.rfile = path, BytesIO(raw)
+        request.server = SimpleNamespace(request_origin='http://127.0.0.1:18765',viewer_origin='http://127.0.0.1:18766',viewer_request=False)
+        request.headers = Message()
+        defaults = {'Host':'127.0.0.1:18765','X-Local-Operator':'authored','Origin':'http://127.0.0.1:18765',
+                    'X-Placement-Review':'campaign','Content-Type':'application/json','Content-Length':str(len(raw))}
+        for key, value in (defaults | headers).items(): request.headers[key] = value
+        responses = []
+        request.send = lambda status,data,*a,**kw: responses.append((status,data))
+        with patch('scripts.placement_review.time', new=lambda: self.clock[0]):
+            getattr(request, 'do_'+method)()
+        return responses[0]
+
+    def test_actual_handler_auth_origin_shape_replay_and_readback(self):
+        provider, call = self.provider, self.call
         url='/api/campaign/intake'
         self.assertEqual(call('POST',url,self.body,**{'X-Local-Operator':'wrong'})[0],403)
         self.assertEqual(call('POST',url,self.body,Origin='https://foreign.example')[0],403)

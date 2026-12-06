@@ -38,8 +38,14 @@ a qualified model for that actual campaign, then resume its saved brief request.
 The same conversation supports interpretation, correction and handoff preparation
 without a draft-permission toggle. The existing provider connection, route,
 privacy, budget, expiry/revocation and received-receipt controls remain mandatory.
-The model and budget are pinned to the conversation; changing them requires a
-new campaign. The key stays in active tab memory and clears on page lifecycle or
+The model and budget are pinned to each conversation. **New conversation for this
+campaign** provides fresh account/model qualification after connection expiry or
+a deliberate model change, while retaining the same campaign and current brief.
+Saved conversations remain selectable; opening history performs no inference.
+New conversation identities are bound to the campaign and a fresh nonce rather
+than claiming another campaign's existing or reserved conversation identity.
+Credential metadata is separate per conversation; the original conversation keeps
+its existing metadata namespace for compatibility. The key stays in active tab memory and clears on page lifecycle or
 scope changes. Reload can read history without it; inference/recovery uses the
 original connection rather than another campaign's account or an environment key.
 
@@ -99,6 +105,10 @@ Creation receipts now also retain the preparation choice in their existing JSON;
 there is no new schema migration. Earlier receipts without it remain offline.
 Old admitted jobs retain their original context/catalog binding when recovered;
 new brief runs use a context identity without creating a placeholder video catalog.
+Operation replay also recovers its admitted draft permission and conversation from
+the saved run. The Remember-prefix rule applies only to new operations. A freshly
+qualified conversation never retargets an older operation to a new connection,
+model, budget or permission. Historical run settings remain unchanged.
 Working briefs
 cannot approve/export a package, publish a comparison or authorize setup. Legacy
 package editing cannot silently change a working brief through a second writer.

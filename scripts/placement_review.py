@@ -786,15 +786,20 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 if not self.check_operator():
                     return
                 try:
-                    if intake is None or url.query:
+                    query = parse_qs(url.query, keep_blank_values=True)
+                    if (intake is None or set(query) - {'conversation'}
+                            or 'conversation' in query and (len(query['conversation']) != 1
+                                or re.fullmatch('[0-9a-f]{32}', query['conversation'][0]) is None)):
                         raise LookupError('Working-brief intake is unavailable.')
                     if url.path == '/api/campaign/intake':
+                        if query:
+                            raise LookupError('Choose a campaign before opening its conversation.')
                         result = {'campaigns': intake.commands.list()}
                     else:
                         match = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})', url.path)
                         if match is None:
                             raise LookupError('Working campaign unavailable.')
-                        result = intake.read(match[1])
+                        result = intake.read(match[1], query['conversation'][0] if 'conversation' in query else None)
                 except PermissionError:
                     self.send(403, {'error': 'Working-brief access is unavailable.'})
                 except LookupError as error:
