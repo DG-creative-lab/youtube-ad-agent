@@ -15,6 +15,9 @@ and a product-task handoff draft. A correction marks the previous handoff stale 
 names it in the reply. “Prepare those drafts again” prepares a new internal handoff
 from the current brief. Earlier versions retain their original values. Saved
 campaign conversations are reopenable; selecting one makes no inference request.
+Preparing without a product task repeats the clarification without saving a new
+brief revision or handoff. Legacy comparison-brief creation rejects these working
+campaigns before writing, preserving their task, handoffs and delivery restrictions.
 
 The offline baseline preserves the supplied task wording and extracts explicitly
 written numeric seconds. It asks for the product task when a bare request provides

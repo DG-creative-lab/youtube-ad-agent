@@ -64,6 +64,46 @@ class CampaignIntakeTests(unittest.TestCase):
         self.assertEqual(clarified['draft']['campaign_id'], view['draft']['campaign_id'])
         self.assertEqual(clarified['draft']['brief']['constraints']['clip_seconds'], 8)
 
+    def test_prepare_without_task_keeps_clarification_and_no_handoff_after_reopen(self):
+        view = self.intake.create(self.body | {'request': 'Prepare a campaign'})
+        original = view['draft']
+        revisions = self.counts()['campaign_revisions']
+        for request in ('Prepare those drafts again.', 'Prepare the handoff', 'Prepare draft', 'Prepare a draft'):
+            with self.subTest(request=request):
+                view = self.message(view, request)
+                self.assertEqual(view['run']['status'], 'needs_input')
+                self.assertIn('What product task', view['conversation']['messages'][-1]['content'])
+                self.assertEqual(view['draft'], original)
+                self.assertEqual(self.counts()['campaign_revisions'], revisions)
+                self.intake = LocalCampaignIntake(create_runtime(self.path, media_dir=DEMO_MEDIA_DIR))
+                view = self.intake.read(original['campaign_id'])
+                self.assertEqual(view['draft'], original)
+                self.assertEqual(view['draft']['preparation_drafts'], [])
+        clarified = self.message(view, 'Generate and play narration for an 8 second clip.')
+        prepared = self.message(clarified, 'Prepare those drafts again.')
+        self.assertEqual(prepared['run']['status'], 'ready_for_review')
+        self.assertEqual([d['status'] for d in prepared['draft']['preparation_drafts']], ['superseded', 'current'])
+        self.assertEqual(prepared['draft']['preparation_drafts'][-1]['task'], clarified['draft']['brief']['task'])
+
+    def test_legacy_start_brief_cannot_replace_intake_snapshot_or_remove_restrictions(self):
+        view = self.intake.create(self.body)
+        campaign, revision = view['draft']['campaign_id'], view['draft']['revision']
+        runtime, _ = self.intake.runtime(campaign)
+        review = runtime.drafts.review_package(campaign, revision)
+        before = self.counts()
+        with self.assertRaisesRegex(PackageConflict, 'working brief'):
+            runtime.drafts.start_brief(campaign, revision, review['fingerprint'],
+                title='Replacement comparison', goal='Compare narration.', context='video-editing')
+        self.assertEqual(self.counts(), before)
+        reopened = LocalCampaignIntake(create_runtime(self.path, media_dir=DEMO_MEDIA_DIR))
+        self.assertEqual(reopened.read(campaign)['draft'], view['draft'])
+        runtime, _ = reopened.runtime(campaign)
+        self.assertEqual(runtime.drafts.read(revision), view['draft'])
+        with self.assertRaises(PackageConflict):
+            runtime.drafts.approve_package(campaign, revision, review['fingerprint'])
+        with self.assertRaises(PackageConflict):
+            runtime.drafts.export_setup(campaign, revision, review['fingerprint'])
+
     def test_receipt_failure_rolls_back_ownership_and_snapshot_before_retry(self):
         before = self.counts()
         with patch.object(IntakeUnit,'append_receipt',side_effect=RuntimeError('interrupted receipt')):

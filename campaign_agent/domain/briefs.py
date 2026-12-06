@@ -63,7 +63,7 @@ def revise(snapshot, request, knowledge, operation):
         raise ValueError('This campaign does not use conversational brief intake.')
     prepare = request.casefold().rstrip('.!?') in {'prepare draft', 'prepare a draft', 'prepare those drafts again', 'prepare the handoff'}
     brief = deepcopy(snapshot['brief']) if prepare else offline_proposal(request, snapshot['brief'], knowledge)
-    if brief is None:
+    if brief is None or not brief.get('task', '').strip():
         return None, []
     saved = deepcopy(snapshot)
     saved['revision'] += 1

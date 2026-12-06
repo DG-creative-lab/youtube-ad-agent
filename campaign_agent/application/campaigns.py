@@ -440,6 +440,8 @@ class CampaignDrafts:
             if review["current_revision"] != revision or review["fingerprint"] != fingerprint:
                 raise PackageConflict("The package has changed. Load and review the latest draft.")
             current = self.read_from(records)
+            if current['brief'].get('schema') == BRIEF_SCHEMA:
+                raise PackageConflict('Edit this working brief through its original conversation command.')
             saved = {
                 "campaign_id": campaign_id, "revision": revision + 1, "policy": POLICY,
                 "brief": {**BRIEF, "id": self._new_id(), "title": title.strip(), "goal": goal.strip(),
