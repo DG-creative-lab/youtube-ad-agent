@@ -7,6 +7,7 @@ import {activityFailureStatus} from "./activity-status";
 import {AgentActivity} from "./AgentActivity";
 import type {Run, RunResult} from "./AgentActivity";
 import type {DraftPermission} from "./AgentComposer";
+import {CampaignIntakeChat} from "./CampaignIntakeChat";
 import {CampaignChat} from "./CampaignChat";
 import {CampaignLearning, LearningLinks} from "./CampaignLearning";
 import {KnowledgeBase} from "./KnowledgeBase";
@@ -45,6 +46,7 @@ type Draft = {
 
 type Mode = {
   commandStore: string;
+  intakeAvailable?: boolean;
   knowledgeAvailable?: boolean;
   learningAvailable?: boolean;
   previewScope?: string;
@@ -69,8 +71,8 @@ type Preparation = {kind: "placement_request"; request: string; model: string; s
 const runKey = "campaign-planner:last-run";
 const pendingStartKey = "campaign-planner:pending-start";
 const operatorKey = "placement-review:operator";
-type Page = "/" | "/campaign" | "/knowledge" | "/learning";
-const currentPage = (): Page => location.pathname === "/learning" ? "/learning" : location.pathname === "/knowledge" ? "/knowledge" : location.pathname === "/campaign" ? "/campaign" : "/";
+type Page = "/" | "/brief" | "/campaign" | "/knowledge" | "/learning";
+const currentPage = (): Page => location.pathname === "/brief" ? "/brief" : location.pathname === "/learning" ? "/learning" : location.pathname === "/knowledge" ? "/knowledge" : location.pathname === "/campaign" ? "/campaign" : "/";
 const token = new URLSearchParams(location.hash.slice(1)).get("operator");
 if (token) {
   sessionStorage.setItem(operatorKey, token);
@@ -141,7 +143,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    document.title = `${page === "/learning" ? "Learning" : page === "/knowledge" ? "Knowledge base" : page === "/" ? "New request" : "Campaign workspace"} · DG Creative Lab`;
+    document.title = `${page === "/brief" ? "Campaign brief" : page === "/learning" ? "Learning" : page === "/knowledge" ? "Knowledge base" : page === "/" ? "New request" : "Campaign workspace"} · DG Creative Lab`;
     document.getElementById("page-heading")?.focus();
   }, [page]);
 
@@ -573,7 +575,7 @@ function App() {
   }
 
   return (
-    <div className={`app${navCollapsed ? " nav-collapsed" : ""}`}>
+    <div className={`app${page === "/brief" ? " intake-app" : ""}${navCollapsed ? " nav-collapsed" : ""}`}>
       <a className="skip-link" href="#workspace-main">Skip to workspace</a>
       <aside className="rail">
         <a className="brand-identity" href="/" onClick={event => follow(event, "/")} aria-label="DG Creative Lab by Dessi Georgieva">
@@ -590,6 +592,7 @@ function App() {
             if (!busy && !packageAction) {newConversation(); navigate("/");}
           }}
              aria-current={home ? "page" : undefined}><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> New request</a>
+          {mode?.intakeAvailable && <a href="/brief" onClick={event => follow(event, "/brief")} aria-current={page === "/brief" ? "page" : undefined}>Campaign briefs</a>}
           <a href="/campaign" onClick={event => follow(event, "/campaign")}
              aria-current={page === "/campaign" ? "page" : undefined}><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-4 9 4-9 4ZM3 12l9 4 9-4M3 17l9 4 9-4" /></svg>Campaign</a>
           {mode?.learningAvailable && <a href="/learning" onClick={event => follow(event, "/learning")} aria-current={page === "/learning" ? "page" : undefined}>Learning</a>}
@@ -620,10 +623,10 @@ function App() {
       </aside>
       <main id="workspace-main" tabIndex={-1}>
         <div className="topline">
-          <span>Workspace <span className="crumb-separator" aria-hidden="true">›</span> {page === "/learning" ? "Learning" : page === "/knowledge" ? "Knowledge base" : home ? "New request" : "Campaign"}</span>
+          <span>Workspace <span className="crumb-separator" aria-hidden="true">›</span> {page === "/brief" ? "Campaign brief" : page === "/learning" ? "Learning" : page === "/knowledge" ? "Knowledge base" : home ? "New request" : "Campaign"}</span>
           {mode && <span className="mode">{mode.previewScope ? "Protected demo" : mode.workspace ? "Offline access fixture" : mode.live ? "Live catalog" : mode.googleAdsReporting ? "Local workspace" : "Local demo"}</span>}
         </div>
-        {page === "/learning" ? (mode?.learningAvailable ? <CampaignLearning key={`${mode.commandStore}:${learningFinding}`} store={mode.commandStore} disabled={busy || !!packageAction || storeMismatch} request={request} onBlocked={reviewGuard} onRefresh={loadLatest} initialFinding={learningFinding || undefined} /> : <div className="knowledge-page"><h1 id="page-heading" tabIndex={-1}>Learning</h1><p>{mode ? "Learning is unavailable in this mode." : "Loading the workspace…"}</p></div>) : page === "/knowledge" ? (mode && mode.knowledgeAvailable ? <KnowledgeBase key={mode.commandStore} store={mode.commandStore} disabled={busy || !!packageAction || storeMismatch} request={request} onBlocked={reviewGuard} /> : <div className="knowledge-page"><h1 id="page-heading" tabIndex={-1}>Knowledge base</h1><p>{mode ? "Knowledge is unavailable in this mode." : "Loading the workspace…"}</p></div>) : home ? (
+        {page === "/brief" ? (mode?.intakeAvailable ? <CampaignIntakeChat key={mode.commandStore} sourceStore={mode.commandStore} request={request} /> : <p>{mode ? "Working-brief intake is unavailable in this mode." : "Loading the working-brief conversation…"}</p>) : page === "/learning" ? (mode?.learningAvailable ? <CampaignLearning key={`${mode.commandStore}:${learningFinding}`} store={mode.commandStore} disabled={busy || !!packageAction || storeMismatch} request={request} onBlocked={reviewGuard} onRefresh={loadLatest} initialFinding={learningFinding || undefined} /> : <div className="knowledge-page"><h1 id="page-heading" tabIndex={-1}>Learning</h1><p>{mode ? "Learning is unavailable in this mode." : "Loading the workspace…"}</p></div>) : page === "/knowledge" ? (mode && mode.knowledgeAvailable ? <KnowledgeBase key={mode.commandStore} store={mode.commandStore} disabled={busy || !!packageAction || storeMismatch} request={request} onBlocked={reviewGuard} /> : <div className="knowledge-page"><h1 id="page-heading" tabIndex={-1}>Knowledge base</h1><p>{mode ? "Knowledge is unavailable in this mode." : "Loading the workspace…"}</p></div>) : home ? (
           <div className="home">
             <section className="intake" aria-labelledby="page-heading">
               <h1 id="page-heading" tabIndex={-1}>What would you like to prepare?</h1>

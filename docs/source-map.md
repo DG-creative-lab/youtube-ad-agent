@@ -1,5 +1,18 @@
 # Source-code map
 
+[Conversational campaign intake](conversational-campaign-intake.md) uses
+`application/intake.py` for admission/current target authority, `ports/intake.py`
+and `adapters/sqlite_intake.py` for atomic native ownership/revision/receipt creation,
+and additive migration 10 in `adapters/sqlite_intake_schema.py` with the retained
+registry mirror. `domain/briefs.py` owns working-brief values and dependency lineage.
+`bootstrap/intake.py` explicitly composes local-only commands with the existing
+native planner/conversation runner; it installs no provider. The planner's new
+offline-only save tool calls `CampaignDrafts.save_brief_from` in its existing final
+turn transaction. `CampaignIntakeChat.tsx` owns the `/brief` view and retained request
+recovery, reached from local navigation. Tests live in `test_campaign_intake.py`
+and `web/planner/tests/browser/intake.spec.ts`. Hosted/project support is not claimed.
+
+
 [Campaign Learning](campaign-learning.md) is owned by
 `application/learning_review.py`, composed in `bootstrap/runtime.py`. It uses
 `InstructionFindings` and the typed evidence storage boundary; draft preparation

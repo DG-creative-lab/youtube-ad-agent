@@ -160,6 +160,12 @@
     "scripts/prepare_viewer_media.py": "developer_tool",
     "scripts/product_storage.py": "inbound",
     "scripts/rehearse_task_measurement.py": "support",
-    "scripts/youtube_contextual_fixture.py": "support"
+    "scripts/youtube_contextual_fixture.py": "support",
+    "campaign_agent/domain/briefs.py": "domain",
+    "campaign_agent/ports/intake.py": "port",
+    "campaign_agent/application/intake.py": "application",
+    "campaign_agent/adapters/sqlite_intake.py": "outbound",
+    "campaign_agent/adapters/sqlite_intake_schema.py": "outbound",
+    "campaign_agent/bootstrap/intake.py": "bootstrap"
   }
 }

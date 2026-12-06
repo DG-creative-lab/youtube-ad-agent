@@ -1,5 +1,16 @@
 # Campaign agent build plan
 
+## Conversational working campaign · #56 v1
+
+The next local increment is the [working-campaign intake](conversational-campaign-intake.md):
+create a distinct campaign from pasted text, save/reopen its existing-runner
+conversation, pin reviewed Knowledge and stale the handoff after a material
+correction. Additive migration 10 reuses native ownership/revisions and turn receipts.
+The transparent offline baseline preserves task wording and numeric-second
+constraints; genuine interpretation, attachments, hosted admission and delivery
+remain unavailable. Direct checks and independent acceptance are separate.
+
+
 ## Current-campaign Learning review · #135
 
 PR #152 was human-merged at `d882df8194b6d9b3519a5b160ae94663d54fa27f`.

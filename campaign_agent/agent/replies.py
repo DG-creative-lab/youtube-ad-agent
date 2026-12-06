@@ -2,7 +2,7 @@
 
 REPLY_VERSION = 1
 TOPICS = ('campaign_summary', 'capabilities', 'approval_and_launch', 'performance_review', 'experiment_review')
-WORKFLOW_CODES = ('knowledge_proposed', 'knowledge_not_authorized', 'approval_required', 'waiting_for_evidence', 'correction_required', 'comparison_fixed',
+WORKFLOW_CODES = ('brief_saved', 'brief_question', 'knowledge_proposed', 'knowledge_not_authorized', 'approval_required', 'waiting_for_evidence', 'correction_required', 'comparison_fixed',
                   'instruction_test_prepared', 'review_refresh_required', 'experiment_review_required',
                   'instruction_draft_not_authorized', 'placement_draft_not_authorized',
                   'experiment_unavailable', 'experiment_waiting', 'experiment_followup_prepared', 'experiment_refresh_required',
@@ -48,7 +48,9 @@ def capability_message(catalogue):
 def reply(topic, draft, *, approved=False, capabilities=None):
     if topic == 'campaign_summary':
         text = f"Revision {draft['revision']} has {len(draft['placements'])} saved placements. "
-        text += 'You can ask me to find more placements for video editing or audiobook production.'
+        text += ('Working brief: ' + draft['brief']['task'] + ' First-use goal remains proposed.'
+                 if draft['brief'].get('schema') == 'campaign-brief/v1'
+                 else 'You can ask me to find more placements for video editing or audiobook production.')
     elif topic == 'capabilities':
         if capabilities is None:
             raise ValueError('Current scoped capabilities are required.')

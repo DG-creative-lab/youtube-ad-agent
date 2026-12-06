@@ -44,7 +44,7 @@ with TemporaryDirectory(prefix='campaign-review-browser-') as temp:
                     with closing(sqlite3.connect(server.path)) as db:
                         data=json.loads(db.execute('SELECT snapshot FROM campaign_revisions ORDER BY revision DESC LIMIT 1').fetchone()[0])
                         counts={t:db.execute('SELECT COUNT(*) FROM '+t).fetchone()[0] for t in (
-                            'campaign_learning_decisions','instruction_findings','instruction_test_evidence_snapshots','instruction_test_assignments','viewer_events','workspace_knowledge','workspace_knowledge_commands','campaign_revisions','campaign_edit_commands','package_approval_commands','package_approval_grants','package_approval_revocations','agent_runs')}
+                            'campaign_intake_commands','campaign_learning_decisions','instruction_findings','instruction_test_evidence_snapshots','instruction_test_assignments','viewer_events','workspace_knowledge','workspace_knowledge_commands','campaign_revisions','campaign_edit_commands','package_approval_commands','package_approval_grants','package_approval_revocations','agent_runs')}
                     self.send(200,{'draft':data,'counts':counts});return
                 super().do_GET()
             def do_POST(self):
