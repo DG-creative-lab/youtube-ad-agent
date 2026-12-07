@@ -1,14 +1,20 @@
 # Campaign agent build plan
 
-## Conversational working campaign · #56 v1
+## Stage 1 conversational campaign · #56
 
-The next local increment is the [working-campaign intake](conversational-campaign-intake.md):
+PR #158 was human-merged at `5b4061d6392d35744372492037077f271f749267`.
+The [completion contract](stage-one-completion.md) extends that
+[working-campaign intake](conversational-campaign-intake.md):
 create a distinct campaign from pasted text, save/reopen its existing-runner
 conversation, pin reviewed Knowledge and stale the handoff after a material
 correction. Additive migration 10 reuses native ownership/revisions and turn receipts.
-The transparent offline baseline preserves task wording and numeric-second
-constraints; genuine interpretation, attachments, hosted admission and delivery
-remain unavailable. Direct checks and independent acceptance are separate.
+The keyless baseline remains labelled. The candidate adds grounded model proposals
+through the existing qualified foreground path, campaign-bound browser account
+controls, explicit preference proposals, and compatibility with admitted old jobs.
+No new runner or migration is introduced. Real dispatch requires an explicitly
+configured qualified server composition; integration checks use authored replies.
+Genuine model quality, attachments, hosted admission and delivery remain separate.
+Direct checks and independent acceptance are separate.
 
 
 ## Current-campaign Learning review · #135

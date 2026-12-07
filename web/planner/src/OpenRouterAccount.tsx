@@ -1,7 +1,7 @@
-import {useEffect, useRef, useState, useSyncExternalStore} from "react";
+import {useEffect, useId, useRef, useState, useSyncExternalStore} from "react";
 import {OpenRouterModels} from "./OpenRouterModels";
-import type {Selection} from "./openrouter-session";
-import {openrouter} from "./openrouter-session";
+import type {Selection, OpenRouterSession, Budget} from "./openrouter-session";
+import {openrouter as defaultSession} from "./openrouter-session";
 
 type Props = {
   ready: boolean;
@@ -9,9 +9,14 @@ type Props = {
   selectionBusy: boolean;
   onModelSettings: () => void;
   onModelSelect: (selection: Selection) => void;
+  session?: OpenRouterSession;
+  defaultBudget?: Budget;
+  settingsDescription?: string;
 };
 
-export function OpenRouterAccount({onChange, ready, selectionBusy, onModelSettings, onModelSelect}: Props) {
+export function OpenRouterAccount({onChange, ready, selectionBusy, onModelSettings, onModelSelect,
+  session: openrouter = defaultSession, defaultBudget, settingsDescription}: Props) {
+  const id = useId();
   const account = useSyncExternalStore(openrouter.subscribe, openrouter.snapshot);
   const dialog = useRef<HTMLDialogElement>(null);
   const generation = useRef(0);
@@ -32,8 +37,8 @@ export function OpenRouterAccount({onChange, ready, selectionBusy, onModelSettin
     <button className="account-trigger" type="button" disabled={!ready} onClick={() => {setError(""); setReplace(false); setOpened(true); dialog.current?.showModal();}}>
       OpenRouter <span>{account.state === "connected" ? "Connected" : account.connectionId ? "Reconnect to resume" : "Connect account"}</span>
     </button>
-    <dialog ref={dialog} className="openrouter-account" aria-labelledby="openrouter-account-title" onClose={() => {setOpened(false); if (input.current) input.current.value = "";}}>
-      <div className="account-heading"><h2 id="openrouter-account-title">OpenRouter account</h2>
+    <dialog ref={dialog} className="openrouter-account" aria-labelledby={id+"-account-title"} onClose={() => {setOpened(false); if (input.current) input.current.value = "";}}>
+      <div className="account-heading"><h2 id={id+"-account-title"}>OpenRouter account</h2>
         <button type="button" autoFocus aria-label="Close OpenRouter account" onClick={() => dialog.current?.close()}>×</button></div>
       <p>Connect your OpenRouter key to choose a model and talk to the campaign agent.</p>
       <p className="revision">The selected campaign context is sent to OpenRouter and the inference provider. No-training routing; safety retention may apply. This is not a zero-retention or residency promise.</p>
@@ -47,8 +52,8 @@ export function OpenRouterAccount({onChange, ready, selectionBusy, onModelSettin
         onChange(replace || !account.connectionId);
         void openrouter.connect(input.current, replace).then(() => {if (attempt === generation.current) setReplace(false);}).catch(failure => {if (attempt === generation.current) setError(failure.message);});
       }}>
-        <label htmlFor="openrouter-key">{replace ? "Replacement OpenRouter key" : account.connectionId ? "Original OpenRouter key" : "OpenRouter key"}</label>
-        <input ref={input} id="openrouter-key" type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={512} disabled={pending} required />
+        <label htmlFor={id+"-key"}>{replace ? "Replacement OpenRouter key" : account.connectionId ? "Original OpenRouter key" : "OpenRouter key"}</label>
+        <input ref={input} id={id+"-key"} type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={512} disabled={pending} required />
         <p className="revision">Held only in this tab's active memory. The field clears immediately on submit. Use a provider spend limit as well as the app's local budget.</p>
         <button disabled={pending}>{pending ? "Connecting…" : replace ? "Replace key and connect" : account.connectionId ? "Reconnect original key" : "Connect OpenRouter"}</button>
       </form>}
@@ -62,6 +67,7 @@ export function OpenRouterAccount({onChange, ready, selectionBusy, onModelSettin
       }}>Disconnect</button>}
       {error && <p className="error" role="alert">{error}</p>}
       {opened && account.state === "connected" && !replace && <OpenRouterModels disabled={selectionBusy}
+        session={openrouter} defaultBudget={defaultBudget} settingsDescription={settingsDescription}
         onSettingsChange={onModelSettings} onSelect={onModelSelect} />}
       <p className="revision">Disconnect, replacement, expiry, sign-out or a workspace change clears the active key. Already sent requests may still complete; saved usage and history remain available.</p>
     </dialog>

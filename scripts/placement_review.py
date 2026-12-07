@@ -275,8 +275,10 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
         def post_intake(self):
             if not self.check_operator():
                 return
+            scoped = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})(?:/(run|openrouter/[a-z]+))?', self.path)
+            credential_route = scoped is not None and scoped[2] is not None
             if (self.headers.get('Origin') != self.request_origin or self.headers.get('X-Placement-Review') != 'campaign'
-                    or self.headers.get('X-OpenRouter-Key') is not None):
+                    or self.headers.get('X-OpenRouter-Key') is not None and not credential_route):
                 self.send(403, {'error': 'Use the local working-brief conversation without credential headers.'})
                 return
             try:
@@ -289,19 +291,39 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 if self.path == '/api/campaign/intake':
                     result = intake.create(data)
                 else:
-                    match = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})', self.path)
-                    if match is None:
+                    if scoped is None:
                         raise LookupError('Working campaign unavailable.')
-                    result = intake.message(match[1], data)
+                    campaign, action = scoped[1], scoped[2]
+                    if action is None:
+                        result = intake.message(campaign, data)
+                    else:
+                        runtime, _ = intake.runtime(campaign)
+                        values = self.headers.get_all('X-OpenRouter-Key', [])
+                        context = ProviderContext(runtime.operator.id, runtime.drafts.context, campaign,
+                            hashlib.sha256(operator_token.encode()).hexdigest(), time()+3600,
+                            {'method': 'POST', 'path': self.path, 'query': {}, 'body': data},
+                            lambda: runtime.operator.require_brand(runtime.drafts.context.scope))
+                        if action.startswith('openrouter/'):
+                            result = providers.command(action.removeprefix('openrouter/'), data, values, context, runtime.drafts.access)
+                        else:
+                            from campaign_agent.foreground_inference import ForegroundInference
+                            foreground = ForegroundInference(providers, context, runtime.drafts.access, values,
+                                                             completion_transport=provider_completion_transport)
+                            try:
+                                result = intake.message(campaign, data, foreground=foreground)
+                            finally:
+                                foreground.close()
             except PackageConflict as error:
                 self.send(409, {'error': str(error)})
-            except (AccessUnavailable, StorageError, sqlite3.Error, OSError):
-                self.send(503, {'error': 'Working-brief storage or current authority is unavailable. Recover the original request.'})
             except PermissionError:
                 self.send(403, {'error': 'Working-brief access is unavailable.'})
+            except (AccessUnavailable, StorageError, sqlite3.Error, OSError):
+                self.send(503, {'error': 'Working-brief storage or current authority is unavailable. Recover the original request.'})
             except LookupError as error:
                 self.send(404, {'error': str(error)})
-            except (ValueError, ProviderError, TypeError, RecursionError) as error:
+            except ProviderError as error:
+                self.send(error.status, error.response())
+            except (ValueError, TypeError, RecursionError) as error:
                 self.send(400, {'error': str(error)})
             except ReviewInferenceError:
                 self.send(409, {'error': 'The original preparation needs recovery. No new inference request was made.'})
@@ -764,15 +786,20 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 if not self.check_operator():
                     return
                 try:
-                    if intake is None or url.query:
+                    query = parse_qs(url.query, keep_blank_values=True)
+                    if (intake is None or set(query) - {'conversation'}
+                            or 'conversation' in query and (len(query['conversation']) != 1
+                                or re.fullmatch('[0-9a-f]{32}', query['conversation'][0]) is None)):
                         raise LookupError('Working-brief intake is unavailable.')
                     if url.path == '/api/campaign/intake':
+                        if query:
+                            raise LookupError('Choose a campaign before opening its conversation.')
                         result = {'campaigns': intake.commands.list()}
                     else:
                         match = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})', url.path)
                         if match is None:
                             raise LookupError('Working campaign unavailable.')
-                        result = intake.read(match[1])
+                        result = intake.read(match[1], query['conversation'][0] if 'conversation' in query else None)
                 except PermissionError:
                     self.send(403, {'error': 'Working-brief access is unavailable.'})
                 except LookupError as error:

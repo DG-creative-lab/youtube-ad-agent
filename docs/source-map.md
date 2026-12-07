@@ -6,11 +6,15 @@ and `adapters/sqlite_intake.py` for atomic native ownership/revision/receipt cre
 and additive migration 10 in `adapters/sqlite_intake_schema.py` with the retained
 registry mirror. `domain/briefs.py` owns working-brief values and dependency lineage.
 `bootstrap/intake.py` explicitly composes local-only commands with the existing
-native planner/conversation runner; it installs no provider. The planner's new
-offline-only save tool calls `CampaignDrafts.save_brief_from` in its existing final
-turn transaction. `CampaignIntakeChat.tsx` owns the `/brief` view and retained request
+native planner/conversation runner. `agent/brief_models.py` defines the separate
+brief prompt/tool contract; `OpenRouterBriefPlanner` reuses the existing transport
+and foreground admission. The brief save/prepare tools call
+`CampaignDrafts.save_brief_from` in its existing final turn transaction.
+`CampaignIntakeChat.tsx` owns the `/brief` view and retained request
 recovery, reached from local navigation. Tests live in `test_campaign_intake.py`
-and `web/planner/tests/browser/intake.spec.ts`. Hosted/project support is not claimed.
+and `web/planner/tests/browser/intake.spec.ts`. `intake-session.ts` scopes reused
+account/model components and credential transport to one working campaign/store.
+Hosted/project support and live route qualification are not claimed.
 
 
 [Campaign Learning](campaign-learning.md) is owned by

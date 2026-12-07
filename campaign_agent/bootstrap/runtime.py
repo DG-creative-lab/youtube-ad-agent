@@ -12,7 +12,7 @@ from campaign_agent.adapters.catalogue_cache import CatalogueCache
 from campaign_agent.adapters.local_access import LocalDemoAccess, RestoreBoundApprovalAuthority
 from campaign_agent.adapters.local_media import BoundLocalMedia, LocalMedia
 from campaign_agent.adapters.openrouter_instructions import OpenRouterInstructions
-from campaign_agent.adapters.openrouter_reviews import OpenRouterPlanner, OpenRouterReviews
+from campaign_agent.adapters.openrouter_reviews import OpenRouterPlanner, OpenRouterReviews, OpenRouterBriefPlanner
 from campaign_agent.adapters.simulated_setup import SimulatedCampaignSetup
 from campaign_agent.adapters.sqlite_access import SQLiteCampaignAccessReader
 from campaign_agent.adapters.sqlite_agent_runs import SQLiteAgentRunStorage
@@ -181,7 +181,7 @@ def create_runtime(path=DEFAULT_DRAFT_PATH, operator=LOCAL_OPERATOR, model=None,
                    reporting=None, planner_model=None, instruction_reviewer=None, instruction_drafter=None,
                    demo_scenario=None, context=LOCAL_CONTEXT, campaign_id=None, access=None, examples=None,
                    viewer_links=None, web=False, initialize=True, setup_provider=None,
-                   approval_authority=None, approval_clock=time) -> AgentRuntime:
+                   approval_authority=None, approval_clock=time, brief_mode=False) -> AgentRuntime:
     demo_report = None
     if demo_scenario is not None:
         if demo_scenario not in demo_delivery.SCENARIOS or reporting is not None:
@@ -213,7 +213,11 @@ def create_runtime(path=DEFAULT_DRAFT_PATH, operator=LOCAL_OPERATOR, model=None,
         reviewer=reviewer, drafter=drafter, demo_catalog=DEMO_CATALOG, web=web,
         run_storage=SQLiteAgentRunStorage(path), new_run_id=lambda: uuid4().hex,
     )
-    remote = (OpenRouterPlanner(main_models, transport=main_transport, request_body=planner_request_body)
+    if brief_mode:
+        from campaign_agent.agent.brief_models import brief_request_body
+    remote = ((OpenRouterBriefPlanner if brief_mode else OpenRouterPlanner)(
+                  main_models, transport=main_transport,
+                  request_body=brief_request_body if brief_mode else planner_request_body)
               if planner_model is None else planner_model)
     runtime.learning = CampaignLearning(runtime.instruction_findings)
     runtime.knowledge = WorkspaceKnowledge(drafts, SQLiteKnowledgeStorage(path))

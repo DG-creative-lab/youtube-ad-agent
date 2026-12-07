@@ -72,3 +72,164 @@ test('IME confirmation never submits a partially composed brief',async ({page,re
   await page.getByRole('button',{name:'Send brief message'}).click();
   await expect(page).toHaveURL(/campaign=campaign-/);
 });
+
+async function reviewedProduct(request: any) {
+  const proof = {...headers, Origin:'http://127.0.0.1:18769', 'X-Placement-Review':'campaign'};
+  const mode = await (await request.get('/api/mode',{headers})).json();
+  const id = crypto.randomUUID().replaceAll('-','');
+  const response = await request.post('/api/knowledge',{headers:proof,data:{action:'save',id,expected_version:0,
+    operation_id:crypto.randomUUID().replaceAll('-',''),store_id:mode.commandStore,
+    title:'Authored voice product',kind:'product_note',text:'Generate and play narration for an eight-second clip.',source_url:''}});
+  expect(response.ok()).toBe(true);
+  const reviewed = await request.post('/api/knowledge',{headers:proof,data:{action:'review',id,expected_version:1,
+    operation_id:crypto.randomUUID().replaceAll('-',''),store_id:mode.commandStore}});
+  expect(reviewed.ok()).toBe(true);
+}
+async function connectBrief(page: any, reconnect = false) {
+  await page.locator('.intake-page').getByRole('button',{name:/^OpenRouter /}).click();
+  const dialog = page.locator('.intake-page dialog');
+  await dialog.getByLabel(reconnect ? 'Original OpenRouter key' : 'OpenRouter key',{exact:true}).fill('fixture-openrouter-a-key-not-a-real-secret');
+  await dialog.getByRole('button',{name:reconnect ? 'Reconnect original key' : 'Connect OpenRouter',exact:true}).click();
+  if (!reconnect) await dialog.getByRole('button',{name:'Use Authored tool model',exact:true}).click();
+  await expect(dialog.getByText('Connected in this tab',{exact:true})).toBeVisible();
+  await dialog.getByRole('button',{name:'Close OpenRouter account',exact:true}).click();
+}
+async function modelCampaign(page: any, request: any) {
+  await reviewedProduct(request);
+  await page.locator('.brief-heading summary').click();
+  await page.getByLabel('Brief preparation',{exact:true}).selectOption('provider');
+  await send(page,'Help with our voice product launch.');
+  await expect(page.getByRole('button',{name:'Resume saved brief request',exact:true})).toBeVisible();
+  expect((await (await request.get('/__test/state',{headers})).json()).provider_calls).toBe(0);
+  await connectBrief(page);
+}
+test('campaign-scoped authored provider interprets reviewed context, reopens and corrects without a permission toggle',async ({page,request},info) => {
+  await modelCampaign(page,request);
+  await page.getByRole('button',{name:'Resume saved brief request',exact:true}).click();
+  await expect(page.getByText('Proposed product task:',{exact:false})).toBeVisible();
+  const campaign = new URL(page.url()).searchParams.get('campaign');
+  const saved = await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  expect(saved.draft.brief.constraints.clip_seconds).toBe(8);
+  expect(saved.draft.brief.interpretation.status).toBe('proposed');
+  await send(page,'Change the clip to 6 seconds.');
+  await expect(page.getByText('Made stale by this correction:',{exact:false})).toBeVisible();
+  expect((await (await request.get('/__test/state',{headers})).json()).provider_calls).toBe(4);
+  await page.reload();
+  await expect(page.getByRole('textbox')).toBeVisible();
+  expect((await (await request.get('/__test/state',{headers})).json()).provider_calls).toBe(4);
+  await connectBrief(page,true);
+  await send(page,'Prepare those drafts again.');
+  const result = await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  expect(result.draft.preparation_drafts.map((d:any)=>d.status)).toEqual(['stale','current']);
+  expect(result.draft.preparation_drafts[1].constraints.clip_seconds).toBe(6);
+  const rect = await page.getByRole('button',{name:'Send brief message',exact:true}).boundingBox();
+  expect(rect!.y+rect!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  expect(await page.evaluate(()=>JSON.stringify(sessionStorage).includes('fixture-openrouter-a-key-not-a-real-secret'))).toBe(false);
+  await page.screenshot({path:'test-results/brief-model-'+info.project.name+'.png',fullPage:true});
+});
+test('lost model acknowledgement recovers the same campaign turn after reconnect without another completion',async ({page,request}) => {
+  await modelCampaign(page,request);
+  await page.route('**/api/campaign/intake/*/run',async route=>{await route.fetch();await route.abort();},{times:1});
+  await page.getByRole('button',{name:'Resume saved brief request',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Recover original brief request',exact:true})).toBeEnabled();
+  const before = await (await request.get('/__test/state',{headers})).json();
+  expect(before.provider_calls).toBe(2);
+  await page.reload();
+  await connectBrief(page,true);
+  await page.getByRole('button',{name:'Recover original brief request',exact:true}).click();
+  await expect(page.getByText('Proposed product task:',{exact:false})).toBeVisible();
+  const after = await (await request.get('/__test/state',{headers})).json();
+  expect(after.provider_calls).toBe(2);
+  expect(after.counts.campaign_revisions).toBe(before.counts.campaign_revisions);
+});
+
+test('expired connection continues the same campaign through a fresh qualified conversation and retains old history',async ({page,request},info) => {
+  await modelCampaign(page,request);
+  await page.getByRole('button',{name:'Resume saved brief request',exact:true}).click();
+  await expect(page.getByText('Proposed product task:',{exact:false})).toBeVisible();
+  const campaign = new URL(page.url()).searchParams.get('campaign');
+  const original = await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  expect((await (await request.get('/__test/state',{headers})).json()).provider_calls).toBe(2);
+  await request.post('/__test/expire-provider',{headers});
+  await page.getByRole('textbox').fill('Change the clip to 6 seconds.');
+  await page.getByRole('button',{name:'New conversation for this campaign',exact:true}).click();
+  await connectBrief(page);
+  await page.getByRole('button',{name:'Send brief message',exact:true}).click();
+  await expect(page.getByText('Made stale by this correction:',{exact:false})).toBeVisible();
+  const current = await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  expect(current.draft.campaign_id).toBe(original.draft.campaign_id);
+  expect(current.draft.brief.constraints.clip_seconds).toBe(6);
+  expect(current.conversation.id).not.toBe(original.conversation.id);
+  expect(current.conversation.settings.connection_id).not.toBe(original.conversation.settings.connection_id);
+  expect(current.conversations).toHaveLength(2);
+  await page.reload();
+  await expect(page.getByLabel('Saved conversations in this campaign',{exact:true})).toHaveValue(current.conversation.id);
+  await page.getByLabel('Saved conversations in this campaign',{exact:true}).selectOption(original.conversation.id);
+  await expect(page).toHaveURL(new RegExp('conversation='+original.conversation.id));
+  const old = await (await request.get(endpoint+'/'+campaign+'?conversation='+original.conversation.id,{headers})).json();
+  expect(old.conversation).toEqual(original.conversation);
+  expect((await (await request.get('/__test/state',{headers})).json()).provider_calls).toBe(4);
+  await page.getByLabel('Saved conversations in this campaign',{exact:true}).selectOption(current.conversation.id);
+  await expect(page.getByText('Made stale by this correction:',{exact:false})).toBeVisible();
+  const rect = await page.getByRole('button',{name:'Send brief message',exact:true}).boundingBox();
+  expect(rect!.y+rect!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:'test-results/brief-continuation-'+info.project.name+'.png',fullPage:true});
+});
+
+for (const committedResponse of [true,false]) test('lost first response in a fresh conversation restores its own reconnect context after reload '+(committedResponse ? 'after commit' : 'before admission'),async ({page,request}) => {
+  await modelCampaign(page,request);
+  await page.getByRole('button',{name:'Resume saved brief request',exact:true}).click();
+  await expect(page.getByText('Proposed product task:',{exact:false})).toBeVisible();
+  const oldUrl = page.url();
+  const campaign = new URL(oldUrl).searchParams.get('campaign');
+  const original = await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  await request.post('/__test/expire-provider',{headers});
+  await page.getByRole('button',{name:'New conversation for this campaign',exact:true}).click();
+  await connectBrief(page);
+  await page.route('**/api/campaign/intake/*/run',async route=>{if (committedResponse) await route.fetch();await route.abort();},{times:1});
+  await page.getByRole('textbox').fill('Change the clip to 6 seconds.');
+  await page.getByRole('button',{name:'Send brief message',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Recover original brief request',exact:true})).toBeEnabled();
+  expect(page.url()).toBe(oldUrl);
+  const pending = await page.evaluate(()=>JSON.parse(sessionStorage.getItem('campaign-intake:pending-v1')!));
+  const connection = await page.evaluate(conversation=>Object.entries(sessionStorage).find(([key])=>key.endsWith(':'+conversation+':connection_id'))?.[1],pending.body.conversation_id);
+  expect(connection).toBeTruthy();
+  expect(connection).not.toBe(original.conversation.settings.connection_id);
+  const committed = await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  if (committedResponse) {
+    expect(committed.conversation.id).toBe(pending.body.conversation_id);
+    expect(committed.draft.brief.constraints.clip_seconds).toBe(6);
+  } else expect(committed).toEqual(original);
+  const before = await (await request.get('/__test/state',{headers})).json();
+  expect(before.provider_calls).toBe(committedResponse ? 4 : 2);
+  await page.reload();
+  if (committedResponse) await expect(page.getByLabel('Saved conversations in this campaign',{exact:true})).toHaveValue(pending.body.conversation_id);
+
+  // Retained browser metadata cannot select a namespace across campaign/store bindings.
+  for (const invalid of committedResponse ? [{...pending,campaign:'campaign-'+'f'.repeat(32)},
+    {...pending,body:{...pending.body,store_id:'another-store'}}] : []) {
+    await page.evaluate(value=>sessionStorage.setItem('campaign-intake:pending-v1',JSON.stringify(value)),invalid);
+    await page.reload();
+    await expect(page.getByRole('button',{name:'Recover original brief request',exact:true})).toBeDisabled();
+    await expect(page.getByLabel('Saved conversations in this campaign',{exact:true})).toHaveValue(original.conversation.id);
+  }
+  await page.evaluate(value=>sessionStorage.setItem('campaign-intake:pending-v1',JSON.stringify(value)),pending);
+  await page.reload();
+  if (committedResponse) await expect(page.getByLabel('Saved conversations in this campaign',{exact:true})).toHaveValue(pending.body.conversation_id);
+  const reconnect = page.waitForRequest(r=>r.url().endsWith('/openrouter/connect') && r.method()==='POST');
+  await connectBrief(page,true);
+  expect((await reconnect).postDataJSON().resume_connection_id).toBe(connection);
+  await page.getByRole('button',{name:'Recover original brief request',exact:true}).click();
+  await expect(page).toHaveURL(new RegExp('conversation='+pending.body.conversation_id));
+  await expect(page.getByRole('textbox')).toBeEnabled();
+  const after = await (await request.get('/__test/state',{headers})).json();
+  expect(after.provider_calls).toBe(4);
+  expect(after.counts.campaign_revisions).toBe(before.counts.campaign_revisions+(committedResponse ? 0 : 1));
+  const saved = await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  if (committedResponse) expect(saved).toEqual(committed);
+  expect(saved.draft.brief.constraints.clip_seconds).toBe(6);
+  const old = await (await request.get(endpoint+'/'+campaign+'?conversation='+original.conversation.id,{headers})).json();
+  expect(old.conversation).toEqual(original.conversation);
+  expect(await page.evaluate(()=>JSON.stringify(sessionStorage).includes('fixture-openrouter-a-key-not-a-real-secret'))).toBe(false);
+});

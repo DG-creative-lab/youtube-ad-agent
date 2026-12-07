@@ -1,16 +1,20 @@
 import {useEffect, useId, useRef, useState, useSyncExternalStore} from "react";
-import {openrouter, modelAvailabilityReason, RequestError} from "./openrouter-session";
-import type {Budget, Catalogue, Selection, ModelSort} from "./openrouter-session";
+import {openrouter as defaultSession, modelAvailabilityReason, RequestError} from "./openrouter-session";
+import type {Budget, Catalogue, Selection, ModelSort, OpenRouterSession} from "./openrouter-session";
 
-export function OpenRouterModels({onSelect, onSettingsChange, disabled}: {
+export function OpenRouterModels({onSelect, onSettingsChange, disabled, session: openrouter = defaultSession,
+  defaultBudget = "0.25", settingsDescription = "Changing the model or budget starts a new conversation with Review only. Your typed message is retained."}: {
   onSelect: (selection: Selection) => void;
   onSettingsChange: () => void;
   disabled: boolean;
+  session?: OpenRouterSession;
+  defaultBudget?: Budget;
+  settingsDescription?: string;
 }) {
   const filterId = useId();
   const account = useSyncExternalStore(openrouter.subscribe, openrouter.snapshot);
   const [search, setSearch] = useState("");
-  const [budget, setBudget] = useState<Budget>(account.selection?.max_run_cost_usd ?? "0.25");
+  const [budget, setBudget] = useState<Budget>(account.selection?.max_run_cost_usd ?? defaultBudget);
   const [catalogue, setCatalogue] = useState<Catalogue>();
   const [maxInput, setMaxInput] = useState("");
   const [maxOutput, setMaxOutput] = useState("");
@@ -69,7 +73,7 @@ export function OpenRouterModels({onSelect, onSettingsChange, disabled}: {
         <select id={`${filterId}-budget`} value={budget} disabled={busy || disabled} onChange={event => {
           setRouteErrors({}); setError(""); setBudget(event.target.value as Budget); openrouter.resetSelection(); onSettingsChange();
         }}><option value="0">$0 · free qualified routes</option><option value="0.25">$0.25</option><option value="1.00">$1.00</option></select>
-      <p className="revision">Changing the model or budget starts a new conversation with Review only. Your typed message is retained.</p>
+      <p className="revision">{settingsDescription}</p>
       <p className="revision">Only models advertising text output, tool calling and tool choice are listed. Required tool choice is checked on the provider route. Prices are per million tokens.</p>
       <search>
         <form action="/api/openrouter/models" method="post" aria-label="Filter model catalogue"
