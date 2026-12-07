@@ -70,6 +70,55 @@ test('a saved model campaign prepares a shortlist without reconnecting or changi
   expect(saved.conversation).toEqual(original.conversation);
   expect((await (await request.get('/__test/state',{headers})).json()).provider_calls).toBe(2);
 });
+
+test('switching between two saved shortlists preserves the new selection after delayed close events',async ({page,request})=>{
+  await send(page,brief);
+  const campaign=new URL(page.url()).searchParams.get('campaign');
+  await send(page,'Shortlist https://youtu.be/demoEdit001');
+  await send(page,'Shortlist https://youtu.be/demoEdit002');
+  const saved=await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  const before=await (await request.get('/__test/state',{headers})).json();
+  await page.locator('#draft-heading').click();
+  const receipts=page.getByRole('article',{name:'Saved shortlist receipt'});
+  const older=receipts.filter({hasText:'Shortlist request · Shortlist https://youtu.be/demoEdit001'}).locator('details');
+  const latest=receipts.filter({hasText:'Shortlist request · Shortlist https://youtu.be/demoEdit002'}).locator('details');
+  // Wait for the native closing toggle and its next paint, not a transient open attribute.
+  const afterClose=(details: typeof older)=>details.evaluate(element=>new Promise<void>(resolve=>{
+    const closed=()=>{
+      if (!(element as HTMLDetailsElement).open) {
+        element.removeEventListener('toggle',closed);
+        requestAnimationFrame(()=>resolve());
+      }
+    };
+    element.addEventListener('toggle',closed);
+  }));
+  await send(page,'Show shortlist.');
+  await expect(latest).toHaveAttribute('open','');
+  const latestClosed=afterClose(latest);
+  await older.locator('summary').click();
+  await latestClosed;
+  await expect(older).toHaveAttribute('open','');
+  await expect(older.getByRole('heading',{name:'Authored example: fit narration to a clip'})).toBeVisible();
+  await expect(latest).not.toHaveAttribute('open','');
+  const olderClosed=afterClose(older);
+  await send(page,'Show shortlist.');
+  await olderClosed;
+  await expect(latest).toHaveAttribute('open','');
+  await expect(latest.getByRole('heading',{name:'Authored example: sound for a video edit'})).toBeVisible();
+  await expect(older).not.toHaveAttribute('open','');
+  // Closing the selected artifact still works through the native keyboard interaction.
+  const selectedClosed=afterClose(latest);
+  await latest.locator('summary').focus();
+  await latest.locator('summary').press('Enter');
+  await selectedClosed;
+  await expect(latest).not.toHaveAttribute('open','');
+  await expect(older).not.toHaveAttribute('open','');
+  expect(await (await request.get(endpoint+'/'+campaign,{headers})).json()).toEqual(saved);
+  const after=await (await request.get('/__test/state',{headers})).json();
+  expect(after.counts.campaign_revisions).toBe(before.counts.campaign_revisions);
+  expect(after.provider_calls).toBe(before.provider_calls);
+});
+
 test('create → reload → correct → stale handoff; composer stays visible with long chat', async ({page,request}, info) => {
   await send(page,brief);
   await expect(page).toHaveURL(/campaign=campaign-/);

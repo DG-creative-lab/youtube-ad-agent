@@ -92,6 +92,10 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     history.replaceState(null, "", "/brief" + (value ? "?campaign=" + encodeURIComponent(value) : ""));
   }
 
+  function toggleShortlist(artifactId: string, open: boolean) {
+    setShortlistOpen(selected => open ? artifactId : selected === artifactId ? null : selected);
+  }
+
   async function execute(command: Pending) {
     if (command.sourceStore !== sourceStore || command.body?.store_id !== (command.campaign ? view?.store_id : sourceStore)) {setError("This request belongs to another store. Recovery is blocked."); return;}
     if (command.campaign !== campaign) {setError("Reopen the original campaign before recovering this request."); return;}
@@ -192,7 +196,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
       {freshConversation && <p role="status">Your earlier history is preserved. Qualify a connection and model, then send a new request for this campaign.</p>}
       <CampaignChat conversation={view?.conversation ?? null} busy={busy} draftRevision={view?.draft.revision} onReviewDraft={() => setInspect(true)} />
       {shortlists.length > 0 && <VideoShortlist artifact={shortlists.at(-1)!} open={shortlistOpen === shortlists.at(-1)!.id}
-        onToggle={value => setShortlistOpen(value ? shortlists.at(-1)!.id : null)} />}
+        onToggle={value => toggleShortlist(shortlists.at(-1)!.id, value)} />}
       {!campaign && <><p>Paste the brief, even if it is rough. Reviewed workspace Knowledge will be linked to the request. Attachments and URL fetching are unavailable.</p>
         <button type="button" disabled={busy || Boolean(pending)} onClick={() => {setPreparation("simulated"); setText("Promote a voice tool: let viewers generate and play narration for an 8 second clip.");}}>Use keyless narration example</button></>}
       {view?.context_changed && <p role="status">Reviewed source material changed. Its dependent handoff is stale; revise the brief before preparing it again.</p>}
@@ -202,7 +206,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
         <pre>{JSON.stringify(view.draft.brief, null, 2)}</pre>
         <ul>{view.draft.preparation_drafts.map(draft => <li key={draft.id}>{draft.title} · {draft.status}</li>)}</ul>
         {shortlists.slice(0,-1).map(artifact => <VideoShortlist key={artifact.id} artifact={artifact} open={shortlistOpen === artifact.id}
-          onToggle={value => setShortlistOpen(value ? artifact.id : null)} />)}
+          onToggle={value => toggleShortlist(artifact.id, value)} />)}
         <button type="button" disabled={busy || Boolean(pending)} onClick={() => setText("Shortlist these sources: https://youtu.be/demoEdit001 @authored-editing https://youtube.com/watch?v=missing0001")}>Use keyless shortlist example</button>
         <p>Approved Knowledge, confirmed preferences, conversation and campaign artifacts remain separate. Correct or retire preferences in Knowledge. Retirement removes future context; it does not erase historical receipts or backups.</p>
       </details>}
