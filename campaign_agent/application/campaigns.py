@@ -392,7 +392,11 @@ class CampaignDrafts:
         if proposal is not None:
             text += ' Proposed product task: ' + saved['brief']['task']
         if stale:
-            text += ' Made stale by this correction: ' + ', '.join(stale) + '. Prepare those drafts again before using them.'
+            text += ' Made stale by this correction: ' + ', '.join(stale) + '.'
+            if any(title != 'Sourced video shortlist' for title in stale):
+                text += ' Prepare those drafts again before using them.'
+            if 'Sourced video shortlist' in stale:
+                text += ' Ask for a new shortlist with its sources; preparing a handoff does not refresh video evidence.'
         return {'revision': saved['revision'], 'message': text, 'stale_drafts': stale,
                 'reply_version': 1, 'reply_code': 'brief_saved'}, 'ready_for_review'
 

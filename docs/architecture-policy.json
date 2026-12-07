@@ -167,6 +167,12 @@
     "campaign_agent/adapters/sqlite_intake.py": "outbound",
     "campaign_agent/adapters/sqlite_intake_schema.py": "outbound",
     "campaign_agent/bootstrap/intake.py": "bootstrap",
-    "campaign_agent/agent/brief_models.py": "application"
+    "campaign_agent/agent/brief_models.py": "application",
+    "campaign_agent/ports/video_metadata.py": "port",
+    "campaign_agent/domain/video_sources.py": "domain",
+    "campaign_agent/application/video_discovery.py": "application",
+    "campaign_agent/application/shortlists.py": "application",
+    "campaign_agent/adapters/video_metadata.py": "outbound",
+    "campaign_agent/adapters/authored_video_metadata.py": "outbound"
   }
 }

@@ -403,6 +403,25 @@ class CampaignIntakeTests(unittest.TestCase):
 
 
 class CampaignIntakeHttpTests(unittest.TestCase):
+    def test_shortlist_route_scopes_replay_and_never_accepts_provider_credentials(self):
+        status, view = self.call('POST','/api/campaign/intake',self.body)
+        self.assertEqual(status,200)
+        target='/api/campaign/intake/'+view['draft']['campaign_id']+'/shortlist'
+        command={'request':'Shortlist https://youtu.be/demoEdit001 @authored-editing','operation_id':uuid4().hex,
+                 'revision':view['draft']['revision'],'store_id':view['store_id']}
+        self.assertEqual(self.call('POST',target,command,Origin='https://foreign.example')[0],403)
+        self.assertEqual(self.call('POST',target,command,**{'X-OpenRouter-Key':'authored-key'})[0],403)
+        self.assertEqual(self.call('POST',target,command|{'store_id':self.body['store_id']})[0],409)
+        status,saved=self.call('POST',target,command)
+        self.assertEqual(status,200,saved)
+        artifact=saved['draft']['preparation_drafts'][-1]
+        self.assertEqual(artifact['kind'],'video_shortlist')
+        self.assertEqual(artifact['result']['source'],'authored_fixture')
+        self.assertEqual(saved['conversation'],view['conversation'])
+        self.assertEqual(self.call('POST',target,command)[1],saved)
+        self.assertEqual(self.call('POST',target,command|{'request':'Shortlist https://youtu.be/demoEdit002'})[0],409)
+        self.assertEqual(self.provider.calls,[])
+
     def qualified(self, prefix):
         key = {'X-OpenRouter-Key': self.provider.metadata.keys[0]}
         tab = uuid4().hex

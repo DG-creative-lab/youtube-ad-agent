@@ -1,5 +1,22 @@
 # Campaign agent build plan
 
+## Stage 2 sourced shortlist · #154
+
+Stage 1 PR #159 was human-merged at `30523dedc3e571aaa1a88f074f81716d686bd8c2`.
+The [first shortlist increment](sourced-video-shortlist.md) reuses the saved brief
+and native versioned preparation artifacts. Ask `Shortlist these sources:` with
+video/channel links or handles; inspect the authored result with `Show shortlist`.
+Internal preparation works without model credentials, including in a saved model
+campaign. Exact command/store/revision checks and replay retain the original
+campaign and conversation. Brief corrections stale the shortlist; handoff
+preparation does not replace it.
+
+This candidate's end-to-end composition is explicitly keyless/authored. The official
+read-only metadata adapter is transport-tested but not activated. Live source use,
+quota scope and erasable API-data retention remain #154 acceptance; immutable
+campaign history must not become a permanent public-API metadata cache. No runner,
+prompt version, platform import or database migration is introduced.
+
 ## Stage 1 conversational campaign · #56
 
 PR #158 was human-merged at `5b4061d6392d35744372492037077f271f749267`.

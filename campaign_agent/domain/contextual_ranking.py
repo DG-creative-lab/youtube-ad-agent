@@ -11,6 +11,14 @@ MAX_CATALOG_ROWS = 200
 MAX_CREATIVES = 2
 
 
+def description_overlap(description, context):
+    """Shared rules baseline for independently permitted text, never intent evidence."""
+    words = set(re.findall(r'[a-z0-9]+', description.casefold()))
+    terms = set(re.findall(r'[a-z0-9]+', context.casefold()))
+    matched = sorted(words & terms)
+    return min(100, 25 * len(matched)), matched
+
+
 def contextual_input(*, scope, campaign, catalog_id, catalog_rows, package):
     if (not isinstance(catalog_rows, list) or not 1 <= len(catalog_rows) <= MAX_CATALOG_ROWS
             or not 1 <= len(package['groups']) <= MAX_CREATIVES):
@@ -52,15 +60,13 @@ def rank_contextual_input(frozen):
         raise ValueError('The contextual ranking inputs changed.')
     pairs = []
     for placement in frozen['placements']:
-        words = set(re.findall(r'[a-z0-9]+', placement['description'].casefold()))
         for creative in frozen['creatives']:
-            terms = set(re.findall(r'[a-z0-9]+', (creative['context'] + ' ' + creative['context_title']).casefold()))
-            matched = sorted(words & terms)
+            fit, matched = description_overlap(placement['description'], creative['context'] + ' ' + creative['context_title'])
             identity = {'input_id': frozen['id'], 'video_id': placement['video_id'],
                         'creative_version': creative['creative_version']}
             pairs.append({**identity, 'id': 'contextual_pair_' + package_fingerprint(identity),
                           'context': creative['context'], 'source': placement['source'],
-                          'source_reference': placement['source_reference'], 'fit': min(100, 25 * len(matched)),
+                          'source_reference': placement['source_reference'], 'fit': fit,
                           'reason': ('Context terms: ' + ', '.join(matched) if matched else 'No context-term overlap')
                                     + '. Text relevance only; not a conversion probability.'})
     pairs.sort(key=lambda p: (-p['fit'], p['id']))

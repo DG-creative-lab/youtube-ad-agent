@@ -1,5 +1,16 @@
 # Source-code map
 
+[Sourced shortlists](sourced-video-shortlist.md) use `application/shortlists.py`
+for exact scoped command/replay and atomic native artifact saving,
+`application/video_discovery.py` for bounded metadata collection and uncertainty,
+`domain/video_sources.py` for URL/ID syntax, and `ports/video_metadata.py` for
+metadata/cache contracts. `adapters/video_metadata.py` implements fixed official
+read endpoints and a bounded scoped memory cache; `adapters/authored_video_metadata.py`
+owns the only admitted browser source. `bootstrap/intake.py` composes that source
+and rejects live API persistence. The native `/intake/:campaign/shortlist` command
+and `VideoShortlist.tsx` disclose saved artifact evidence within the brief chat.
+No public API metadata enters classifier catalogs or immutable native history.
+
 [Conversational campaign intake](conversational-campaign-intake.md) uses
 `application/intake.py` for admission/current target authority, `ports/intake.py`
 and `adapters/sqlite_intake.py` for atomic native ownership/revision/receipt creation,
