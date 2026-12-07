@@ -5,7 +5,7 @@ from typing import Protocol
 
 class MetadataUnavailable(RuntimeError):
     def __init__(self, code):
-        self.code = code if code in {'quota_exhausted', 'access_denied', 'unavailable', 'invalid_response'} else 'unavailable'
+        self.code = code if code in {'quota_exhausted', 'access_denied', 'unavailable', 'invalid_response', 'time_limit'} else 'unavailable'
         super().__init__(self.code)
 
 

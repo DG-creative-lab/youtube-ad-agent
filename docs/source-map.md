@@ -6,8 +6,14 @@ for exact scoped command/replay and atomic native artifact saving,
 `domain/video_sources.py` for URL/ID syntax, and `ports/video_metadata.py` for
 metadata/cache contracts. `adapters/video_metadata.py` implements fixed official
 read endpoints and a bounded scoped memory cache; `adapters/authored_video_metadata.py`
-owns the only admitted browser source. `bootstrap/intake.py` composes that source
-and rejects live API persistence. The native `/intake/:campaign/shortlist` command
+owns the default keyless browser source. The optional
+[live composition](live-shortlist-metadata.md) uses `application/live_shortlists.py`
+and `ports/live_metadata.py` for admission/hydration, `domain/metadata_authorization.py`
+for exact configuration values, `adapters/metadata_access.py` for private scope and
+durable reservation/recovery facts, and `adapters/live_metadata.py` for transient
+captures, cache partitions, expiry and deletion fencing. `bootstrap/live_metadata.py`
+constructs it explicitly. `bootstrap/intake.py` hydrates references without dispatch.
+The native `/intake/:campaign/shortlist` command
 and `VideoShortlist.tsx` disclose saved artifact evidence within the brief chat.
 No public API metadata enters classifier catalogs or immutable native history.
 

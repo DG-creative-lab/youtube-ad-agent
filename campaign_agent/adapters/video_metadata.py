@@ -103,3 +103,15 @@ class MemoryMetadataCache:
             self.rows.move_to_end((scope, source, key))
             while len(self.rows) > self.capacity:
                 self.rows.popitem(last=False)
+
+    def clear(self, scope=None):
+        with self.lock:
+            for ident in list(self.rows):
+                if scope is None or ident[0] == scope:
+                    del self.rows[ident]
+
+    def purge(self, now):
+        with self.lock:
+            for ident in list(self.rows):
+                if not self.rows[ident].fetched_at <= now < self.rows[ident].fetched_at + self.ttl:
+                    del self.rows[ident]

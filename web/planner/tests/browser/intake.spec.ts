@@ -199,6 +199,7 @@ async function connectBrief(page: any, reconnect = false) {
   await dialog.getByRole('button',{name:reconnect ? 'Reconnect original key' : 'Connect OpenRouter',exact:true}).click();
   if (!reconnect) await dialog.getByRole('button',{name:'Use Authored tool model',exact:true}).click();
   await expect(dialog.getByText('Connected in this tab',{exact:true})).toBeVisible();
+  if (!reconnect) await expect(dialog.getByRole('status').filter({hasText:'Selected fixture/tool-model · Provider route checked'})).toBeVisible();
   await dialog.getByRole('button',{name:'Close OpenRouter account',exact:true}).click();
 }
 async function modelCampaign(page: any, request: any) {

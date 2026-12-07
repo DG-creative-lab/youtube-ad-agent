@@ -42,6 +42,8 @@ from campaign_agent.ports.inference import ProviderError
 from campaign_agent.application.campaigns import DEFAULT_DRAFT_PATH, MAX_DRAFT_BYTES, MAX_PLACEMENTS
 from campaign_agent.domain.errors import PackageConflict, StaleDraft
 from campaign_agent.adapters.google_ads_sandbox import google_transport
+from campaign_agent.bootstrap.live_metadata import create_live_metadata, initialize_metadata_ledger
+from campaign_agent.ports.live_metadata import MetadataAccessError
 
 YOUTUBE_SEARCH = "https://www.googleapis.com/youtube/v3/search"
 JEV_ENDPOINT = "https://openrouter.ai/api/alpha/decisions"
@@ -86,10 +88,13 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                   openrouter_draft_models=(), main_models=(), reporting=None, demo_scenario=None,
                   provider_metadata=None, provider_profiles=(), provider_completion_transport=None,
                   runtime_factory=None, provider_sessions_factory=ProviderSessions, initialize=True,
-                  media_dir=None, register_catalogs=True):
+                  media_dir=None, register_catalogs=True, youtube_metadata_config=None,
+                  youtube_metadata_transport=None, youtube_metadata_clock=time, youtube_metadata_maintenance=True):
     """Compose the existing command routes independently of the HTTP listener."""
     if demo_scenario and (live or reporting is not None or openrouter_review_models or openrouter_draft_models or main_models):
         raise ValueError('The portable demo uses offline search, models and reporting.')
+    if youtube_metadata_config is not None and (live or demo_scenario):
+        raise ValueError('Configured shortlist metadata uses the local campaign workspace, separate from search/demo modes.')
     key = None
     if live:
         try:
@@ -126,8 +131,13 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
             for name, label in (("catalog.json", "Voice comparison demo"), ("catalog-alternate.json", "Alternate creator demo")):
                 agent.planner.catalogs.register(label, json.loads((ROOT / "examples/placement-review" / name).read_text()))
     try:
-        intake = LocalCampaignIntake(agent) if agent is not None else None
+        metadata_source = (create_live_metadata(agent.drafts,youtube_metadata_config,
+            clock=youtube_metadata_clock,transport=youtube_metadata_transport,maintenance=youtube_metadata_maintenance)
+            if youtube_metadata_config is not None and agent is not None else None)
+        intake = LocalCampaignIntake(agent,live_metadata=metadata_source) if agent is not None else None
     except PermissionError:
+        if youtube_metadata_config is not None:
+            raise ValueError('Live metadata requires the supported local campaign authority graph.') from None
         intake = None  # Unsupported authority graph; never fall back to local creation.
     setup_commands = ({'/api/campaign/setup/validate': agent.setup.validate,
                        '/api/campaign/setup/create': agent.setup.create,
@@ -145,6 +155,7 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
     planner_build = ROOT / "web/planner/dist"
 
     class Handler(BaseHTTPRequestHandler):
+        close_metadata = staticmethod(metadata_source.close if metadata_source is not None else lambda: None)
         @property
         def request_origin(self):
             return self.server.request_origin
@@ -275,8 +286,8 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
         def post_intake(self):
             if not self.check_operator():
                 return
-            scoped = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})(?:/(run|shortlist|openrouter/[a-z]+))?', self.path)
-            credential_route = scoped is not None and scoped[2] is not None and scoped[2] != 'shortlist'
+            scoped = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})(?:/(run|shortlist(?:/forget)?|openrouter/[a-z]+))?', self.path)
+            credential_route = scoped is not None and scoped[2] is not None and not scoped[2].startswith('shortlist')
             if (self.headers.get('Origin') != self.request_origin or self.headers.get('X-Placement-Review') != 'campaign'
                     or self.headers.get('X-OpenRouter-Key') is not None and not credential_route):
                 self.send(403, {'error': 'Use the local working-brief conversation without credential headers.'})
@@ -298,6 +309,8 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                         result = intake.message(campaign, data)
                     elif action == 'shortlist':
                         result = intake.shortlist(campaign, data)
+                    elif action == 'shortlist/forget':
+                        result = intake.forget_metadata(campaign,data)
                     else:
                         runtime, _ = intake.runtime(campaign)
                         values = self.headers.get_all('X-OpenRouter-Key', [])
@@ -315,6 +328,16 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                                 result = intake.message(campaign, data, foreground=foreground)
                             finally:
                                 foreground.close()
+            except MetadataAccessError as error:
+                messages = {
+                    'quota_exhausted':'The configured metadata request allowance is exhausted.',
+                    'operation_running':'The original metadata lookup is still in progress. Recover it after it finishes.',
+                    'recovery_unavailable':'The original metadata result is unavailable after restart or eviction. Discard the retained request and prepare a new lookup.',
+                    'metadata_forgotten':'This metadata was forgotten; the original lookup cannot publish late.',
+                    'metadata_expired':'The original metadata expired. Prepare a new lookup.',
+                }
+                code = 409 if error.code in {'operation_conflict','operation_running','recovery_unavailable','metadata_forgotten','metadata_expired'} else 503
+                self.send(code,{'error':messages.get(error.code,'The current metadata configuration is unavailable for this campaign. No fallback source was used.'),'code':error.code})
             except PackageConflict as error:
                 self.send(409, {'error': str(error)})
             except PermissionError:
@@ -1072,7 +1095,8 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
 def serve(port, live, draft_path=DEFAULT_DRAFT_PATH, *, viewer_port=DEFAULT_VIEWER_PORT,
           openrouter_review_models=(), openrouter_draft_models=(), main_models=(), reporting=None, demo_scenario=None,
           provider_metadata=None, provider_profiles=(),provider_completion_transport=None,
-          runtime_factory=None, provider_sessions_factory=ProviderSessions, initialize=True, media_dir=None):
+          runtime_factory=None, provider_sessions_factory=ProviderSessions, initialize=True, media_dir=None,
+          youtube_metadata_config=None):
     if not 1 <= viewer_port <= 65535:
         raise ValueError("Choose a fixed viewer port from 1 to 65535.")
     if viewer_port == port:
@@ -1083,7 +1107,8 @@ def serve(port, live, draft_path=DEFAULT_DRAFT_PATH, *, viewer_port=DEFAULT_VIEW
         main_models=main_models, reporting=reporting, demo_scenario=demo_scenario,
         provider_metadata=provider_metadata, provider_profiles=provider_profiles,
         provider_completion_transport=provider_completion_transport, runtime_factory=runtime_factory,
-        provider_sessions_factory=provider_sessions_factory, initialize=initialize, media_dir=media_dir)
+        provider_sessions_factory=provider_sessions_factory, initialize=initialize, media_dir=media_dir,
+        youtube_metadata_config=youtube_metadata_config)
     with (
         ThreadingHTTPServer(("127.0.0.1", port), Handler) as server,
         ThreadingHTTPServer(("127.0.0.1", viewer_port), Handler) as viewer_server,
@@ -1105,6 +1130,7 @@ def serve(port, live, draft_path=DEFAULT_DRAFT_PATH, *, viewer_port=DEFAULT_VIEW
         finally:
             viewer_server.shutdown()
             viewer_thread.join()
+            Handler.close_metadata()
 
 
 def jev_request(description):
@@ -1195,6 +1221,10 @@ def main():
                      help=f"Fixed port for viewer links (default: {DEFAULT_VIEWER_PORT}).")
     web.add_argument("--live-youtube", action="store_true", help="Use the existing YouTube Data key for public search.")
     web.add_argument("--draft-db", type=Path, help="Use a separate local campaign database.")
+    web.add_argument("--youtube-metadata-config", type=Path, help="Explicit private configuration for bounded public metadata reads; no startup query.")
+    metadata_init = commands.add_parser('metadata-init',help='Initialize a private metadata quota ledger without making API calls.')
+    metadata_init.add_argument('--configuration',type=Path,required=True)
+    metadata_init.add_argument('--draft-db',type=Path,required=True)
     delivery_mode = web.add_mutually_exclusive_group()
     delivery_mode.add_argument("--google-ads-reporting-config", type=Path, help="Opt in to read-only Google Ads test reporting.")
     delivery_mode.add_argument("--portable-demo", choices=SCENARIOS,
@@ -1221,9 +1251,17 @@ def main():
             serve(args.port, args.live_youtube, path, viewer_port=args.viewer_port,
                   openrouter_review_models=args.openrouter_review_model,
                   openrouter_draft_models=args.openrouter_draft_model, main_models=args.agent_model, reporting=reporting,
-                  demo_scenario=args.portable_demo)
+                  demo_scenario=args.portable_demo,youtube_metadata_config=args.youtube_metadata_config)
+        elif args.command == 'metadata-init':
+            if not args.draft_db.is_file():
+                raise ValueError('Choose the existing local campaign store before initializing metadata quota.')
+            initialize_metadata_ledger(create_drafts(args.draft_db,False,initialize=False),args.configuration)
+            print('Metadata quota ledger initialized. No API calls were made.')
         else:
             assign(args.catalog, args.paid_jev_limit, args.register_catalog)
+    except MetadataAccessError as error:
+        print('Metadata setup is unavailable: '+error.code+'. Check the private scope, key file and quota ledger.',file=sys.stderr)
+        return 1
     except (sqlite3.Error, StorageError):
         print("Could not open the local campaign database.", file=sys.stderr)
         return 1

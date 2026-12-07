@@ -176,12 +176,16 @@ class VideoDiscovery:
                 for video in origins.keys() - seen:
                     omit(video, 'unavailable_missing_private_deleted_or_inaccessible')
                 times['video_metadata'] = found.fetched_at
-        candidates.sort(key=lambda row: (-(row['fit'] or 0), row['video_id']))
+        if self.metadata.source_kind == 'authored_fixture':
+            candidates.sort(key=lambda row: (-(row['fit'] or 0), row['video_id']))
+        else:
+            order = {video:index for index,video in enumerate(origins)}
+            candidates.sort(key=lambda row: order[row['video_id']])
         partial = any(row['status'] not in {'empty_channel', 'no_description_overlap'} for row in excluded)
         return {'schema': 'video-shortlist/v1', 'source': self.metadata.source_kind,
                 'source_reference': self.metadata.source_reference, 'inputs': sources,
                 'candidates': candidates, 'excluded': excluded, 'coverage': 'partial' if partial else 'complete_for_bounded_inputs',
                 'limits': vars(limits), 'usage': stats, 'fetched_at': self.clock(), 'metadata_times': times,
-                'observations': observations, 'ranking_policy': 'shortlist-description-overlap/v1',
+                'observations': observations, 'ranking_policy': 'shortlist-description-overlap/v1' if self.metadata.source_kind == 'authored_fixture' else 'not_evaluated_source_policy',
                 'metadata_expires_at': min((row['fetched_at'] for row in observations), default=self.clock()) + 3600,
                 'caveat': 'Metadata only. No scene, natural break, rights, viewer intent, advertising inventory or outcome is verified.'}
