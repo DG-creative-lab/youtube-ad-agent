@@ -146,6 +146,8 @@ def revise(snapshot, request, knowledge, operation, *, proposal=None, prepare=Fa
                                 'mode': 'saved_brief_preparation' if prepare else 'model_proposal' if proposal is not None else 'offline_text_baseline'}
     stale = []
     for draft in saved['preparation_drafts']:
+        if prepare and draft.get('kind') == 'video_shortlist':
+            continue
         if draft['status'] == 'current':
             draft['status'] = 'superseded' if prepare else 'stale'
             if not prepare:

@@ -5,10 +5,12 @@ import {openrouter} from "./openrouter-session";
 import type {Selection} from "./openrouter-session";
 import {OpenRouterAccount} from "./OpenRouterAccount";
 import {intakeSession, newIntakeConversation} from "./intake-session";
+import {VideoShortlist} from "./VideoShortlist";
+import type {ShortlistArtifact} from "./VideoShortlist";
 
 type Summary = {campaign_id: string; session_id: string; title: string; revision: number};
 type View = {initial_session_id: string; conversations: {id: string; title: string; model: string}[]; mode?: string; model?: string; context_changed?: boolean; draft: {campaign_id: string; revision: number; brief: {title: string; task: string; constraints: Record<string,unknown>}; preparation_drafts: {id: string; title: string; status: string}[]}; conversation: Conversation | null; campaigns: Summary[]; store_id: string; run?: {run_id: string; status: string} | null; initial_request?: {request: string; run_id: string} | null};
-type Pending = {sourceStore: string; campaign: string; body: Record<string,unknown>; provider?: boolean};
+type Pending = {sourceStore: string; campaign: string; body: Record<string,unknown>; provider?: boolean; kind?: "shortlist"};
 const pendingKey = "campaign-intake:pending-v1";
 const path = (id: string) => "/api/campaign/intake" + (id ? "/" + encodeURIComponent(id) : "");
 
@@ -28,6 +30,8 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     catch { return null; }
   });
   const [inspect, setInspect] = useState(false);
+  const [shortlistOpen, setShortlistOpen] = useState<string | null>(null);
+  const shortlists = (view?.draft.preparation_drafts ?? []).filter(item => "kind" in item && item.kind === "video_shortlist") as ShortlistArtifact[];
   const [preparation, setPreparation] = useState("simulated");
   const mismatch = Boolean(pending && (pending.sourceStore !== sourceStore
     || (view && pending.campaign === view.draft.campaign_id && pending.body?.store_id !== view.store_id)));
@@ -81,11 +85,15 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     return () => {epoch.current++;};
   }, [campaign, conversationId, sourceStore, request, recoveryConversation, recoveryStore]);
 
-  useEffect(() => {transcript.current?.scrollTo({top: transcript.current.scrollHeight});}, [view?.conversation?.latest_message]);
+  useEffect(() => {transcript.current?.scrollTo({top: transcript.current.scrollHeight});}, [view?.conversation?.latest_message, shortlists.length]);
 
   function choose(value: string) {
     epoch.current++; setView(undefined); setCampaign(value); setConversationId(""); setFreshConversation(null); setFreshNonce(null); setText(""); setInspect(false);
     history.replaceState(null, "", "/brief" + (value ? "?campaign=" + encodeURIComponent(value) : ""));
+  }
+
+  function toggleShortlist(artifactId: string, open: boolean) {
+    setShortlistOpen(selected => open ? artifactId : selected === artifactId ? null : selected);
   }
 
   async function execute(command: Pending) {
@@ -97,12 +105,15 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
       openrouter.assertSafe(command.body);
       session?.assertSafe(command.body);
       if (command.provider && (!session || command.campaign !== campaign)) throw new Error("Reopen the original campaign before recovering this model request.");
-      const result = command.provider
+      let result = command.provider
         ? await session!.request<View>("/api/agent/run", command.body, true)
-        : await request<View>(path(command.campaign), command.body);
+        : await request<View>(path(command.campaign) + (command.kind === "shortlist" ? "/shortlist" : ""), command.body);
+      if (command.kind === "shortlist" && view?.conversation)
+        result = await request<View>(path(command.campaign) + "?conversation=" + encodeURIComponent(view.conversation.id));
       if (epoch.current !== current) return;
       sessionStorage.removeItem(pendingKey); setPending(null); setText("");
       setView(result); setCampaigns(result.campaigns);
+      if (command.kind === "shortlist") return; // Preserve the selected conversation and any fresh connection.
       setFreshConversation(null);
       setFreshNonce(null);
       if (result.conversation) setConversationId(result.conversation.id);
@@ -125,17 +136,22 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
       if (/(?:sk-(?:or-v1-|proj-)?[a-z0-9_-]{16,}|bearer\s+[a-z0-9_.-]{20,})/i.test(text)) throw new Error("Remove credentials from the brief.");
     } catch (failure) {setText(""); setError(failure instanceof Error ? failure.message : "This text cannot be retained."); return;}
     try {
-      const provider = Boolean(campaign && view?.model === "provider");
+      if (campaign && /^(?:show|inspect)(?: me)?(?: the| saved)? shortlist[.!?]*$/i.test(text.trim())) {
+        if (!shortlists.length) throw new Error("No shortlist is saved. Ask: Shortlist these sources, followed by video/channel links or handles.");
+        setShortlistOpen(shortlists.at(-1)!.id); setText(""); setError(""); return;
+      }
+      const shortlist = Boolean(campaign && /^(?:please\s+)?(?:shortlist\b|find videos\b)/i.test(text.trim()));
+      const provider = Boolean(campaign && view?.model === "provider" && !shortlist);
       const selected = session?.snapshot().selection;
       if (provider && (!selected || !session?.canUse(selected))) throw new Error("Connect this campaign's original account and choose a qualified model before sending.");
       const body = {request: text, operation_id: crypto.randomUUID().replaceAll("-", ""),
         store_id: view?.store_id ?? sourceStore,
         ...(!campaign && {model: preparation}),
-        ...(campaign && {revision: view!.draft.revision, after_message: freshConversation ? 0 : view!.conversation?.latest_message ?? 0}),
+        ...(campaign && {revision: view!.draft.revision, ...(!shortlist && {after_message: freshConversation ? 0 : view!.conversation?.latest_message ?? 0})}),
         ...(provider && {model: selected!.model, provider_selection_id: selected!.selection_id,
           ...((freshConversation || view?.conversation?.id) && {conversation_id: freshConversation ?? view!.conversation!.id}),
           ...(freshConversation && freshNonce && {conversation_nonce: freshNonce})})};
-      const command = {sourceStore, campaign, body, provider};
+      const command: Pending = {sourceStore, campaign, body, provider, ...(shortlist && {kind: "shortlist"})};
       sessionStorage.setItem(pendingKey, JSON.stringify(command)); setPending(command); void execute(command);
     } catch (failure) {setError(failure instanceof Error ? failure.message : "Could not retain the original request. Your text is still here; free browser storage before sending.");}
   }
@@ -179,6 +195,8 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     <div className="brief-transcript" ref={transcript}>
       {freshConversation && <p role="status">Your earlier history is preserved. Qualify a connection and model, then send a new request for this campaign.</p>}
       <CampaignChat conversation={view?.conversation ?? null} busy={busy} draftRevision={view?.draft.revision} onReviewDraft={() => setInspect(true)} />
+      {shortlists.length > 0 && <VideoShortlist artifact={shortlists.at(-1)!} open={shortlistOpen === shortlists.at(-1)!.id}
+        onToggle={value => toggleShortlist(shortlists.at(-1)!.id, value)} />}
       {!campaign && <><p>Paste the brief, even if it is rough. Reviewed workspace Knowledge will be linked to the request. Attachments and URL fetching are unavailable.</p>
         <button type="button" disabled={busy || Boolean(pending)} onClick={() => {setPreparation("simulated"); setText("Promote a voice tool: let viewers generate and play narration for an 8 second clip.");}}>Use keyless narration example</button></>}
       {view?.context_changed && <p role="status">Reviewed source material changed. Its dependent handoff is stale; revise the brief before preparing it again.</p>}
@@ -187,6 +205,9 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
         <p>Campaign {view.draft.campaign_id}. This is an internal working draft; package approval and export are unavailable.</p>
         <pre>{JSON.stringify(view.draft.brief, null, 2)}</pre>
         <ul>{view.draft.preparation_drafts.map(draft => <li key={draft.id}>{draft.title} · {draft.status}</li>)}</ul>
+        {shortlists.slice(0,-1).map(artifact => <VideoShortlist key={artifact.id} artifact={artifact} open={shortlistOpen === artifact.id}
+          onToggle={value => toggleShortlist(artifact.id, value)} />)}
+        <button type="button" disabled={busy || Boolean(pending)} onClick={() => setText("Shortlist these sources: https://youtu.be/demoEdit001 @authored-editing https://youtube.com/watch?v=missing0001")}>Use keyless shortlist example</button>
         <p>Approved Knowledge, confirmed preferences, conversation and campaign artifacts remain separate. Correct or retire preferences in Knowledge. Retirement removes future context; it does not erase historical receipts or backups.</p>
       </details>}
       {!pending && !freshConversation && view?.run?.status === "running" && <button disabled={busy} onClick={() => void execute({sourceStore,campaign,provider:view.model === "provider",body:{run_id:view.run!.run_id,store_id:view.store_id}})}>Resume saved preparation</button>}

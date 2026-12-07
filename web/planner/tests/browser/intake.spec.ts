@@ -2,6 +2,7 @@ import {test, expect} from '@playwright/test';
 const headers = {'X-Local-Operator':'authored-browser-operator'};
 const brief = 'Promote a voice tool: let viewers generate and play narration for an 8 second clip.';
 const endpoint = '/api/campaign/intake';
+const shortlistRequest = 'Shortlist these sources: https://youtu.be/demoEdit001 @authored-editing https://youtube.com/watch?v=missing0001';
 test.beforeEach(async ({page, request}) => {
   await request.post('/__test/reset',{headers});
   await page.goto('/brief#operator=authored-browser-operator');
@@ -12,6 +13,112 @@ async function send(page: any, text: string) {
   await page.getByRole('button',{name:'Send brief message',exact:true}).click();
   await expect(page.getByRole('textbox')).toHaveValue('');
 }
+for (const loseResponse of [false,true]) test('saved brief to authored sourced shortlist, inspect, reload and stale correction '+(loseResponse?'with lost acknowledgement':'normally'),async ({page,request},info)=>{
+  await send(page,brief);
+  const originalUrl=page.url();
+  const campaign=new URL(originalUrl).searchParams.get('campaign');
+  const original=await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  if (loseResponse) await page.route('**/api/campaign/intake/*/shortlist',async route=>{await route.fetch();await route.abort();},{times:1});
+  await page.getByRole('textbox').fill(shortlistRequest);
+  await page.getByRole('button',{name:'Send brief message',exact:true}).click();
+  if (loseResponse) {
+    await expect(page.getByRole('button',{name:'Recover original brief request',exact:true})).toBeEnabled();
+    const before=await (await request.get('/__test/state',{headers})).json();
+    await page.reload();
+    await page.getByRole('button',{name:'Recover original brief request',exact:true}).click();
+    await expect(page.getByRole('textbox')).toHaveValue('');
+    const after=await (await request.get('/__test/state',{headers})).json();
+    expect(after.counts.campaign_revisions).toBe(before.counts.campaign_revisions);
+  }
+  const receipt=page.getByRole('article',{name:'Saved shortlist receipt'});
+  await expect(receipt.getByText('Saved 2 authored candidates',{exact:true})).toBeVisible();
+  await expect(receipt.getByText('Keyless metadata example.',{exact:false})).toBeVisible();
+  expect(page.url()).toBe(originalUrl);
+  const saved=await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  expect(saved.conversation).toEqual(original.conversation);
+  expect(saved.draft.preparation_drafts.at(-1).result.coverage).toBe('partial');
+  await send(page,'Show shortlist.');
+  await expect(receipt.locator('details')).toHaveAttribute('open','');
+  await expect(receipt.getByRole('heading',{name:'Authored example: fit narration to a clip'})).toBeVisible();
+  await expect(receipt.getByText('0:32 Fit narration to the clip · unverified description hint',{exact:true})).toBeVisible();
+  expect((await (await request.get(endpoint+'/'+campaign,{headers})).json()).draft.revision).toBe(saved.draft.revision);
+  await page.reload();
+  await expect(receipt.getByText('Saved 2 authored candidates',{exact:true})).toBeVisible();
+  await send(page,'Change the clip to 6 seconds.');
+  await expect(receipt.getByText('The brief or its reviewed sources changed;',{exact:false})).toBeVisible();
+  const corrected=await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  expect(corrected.draft.preparation_drafts.at(-1).status).toBe('stale');
+  expect(corrected.draft.preparation_drafts.at(-1).result).toEqual(saved.draft.preparation_drafts.at(-1).result);
+  const rect=await page.getByRole('button',{name:'Send brief message',exact:true}).boundingBox();
+  expect(rect!.y+rect!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect((await (await request.get('/__test/state',{headers})).json()).provider_calls).toBe(0);
+  if (!loseResponse) await page.screenshot({path:'test-results/shortlist-'+info.project.name+'.png',fullPage:true});
+});
+
+test('a saved model campaign prepares a shortlist without reconnecting or changing its model binding',async ({page,request})=>{
+  await modelCampaign(page,request);
+  await page.getByRole('button',{name:'Resume saved brief request',exact:true}).click();
+  await expect(page.getByText('Proposed product task:',{exact:false})).toBeVisible();
+  const campaign=new URL(page.url()).searchParams.get('campaign');
+  const original=await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  await page.reload();
+  await expect(page.getByRole('textbox')).toBeVisible();
+  await send(page,shortlistRequest);
+  await expect(page.getByText('Saved 2 authored candidates',{exact:true})).toBeVisible();
+  const saved=await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  expect(saved.conversation).toEqual(original.conversation);
+  expect((await (await request.get('/__test/state',{headers})).json()).provider_calls).toBe(2);
+});
+
+test('switching between two saved shortlists preserves the new selection after delayed close events',async ({page,request})=>{
+  await send(page,brief);
+  const campaign=new URL(page.url()).searchParams.get('campaign');
+  await send(page,'Shortlist https://youtu.be/demoEdit001');
+  await send(page,'Shortlist https://youtu.be/demoEdit002');
+  const saved=await (await request.get(endpoint+'/'+campaign,{headers})).json();
+  const before=await (await request.get('/__test/state',{headers})).json();
+  await page.locator('#draft-heading').click();
+  const receipts=page.getByRole('article',{name:'Saved shortlist receipt'});
+  const older=receipts.filter({hasText:'Shortlist request · Shortlist https://youtu.be/demoEdit001'}).locator('details');
+  const latest=receipts.filter({hasText:'Shortlist request · Shortlist https://youtu.be/demoEdit002'}).locator('details');
+  // Wait for the native closing toggle and its next paint, not a transient open attribute.
+  const afterClose=(details: typeof older)=>details.evaluate(element=>new Promise<void>(resolve=>{
+    const closed=()=>{
+      if (!(element as HTMLDetailsElement).open) {
+        element.removeEventListener('toggle',closed);
+        requestAnimationFrame(()=>resolve());
+      }
+    };
+    element.addEventListener('toggle',closed);
+  }));
+  await send(page,'Show shortlist.');
+  await expect(latest).toHaveAttribute('open','');
+  const latestClosed=afterClose(latest);
+  await older.locator('summary').click();
+  await latestClosed;
+  await expect(older).toHaveAttribute('open','');
+  await expect(older.getByRole('heading',{name:'Authored example: fit narration to a clip'})).toBeVisible();
+  await expect(latest).not.toHaveAttribute('open','');
+  const olderClosed=afterClose(older);
+  await send(page,'Show shortlist.');
+  await olderClosed;
+  await expect(latest).toHaveAttribute('open','');
+  await expect(latest.getByRole('heading',{name:'Authored example: sound for a video edit'})).toBeVisible();
+  await expect(older).not.toHaveAttribute('open','');
+  // Closing the selected artifact still works through the native keyboard interaction.
+  const selectedClosed=afterClose(latest);
+  await latest.locator('summary').focus();
+  await latest.locator('summary').press('Enter');
+  await selectedClosed;
+  await expect(latest).not.toHaveAttribute('open','');
+  await expect(older).not.toHaveAttribute('open','');
+  expect(await (await request.get(endpoint+'/'+campaign,{headers})).json()).toEqual(saved);
+  const after=await (await request.get('/__test/state',{headers})).json();
+  expect(after.counts.campaign_revisions).toBe(before.counts.campaign_revisions);
+  expect(after.provider_calls).toBe(before.provider_calls);
+});
+
 test('create → reload → correct → stale handoff; composer stays visible with long chat', async ({page,request}, info) => {
   await send(page,brief);
   await expect(page).toHaveURL(/campaign=campaign-/);

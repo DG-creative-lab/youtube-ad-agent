@@ -1,5 +1,6 @@
 """Explicit local-only assembly for conversational working briefs."""
 import re
+from time import time, monotonic
 from campaign_agent.application.intake import CampaignIntake
 from campaign_agent.adapters.local_access import LocalDemoAccess
 from campaign_agent.adapters.sqlite_intake import SQLiteIntakeStorage
@@ -11,6 +12,10 @@ from campaign_agent.domain.errors import PackageConflict
 from campaign_agent.domain.fingerprints import package_fingerprint
 from campaign_agent.adapters.openrouter_reviews import OpenRouterPlanner
 from campaign_agent.ports.inference import ProviderError
+from campaign_agent.application.shortlists import CampaignShortlists
+from campaign_agent.application.video_discovery import VideoDiscovery
+from campaign_agent.adapters.authored_video_metadata import AuthoredVideoMetadata
+from campaign_agent.adapters.video_metadata import MemoryMetadataCache
 
 
 class LocalCampaignIntake:
@@ -20,6 +25,13 @@ class LocalCampaignIntake:
             raise PermissionError('Working-brief creation is available only in the explicit local workspace.')
         self.source, self.simulator = runtime, simulator
         self.commands = CampaignIntake(runtime.drafts, SQLiteIntakeStorage(runtime.drafts.path))
+        self.video_discovery = VideoDiscovery(AuthoredVideoMetadata(), MemoryMetadataCache(), clock=time, timer=monotonic)
+
+    def shortlist(self, campaign, command):
+        runtime, _ = self.runtime(campaign)
+        sources = lambda: {(r['id'], r['version']) for r in knowledge_context(runtime.knowledge.read()['records'])['sources']}
+        CampaignShortlists(runtime.drafts, self.video_discovery, sources).command(command)
+        return self.read(campaign)
 
     @staticmethod
     def advance(runtime, run):
@@ -76,6 +88,12 @@ class LocalCampaignIntake:
             conversation = None
         run = runtime.planner.read(conversation['latest_run_id']) if conversation and conversation['latest_run_id'] else None
         draft = runtime.drafts.read()
+        for artifact in draft.get('preparation_drafts', []):
+            if artifact.get('kind') == 'video_shortlist':
+                expired = artifact['result']['metadata_expires_at'] <= self.video_discovery.clock()
+                artifact['metadata_freshness'] = 'stale' if expired else 'fresh'
+                for candidate in artifact['result']['candidates']:
+                    candidate['freshness'] = artifact['metadata_freshness']
         current_sources = knowledge_context(runtime.knowledge.read()['records'])['sources']
         effective = {(r['id'], r['version']) for r in current_sources}
         context_changed = bool(draft['brief'].get('task')) and {(r['id'], r['version']) for r in draft['brief'].get('sources', [])} != effective

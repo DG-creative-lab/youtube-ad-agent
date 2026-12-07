@@ -327,6 +327,10 @@ html[data-appearance="dark"] main button {background:var(--panel); color:var(--i
 .brief-heading select { max-width: 100%; display: block; min-height: 44px; }
 .brief-transcript { flex: 1; min-height: 0; overflow: auto; overflow-wrap: anywhere; padding-block: 12px; }
 .brief-transcript pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.shortlist-receipt { border-block-start: 1px solid var(--line); margin-block: 16px; padding-block: 12px; overflow-wrap: anywhere; }
+.shortlist-receipt ol { padding-inline-start: 24px; }
+.shortlist-receipt li { margin-block: 12px; }
+.shortlist-receipt h3 { font-size: 1rem; }
 .brief-composer.agent-composer { flex: none; margin: 0; padding-block: 10px max(10px, env(safe-area-inset-bottom)); max-width: none; background: var(--panel); }
 .brief-composer textarea { width: 100%; min-height: 54px; max-height: 100px; resize: vertical; border: 1px solid var(--line); padding: 10px; }
 .brief-composer textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

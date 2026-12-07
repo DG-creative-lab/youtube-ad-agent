@@ -1,0 +1,87 @@
+"""One authority/commit path for internal shortlist artifacts, without model inference."""
+from copy import deepcopy
+import json
+import re
+
+from campaign_agent.application.video_discovery import VideoDiscovery
+from campaign_agent.domain.briefs import SCHEMA, request_text
+from campaign_agent.domain.errors import PackageConflict
+from campaign_agent.domain.fingerprints import package_fingerprint
+
+
+class CampaignShortlists:
+    def __init__(self, drafts, discovery: VideoDiscovery, current_sources):
+        self.drafts, self.discovery, self.current_sources = drafts, discovery, current_sources
+
+    def _sources(self, current):
+        expected = {(r['id'], r['version']) for r in current['brief'].get('sources', [])}
+        if self.current_sources() != expected:
+            raise PackageConflict('Reviewed sources changed. Revise the brief before preparing a shortlist.')
+
+    def _current(self, records, command):
+        self.drafts.require('youtube:campaign.read')
+        self.drafts.require('youtube:campaign.draft')
+        self.drafts._require_store(records, command['store_id'])
+        current = self.drafts.read_from(records)
+        if current['brief'].get('schema') != SCHEMA or not current['brief'].get('task', '').strip():
+            raise ValueError('Save a product task in this working brief before preparing a shortlist.')
+        return current
+
+    @staticmethod
+    def _replay(current, operation, digest):
+        found = next((x for x in current['preparation_drafts'] if x['id'] == operation), None)
+        if found is not None:
+            if found.get('kind') != 'video_shortlist' or found.get('input_hash') != digest:
+                raise PackageConflict('This operation belongs to a different original request.')
+            return found
+
+    def command(self, command):
+        if (not isinstance(command, dict) or set(command) != {'request', 'operation_id', 'revision', 'store_id'}
+                or type(command['revision']) is not int or command['revision'] < 1
+                or not isinstance(command['store_id'], str)
+                or not isinstance(command['operation_id'], str) or not re.fullmatch('[0-9a-f]{32}', command['operation_id'])):
+            raise ValueError('Supply the exact shortlist request and current campaign/store references.')
+        request_text(command['request'])
+        # Until an erasable API-data retention/source-use composition is accepted,
+        # a live API adapter cannot be used by this permanent artifact command.
+        if self.discovery.metadata.source_kind != 'authored_fixture':
+            raise PermissionError('Live metadata persistence requires its separate source-use and retention contract.')
+        digest = package_fingerprint(command)
+        with self.drafts._storage.read() as records:
+            current = self._current(records, command)
+            original = self._replay(current, command['operation_id'], digest)
+            if original:
+                return original
+            self._sources(current)
+            if current['revision'] != command['revision']:
+                raise PackageConflict('The campaign changed. Reopen the brief before preparing a shortlist.')
+        result = self.discovery.collect(command['request'], current['brief']['task'], command['store_id'])
+        if result['source'] != 'authored_fixture' or any(x['source'] != 'authored_fixture' for x in result['candidates']):
+            raise PermissionError('This source is unavailable for permanent shortlist artifacts.')
+        artifact = {'id': command['operation_id'], 'kind': 'video_shortlist', 'title': 'Sourced video shortlist',
+            'status': 'current', 'input_hash': digest, 'request': command['request'],
+            'brief_revision': current['brief']['revision'], 'brief_fingerprint': package_fingerprint(current['brief']),
+            'result': result}
+        with self.drafts._storage.write() as unit:
+            latest = self._current(unit.drafts, command)
+            original = self._replay(latest, command['operation_id'], digest)
+            if original:
+                return original
+            self._sources(latest)
+            if package_fingerprint(latest) != package_fingerprint(current):
+                raise PackageConflict('The campaign changed during discovery. Prepare again from its latest revision.')
+            saved = deepcopy(latest)
+            for old in saved['preparation_drafts']:
+                if old.get('kind') == 'video_shortlist' and old['status'] == 'current':
+                    old['status'] = 'superseded'
+            saved['preparation_drafts'].append(artifact)
+            saved['revision'] += 1
+            snapshot = json.dumps(saved)
+            if len(snapshot.encode()) > 2_000_000:
+                raise ValueError('This campaign has reached the bounded artifact storage limit.')
+            self.drafts.require('youtube:campaign.draft')
+            unit.drafts.append_snapshot(self.drafts.campaign_id, saved['revision'], snapshot)
+            self.drafts.require('youtube:campaign.draft')
+            self.drafts.require('youtube:campaign.read')
+            unit.commit()
+        return artifact

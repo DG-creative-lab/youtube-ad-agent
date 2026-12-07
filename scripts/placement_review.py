@@ -275,8 +275,8 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
         def post_intake(self):
             if not self.check_operator():
                 return
-            scoped = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})(?:/(run|openrouter/[a-z]+))?', self.path)
-            credential_route = scoped is not None and scoped[2] is not None
+            scoped = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})(?:/(run|shortlist|openrouter/[a-z]+))?', self.path)
+            credential_route = scoped is not None and scoped[2] is not None and scoped[2] != 'shortlist'
             if (self.headers.get('Origin') != self.request_origin or self.headers.get('X-Placement-Review') != 'campaign'
                     or self.headers.get('X-OpenRouter-Key') is not None and not credential_route):
                 self.send(403, {'error': 'Use the local working-brief conversation without credential headers.'})
@@ -296,6 +296,8 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                     campaign, action = scoped[1], scoped[2]
                     if action is None:
                         result = intake.message(campaign, data)
+                    elif action == 'shortlist':
+                        result = intake.shortlist(campaign, data)
                     else:
                         runtime, _ = intake.runtime(campaign)
                         values = self.headers.get_all('X-OpenRouter-Key', [])
