@@ -7,6 +7,7 @@ import {OpenRouterAccount} from "./OpenRouterAccount";
 import {intakeSession, newIntakeConversation} from "./intake-session";
 import {VideoShortlist} from "./VideoShortlist";
 import type {ShortlistArtifact} from "./VideoShortlist";
+import {assertCredentialFreeText,hasSuppliedVideoSources,readRetainedIntakeCommand,serializeIntakeCommand} from "./intake-input";
 
 type Summary = {campaign_id: string; session_id: string; title: string; revision: number};
 type MetadataCapability = {state: string; preferred: "authored_fixture" | "youtube_api"; authorization?: string; reason?: string;
@@ -29,10 +30,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [pending, setPending] = useState<Pending | null>(() => {
-    try { const raw = sessionStorage.getItem(pendingKey); return raw ? JSON.parse(raw) as Pending : null; }
-    catch { return null; }
-  });
+  const [pending, setPending] = useState<Pending | null>(() => readRetainedIntakeCommand<Pending>(sessionStorage,pendingKey));
   const [inspect, setInspect] = useState(false);
   const [shortlistOpen, setShortlistOpen] = useState<string | null>(null);
   const [metadataSource, setMetadataSource] = useState<"authored_fixture" | "youtube_api" | null>(null);
@@ -140,6 +138,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     try {
       openrouter.assertSafe(command.body);
       session?.assertSafe(command.body);
+      serializeIntakeCommand(command);
       if (command.provider && (!session || command.campaign !== campaign)) throw new Error("Reopen the original campaign before recovering this model request.");
       let result = command.provider
         ? await session!.request<View>("/api/agent/run", command.body, true)
@@ -183,6 +182,12 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     } finally {if (epoch.current === current) setBusy(false);}
   }
 
+  function retain(command: Pending) {
+    openrouter.assertSafe(command.body);session?.assertSafe(command.body);
+    sessionStorage.setItem(pendingKey,serializeIntakeCommand(command));
+    setPending(command);void execute(command);
+  }
+
   function metadataCommand(requestText: string, source: "authored_fixture" | "youtube_api", refresh: boolean, preserveText=false, discovery?: DiscoveryOptions) {
     if (!view || !campaign || pending || busy) return;
     try {
@@ -196,7 +201,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
       const command: Pending = {sourceStore,campaign,kind:"shortlist",preserveText,body:{request:requestText,
         operation_id:crypto.randomUUID().replaceAll("-",""),revision:view.draft.revision,store_id:view.store_id,
         ...(source === "youtube_api" && {source,metadata_authorization:capability!.authorization,refresh}),...(discovery && {discovery})}};
-      sessionStorage.setItem(pendingKey,JSON.stringify(command));setPending(command);void execute(command);
+      retain(command);
     } catch (failure) {setError(failure instanceof Error ? failure.message : "Could not prepare the original metadata request.");}
   }
 
@@ -204,14 +209,14 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     if (!view || !campaign || pending || busy) return;
     const command: Pending = {sourceStore,campaign,kind:"forget_metadata",preserveText,
       body:{operation_id:crypto.randomUUID().replaceAll("-",""),store_id:view.store_id}};
-    try {sessionStorage.setItem(pendingKey,JSON.stringify(command));setPending(command);void execute(command);}
+    try {retain(command);}
     catch {setError("Could not retain the original metadata deletion. Retry after freeing browser storage.");}
   }
 
   function discoveryField(value: string, setValue: (text: string) => void) {
     try {
       openrouter.assertSafe(value);session?.assertSafe(value);
-      if (/AIza[a-z0-9_-]{35}/i.test(value)) throw new Error("Credentials are not discovery inputs.");
+      assertCredentialFreeText(value);
       setValue(value);
     } catch {setValue("");setError("Keep provider credentials in their private configuration.");}
   }
@@ -221,7 +226,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     try {
       openrouter.assertSafe(text);
       session?.assertSafe(text);
-      if (/(?:sk-(?:or-v1-|proj-)?[a-z0-9_-]{16,}|bearer\s+[a-z0-9_.-]{20,}|AIza[a-z0-9_-]{35})/i.test(text)) throw new Error("Remove credentials from the brief.");
+      assertCredentialFreeText(text);
     } catch (failure) {setText(""); setError(failure instanceof Error ? failure.message : "This text cannot be retained."); return;}
     try {
       if (campaign && /^forget(?: this campaign's)? live metadata[.!?]*$/i.test(text.trim())) {forgetMetadata();return;}
@@ -234,7 +239,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
         if (!shortlists.length) throw new Error("No shortlist is saved. Ask: Shortlist these sources, followed by video/channel links or handles.");
         setShortlistOpen(shortlists.at(-1)!.id); setText(""); setError(""); return;
       }
-      const discover=Boolean(campaign && discoveryIntent.test(text.trim()) && !/https?:\/\/|@[\w.-]+/.test(text));
+      const discover=Boolean(campaign && discoveryIntent.test(text.trim()) && !hasSuppliedVideoSources(text));
       const shortlist = Boolean(campaign && (/^(?:please\s+)?shortlist\b/i.test(text.trim()) || discoveryIntent.test(text.trim())));
       if (shortlist) {metadataCommand(text,selectedMetadataSource,false,false,discover ? {
         query:discoveryQuery.trim()||null,country:discoveryCountry.trim()||null,language:discoveryLanguage.trim()||null}:undefined);return;}
@@ -249,7 +254,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
           ...((freshConversation || view?.conversation?.id) && {conversation_id: freshConversation ?? view!.conversation!.id}),
           ...(freshConversation && freshNonce && {conversation_nonce: freshNonce})})};
       const command: Pending = {sourceStore, campaign, body, provider};
-      sessionStorage.setItem(pendingKey, JSON.stringify(command)); setPending(command); void execute(command);
+      retain(command);
     } catch (failure) {setError(failure instanceof Error ? failure.message : "Could not retain the original request. Your text is still here; free browser storage before sending.");}
   }
 
@@ -340,7 +345,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
         if (provider && (!selected || !session?.canUse(selected))) {setError("Connect this campaign's account and choose a qualified model first."); return;}
         const command = {sourceStore,campaign,provider,body:{request:view.initial_request!.request,operation_id:view.initial_request!.run_id,
           revision:1,after_message:0,store_id:view.store_id,...(provider && {model:selected!.model,provider_selection_id:selected!.selection_id})}};
-        try {sessionStorage.setItem(pendingKey, JSON.stringify(command)); setPending(command); void execute(command);}
+        try {retain(command);}
         catch {setError("Could not retain the original request. Free browser storage before resuming.");}
       }}>Resume saved brief request</button>}
       {error && <p className="error" role="alert">{error}</p>}
@@ -352,7 +357,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     <form className="brief-composer agent-composer" onSubmit={event => {event.preventDefault(); submit();}}>
       <label htmlFor={id+"-message"}>{campaign ? "Refine this campaign" : "Campaign brief"}</label>
       <textarea id={id+"-message"} rows={2} maxLength={1500} value={text} disabled={busy || Boolean(pending)} required
-        onChange={event => {try {openrouter.assertSafe(event.target.value); session?.assertSafe(event.target.value); if (/AIza[a-z0-9_-]{35}/i.test(event.target.value)) throw new Error("Keep provider keys on the server.");setText(event.target.value);} catch {setText(""); setError("Keep provider keys in account controls.");}}}
+        onChange={event => {try {openrouter.assertSafe(event.target.value); session?.assertSafe(event.target.value); assertCredentialFreeText(event.target.value);setText(event.target.value);} catch {setText(""); setError("Keep provider keys in account controls.");}}}
         onKeyDown={event => {if (event.key === "Enter" && !event.shiftKey) {event.preventDefault(); if (!event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) event.currentTarget.form?.requestSubmit();}}} />
       <button type="submit" disabled={busy || Boolean(pending) || !text.trim() || Boolean(campaign && !view)}>{busy ? "Saving…" : "Send brief message"}</button>
     </form>

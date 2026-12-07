@@ -81,3 +81,40 @@ test('brief-led discovery keeps the authored keyless source explicit',async({pag
   expect((await state(request)).metadata_calls).toBe(0);
   expect((await state(request)).provider_calls).toBe(0);
 });
+
+test('unconnected credential-shaped discovery inputs never enter pending storage',async({page,request})=>{
+  await page.locator('#draft-heading').click();
+  await page.getByText('Discovery settings · query, country and language',{exact:true}).click();
+  const query=page.getByLabel('Discovery query override',{exact:true});
+  const credential='sk-or-v1-'+'a'.repeat(32);
+  await query.fill(credential);
+  await expect(query).toHaveValue('');
+  await expect(page.getByRole('alert')).toHaveText('Keep provider credentials in their private configuration.');
+  for(const label of ['Discovery country override','Discovery language override']) {
+    const field=page.getByLabel(label,{exact:true});
+    await field.fill('sk-'+'b'.repeat(16));
+    await expect(field).toHaveValue('');
+  }
+  expect((await state(request)).metadata_calls).toBe(0);
+  await page.getByLabel('Refine this campaign',{exact:true}).fill('Find videos for this brief.');
+  await page.getByRole('button',{name:'Send brief message',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>sessionStorage.getItem('campaign-intake:pending-v1')??'')).not.toContain(credential);
+  await expect(query).toHaveValue('');
+  expect(await page.evaluate(()=>JSON.stringify([sessionStorage,localStorage]))).not.toContain(credential);
+  const campaign=new URL(page.url()).searchParams.get('campaign');
+  expect(JSON.stringify(await (await request.get('/api/campaign/intake/'+campaign,{headers})).json())).not.toContain(credential);
+  expect((await state(request)).provider_calls).toBe(0);
+});
+
+test('reload clears an unsafe discovery command retained by an older client',async({page,request})=>{
+  const credential='sk-or-v1-'+'c'.repeat(32);
+  await page.evaluate(secret=>{
+    sessionStorage.setItem('campaign-intake:pending-v1',JSON.stringify({sourceStore:'authored',campaign:new URL(location.href).searchParams.get('campaign'),kind:'shortlist',body:{request:'Find videos for this brief.',discovery:{query:secret}}}));
+  },credential);
+  await page.reload();
+  await expect(page.getByLabel('Refine this campaign',{exact:true})).toBeEnabled();
+  expect(await page.evaluate(()=>sessionStorage.getItem('campaign-intake:pending-v1'))).toBeNull();
+  await expect(page.getByRole('button',{name:'Recover original brief request',exact:true})).toHaveCount(0);
+  expect((await state(request)).metadata_calls).toBe(0);
+  expect((await state(request)).provider_calls).toBe(0);
+});

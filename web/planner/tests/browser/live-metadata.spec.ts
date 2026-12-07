@@ -17,6 +17,23 @@ test.beforeEach(async({page,request})=>{
   await expect(page.getByText('Shortlists: live YouTube metadata · read only.',{exact:true})).toBeVisible();
 });
 async function state(request:any){return (await request.get('/__test/state',{headers})).json();}
+for(const [kind,source,calls,expected] of [['video','userVideo01',1,'userVideo01'],['channel','UC'+'B'.repeat(22),3,'apiFound001']] as const)
+test('raw '+kind+' ID uses supplied-source lookup with v1 scope',async({page,request})=>{
+  const posted=page.waitForRequest(r=>r.url().endsWith('/shortlist')&&r.method()==='POST');
+  await send(page,'Find videos '+source);
+  await expect(page.getByText('Saved 1 retrieved candidates',{exact:true})).toBeVisible();
+  const body=(await posted).postDataJSON();
+  expect(body.discovery).toBeUndefined();
+  const campaign=new URL(page.url()).searchParams.get('campaign');
+  const saved=await (await request.get('/api/campaign/intake/'+campaign,{headers})).json();
+  expect(saved.metadata_capability.search_enabled).toBe(false);
+  expect(saved.draft.preparation_drafts.at(-1).result.candidates.map((x:any)=>x.video_id)).toContain(expected);
+  expect((await state(request)).metadata_calls).toBe(calls);
+  expect((await state(request)).provider_calls).toBe(0);
+  await page.reload();
+  await expect(page.getByText('Saved 1 retrieved candidates',{exact:true})).toBeVisible();
+  expect((await state(request)).metadata_calls).toBe(calls);
+});
 for(const lost of [false,true])test('configured metadata lookup, replay, refresh and forget '+(lost?'with lost responses':'normally'),async({page,request},info)=>{
   if(lost)await page.route('**/api/campaign/intake/*/shortlist',async route=>{await route.fetch();await route.abort();},{times:1});
   await page.getByRole('textbox').fill(lookup);
