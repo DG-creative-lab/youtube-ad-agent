@@ -40,8 +40,8 @@ test('reload removes unsafe old commands and preserves a safe original command',
 });
 
 test('supplied IDs, links and handles take precedence over brief-led discovery',()=>{
-  for(const text of ['Find videos userVideo01','Find videos UC'+'B'.repeat(22),'Find videos userVideo01 secondApi01','Find videos https://youtu.be/userVideo01','Find videos @editor'])
+  for(const text of ['Find videos userVideo01','Find videos UC'+'B'.repeat(22),'Find videos userVideo01 secondApi01','Find videos https://youtu.be/userVideo01','Find videos @editor','Find videos @日本語','Find videos @éducateur','Find videos @редактор','Find videos @𠮷野家','Find videos @Ⅻ²١'])
     assert.equal(hasSuppliedVideoSources(text),true,text);
-  for(const text of ['Find appropriate videos for this brief.','Find videos for narration timing.','Find videos 1234','Find videos xuserVideo01x'])
+  for(const text of ['Find appropriate videos for this brief.','Find videos for narration timing.','Find videos 1234','Find videos xuserVideo01x','Find videos editor@example.com','Find videos 日本語@編集者','Find videos /@日本語'])
     assert.equal(hasSuppliedVideoSources(text),false,text);
 });

@@ -17,13 +17,14 @@ test.beforeEach(async({page,request})=>{
   await expect(page.getByText('Shortlists: live YouTube metadata · read only.',{exact:true})).toBeVisible();
 });
 async function state(request:any){return (await request.get('/__test/state',{headers})).json();}
-for(const [kind,source,calls,expected] of [['video','userVideo01',1,'userVideo01'],['channel','UC'+'B'.repeat(22),3,'apiFound001']] as const)
-test('raw '+kind+' ID uses supplied-source lookup with v1 scope',async({page,request})=>{
+for(const [kind,source,calls,expected] of [['raw video ID','userVideo01',1,'userVideo01'],['raw channel ID','UC'+'B'.repeat(22),3,'apiFound001'],['Unicode handle','@日本語',3,'apiFound001']] as const)
+test(kind+' uses supplied-source lookup with v1 scope',async({page,request})=>{
   const posted=page.waitForRequest(r=>r.url().endsWith('/shortlist')&&r.method()==='POST');
   await send(page,'Find videos '+source);
   await expect(page.getByText('Saved 1 retrieved candidates',{exact:true})).toBeVisible();
   const body=(await posted).postDataJSON();
   expect(body.discovery).toBeUndefined();
+  expect(body.request).toBe('Find videos '+source);
   const campaign=new URL(page.url()).searchParams.get('campaign');
   const saved=await (await request.get('/api/campaign/intake/'+campaign,{headers})).json();
   expect(saved.metadata_capability.search_enabled).toBe(false);

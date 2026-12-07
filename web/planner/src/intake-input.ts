@@ -30,7 +30,9 @@ export function readRetainedIntakeCommand<T>(storage: Storage,key: string): T | 
 }
 
 export function hasSuppliedVideoSources(request: string): boolean {
-  if (/https?:\/\/|@[\w.-]+|\bUC[A-Za-z0-9_-]{22}\b/.test(request)) return true;
+  if (/https?:\/\/|\bUC[A-Za-z0-9_-]{22}\b/.test(request)) return true;
+  // Python's Unicode \w includes letters, numbers and underscore, unlike JS \w.
+  if (/(?<![\p{L}\p{N}_/])@[\p{L}\p{N}_.-]+/u.test(request)) return true;
   // The native parser admits standalone raw video IDs containing a digit,
   // avoiding ordinary eleven-letter words such as "appropriate".
   return request.split(/\s+/).some(token => /^[A-Za-z0-9_-]{11}$/.test(token) && /[0-9]/.test(token));
