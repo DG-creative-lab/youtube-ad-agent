@@ -7,11 +7,13 @@ from campaign_agent.application.video_discovery import VideoDiscovery
 from campaign_agent.domain.briefs import SCHEMA, request_text
 from campaign_agent.domain.errors import PackageConflict
 from campaign_agent.domain.fingerprints import package_fingerprint
+from campaign_agent.ports.live_metadata import MetadataAccessError
 
 
 class CampaignShortlists:
-    def __init__(self, drafts, discovery: VideoDiscovery, current_sources):
+    def __init__(self, drafts, discovery: VideoDiscovery, current_sources, *, live=None):
         self.drafts, self.discovery, self.current_sources = drafts, discovery, current_sources
+        self.live = live
 
     def _sources(self, current):
         expected = {(r['id'], r['version']) for r in current['brief'].get('sources', [])}
@@ -36,15 +38,19 @@ class CampaignShortlists:
             return found
 
     def command(self, command):
-        if (not isinstance(command, dict) or set(command) != {'request', 'operation_id', 'revision', 'store_id'}
+        fields = {'request', 'operation_id', 'revision', 'store_id'}
+        live_fields = fields | {'source','metadata_authorization','refresh'}
+        if (not isinstance(command, dict) or set(command) not in (fields,live_fields)
                 or type(command['revision']) is not int or command['revision'] < 1
                 or not isinstance(command['store_id'], str)
                 or not isinstance(command['operation_id'], str) or not re.fullmatch('[0-9a-f]{32}', command['operation_id'])):
             raise ValueError('Supply the exact shortlist request and current campaign/store references.')
         request_text(command['request'])
-        # Until an erasable API-data retention/source-use composition is accepted,
-        # a live API adapter cannot be used by this permanent artifact command.
-        if self.discovery.metadata.source_kind != 'authored_fixture':
+        live = set(command) == live_fields
+        if live and (command['source'] != 'youtube_api' or type(command['refresh']) is not bool
+                or not isinstance(command['metadata_authorization'], str) or not re.fullmatch('[0-9a-f]{64}', command['metadata_authorization'])):
+            raise ValueError('Bind this read to the visible metadata configuration and source.')
+        if not live and self.discovery.metadata.source_kind != 'authored_fixture':
             raise PermissionError('Live metadata persistence requires its separate source-use and retention contract.')
         digest = package_fingerprint(command)
         with self.drafts._storage.read() as records:
@@ -55,9 +61,21 @@ class CampaignShortlists:
             self._sources(current)
             if current['revision'] != command['revision']:
                 raise PackageConflict('The campaign changed. Reopen the brief before preparing a shortlist.')
-        result = self.discovery.collect(command['request'], current['brief']['task'], command['store_id'])
-        if result['source'] != 'authored_fixture' or any(x['source'] != 'authored_fixture' for x in result['candidates']):
-            raise PermissionError('This source is unavailable for permanent shortlist artifacts.')
+        lookup = None
+        if live:
+            if self.live is None:
+                raise MetadataAccessError('configuration_unavailable')
+            def check():
+                with self.drafts._storage.read() as records:
+                    latest = self._current(records,command)
+                    self._sources(latest)
+                    if package_fingerprint(latest) != package_fingerprint(current):
+                        raise PackageConflict('The campaign changed during discovery. Prepare again from its latest revision.')
+            result,lookup = self.live.prepare(command,self.drafts.campaign_id,current['brief']['task'],check)
+        else:
+            result = self.discovery.collect(command['request'], current['brief']['task'], command['store_id'])
+            if result['source'] != 'authored_fixture' or any(x['source'] != 'authored_fixture' for x in result['candidates']):
+                raise PermissionError('This source is unavailable for permanent shortlist artifacts.')
         artifact = {'id': command['operation_id'], 'kind': 'video_shortlist', 'title': 'Sourced video shortlist',
             'status': 'current', 'input_hash': digest, 'request': command['request'],
             'brief_revision': current['brief']['revision'], 'brief_fingerprint': package_fingerprint(current['brief']),
@@ -70,6 +88,8 @@ class CampaignShortlists:
             self._sources(latest)
             if package_fingerprint(latest) != package_fingerprint(current):
                 raise PackageConflict('The campaign changed during discovery. Prepare again from its latest revision.')
+            if lookup:
+                lookup.validate()
             saved = deepcopy(latest)
             for old in saved['preparation_drafts']:
                 if old.get('kind') == 'video_shortlist' and old['status'] == 'current':
@@ -83,5 +103,9 @@ class CampaignShortlists:
             unit.drafts.append_snapshot(self.drafts.campaign_id, saved['revision'], snapshot)
             self.drafts.require('youtube:campaign.draft')
             self.drafts.require('youtube:campaign.read')
+            if lookup:
+                lookup.validate()
             unit.commit()
+        if lookup:
+            lookup.committed()
         return artifact

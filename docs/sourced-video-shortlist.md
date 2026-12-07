@@ -1,5 +1,10 @@
 # Saved brief to sourced video shortlist · first Stage 2 increment
 
+This records the authored increment merged in PR #160. The subsequent optional
+[live metadata contract](live-shortlist-metadata.md) extends it with scoped reads
+and transient hydration. The source-policy restrictions below still govern the
+authored permanent-payload path; live API artifacts save only opaque references.
+
 Owner: #154. Base: human-merged PR #159, `30523dedc3e571aaa1a88f074f81716d686bd8c2`.
 
 The campaign manager asks for a shortlist in the saved brief conversation. Resolve

@@ -11,11 +11,15 @@ campaign. Exact command/store/revision checks and replay retain the original
 campaign and conversation. Brief corrections stale the shortlist; handoff
 preparation does not replace it.
 
-This candidate's end-to-end composition is explicitly keyless/authored. The official
-read-only metadata adapter is transport-tested but not activated. Live source use,
-quota scope and erasable API-data retention remain #154 acceptance; immutable
-campaign history must not become a permanent public-API metadata cache. No runner,
-prompt version, platform import or database migration is introduced.
+PR #160 was human-merged at `fc4b81f9ed8ed8b9ac0fdf9c8291dfc589871634`.
+The next [live metadata increment](live-shortlist-metadata.md) adds explicit private
+project/campaign scope, durable quota reservations and one-hour memory-only API
+payloads. Saved native artifacts retain opaque references; refresh is explicit,
+forget fences late results, and expiry/restart is visibly unavailable. API metadata
+is display-only, without relevance scoring or scene claims. Authored configured-path
+checks do not activate a real project or establish real Google access. Independent
+acceptance, scoped live verification and #154 closure remain separate. No runner,
+prompt version, platform import or native database migration is introduced.
 
 ## Stage 1 conversational campaign · #56
 

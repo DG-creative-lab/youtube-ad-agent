@@ -16,21 +16,37 @@ from campaign_agent.application.shortlists import CampaignShortlists
 from campaign_agent.application.video_discovery import VideoDiscovery
 from campaign_agent.adapters.authored_video_metadata import AuthoredVideoMetadata
 from campaign_agent.adapters.video_metadata import MemoryMetadataCache
+from campaign_agent.ports.live_metadata import MetadataAccessError
 
 
 class LocalCampaignIntake:
-    def __init__(self, runtime, *, simulator=None):
+    def __init__(self, runtime, *, simulator=None, live_metadata=None):
         if (runtime.operator != LOCAL_OPERATOR or runtime.drafts.context != LOCAL_CONTEXT or runtime.foreground is not None
                 or not isinstance(runtime.drafts.access, LocalDemoAccess)):
             raise PermissionError('Working-brief creation is available only in the explicit local workspace.')
         self.source, self.simulator = runtime, simulator
         self.commands = CampaignIntake(runtime.drafts, SQLiteIntakeStorage(runtime.drafts.path))
         self.video_discovery = VideoDiscovery(AuthoredVideoMetadata(), MemoryMetadataCache(), clock=time, timer=monotonic)
+        self.live_metadata = live_metadata
 
     def shortlist(self, campaign, command):
         runtime, _ = self.runtime(campaign)
         sources = lambda: {(r['id'], r['version']) for r in knowledge_context(runtime.knowledge.read()['records'])['sources']}
-        CampaignShortlists(runtime.drafts, self.video_discovery, sources).command(command)
+        CampaignShortlists(runtime.drafts, self.video_discovery, sources,live=self.live_metadata).command(command)
+        return self.read(campaign)
+
+    def forget_metadata(self, campaign, command):
+        if (not isinstance(command,dict) or set(command) != {'operation_id','store_id'}
+                or not isinstance(command['operation_id'],str) or not re.fullmatch('[0-9a-f]{32}',command['operation_id'])
+                or not isinstance(command['store_id'],str)):
+            raise ValueError('Bind metadata deletion to its original operation and campaign store.')
+        runtime,_ = self.runtime(campaign)
+        with runtime.drafts._storage.read() as records:
+            runtime.drafts.require('youtube:campaign.read')
+            runtime.drafts._require_store(records,command['store_id'])
+            runtime.drafts.read_from(records)
+        if self.live_metadata:
+            self.live_metadata.forget(command['store_id'],command['operation_id'],package_fingerprint(command))
         return self.read(campaign)
 
     @staticmethod
@@ -90,6 +106,19 @@ class LocalCampaignIntake:
         draft = runtime.drafts.read()
         for artifact in draft.get('preparation_drafts', []):
             if artifact.get('kind') == 'video_shortlist':
+                if artifact['result'].get('schema') == 'video-shortlist-reference/v1':
+                    reference = artifact['result']
+                    try:
+                        projection = (self.live_metadata.read(runtime.drafts.command_store(),campaign,reference)
+                                      if self.live_metadata else {'availability':'unavailable','reason':'configuration_unavailable'})
+                    except MetadataAccessError as error:
+                        projection = {'availability':'unavailable','reason':error.code}
+                    artifact['metadata_reference'] = reference
+                    artifact['availability'] = projection['availability']
+                    artifact['metadata_reason'] = projection.get('reason','')
+                    artifact['result'] = projection.get('result',reference)
+                    artifact['metadata_freshness'] = 'fresh' if projection['availability'] == 'available' else 'unavailable'
+                    continue
                 expired = artifact['result']['metadata_expires_at'] <= self.video_discovery.clock()
                 artifact['metadata_freshness'] = 'stale' if expired else 'fresh'
                 for candidate in artifact['result']['candidates']:
@@ -101,7 +130,12 @@ class LocalCampaignIntake:
             for artifact in draft['preparation_drafts']:
                 if artifact['status'] == 'current':
                     artifact.update(status='stale', stale_reason='A reviewed source changed or was retired.')
+        try:
+            metadata_capability = self.live_metadata.capability(campaign) if self.live_metadata else None
+        except MetadataAccessError as error:
+            metadata_capability = {'state':'unavailable','preferred':'youtube_api','reason':error.code}
         return {'draft': draft, 'conversation': conversation, 'conversations': conversations,
+                **({'metadata_capability':metadata_capability} if metadata_capability is not None else {}),
                 'initial_session_id': item['session_id'], 'run': run, 'context_changed': context_changed,
                 'initial_request': item if conversation is None else None,
                 'campaigns': self.commands.list(), 'mode': 'offline_text_baseline' if item.get('model', 'simulated') == 'simulated' else 'model_proposal',

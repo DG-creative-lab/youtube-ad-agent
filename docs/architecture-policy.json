@@ -173,6 +173,12 @@
     "campaign_agent/application/video_discovery.py": "application",
     "campaign_agent/application/shortlists.py": "application",
     "campaign_agent/adapters/video_metadata.py": "outbound",
-    "campaign_agent/adapters/authored_video_metadata.py": "outbound"
+    "campaign_agent/adapters/authored_video_metadata.py": "outbound",
+    "campaign_agent/adapters/live_metadata.py": "outbound",
+    "campaign_agent/adapters/metadata_access.py": "outbound",
+    "campaign_agent/application/live_shortlists.py": "application",
+    "campaign_agent/bootstrap/live_metadata.py": "bootstrap",
+    "campaign_agent/domain/metadata_authorization.py": "domain",
+    "campaign_agent/ports/live_metadata.py": "port"
   }
 }
