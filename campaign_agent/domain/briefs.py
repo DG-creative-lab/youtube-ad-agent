@@ -2,6 +2,8 @@
 from copy import deepcopy
 import json
 import re
+from campaign_agent.domain.discovery_plans import explicit_scope
+from campaign_agent.domain.plain_text import request_text
 
 SCHEMA = 'campaign-brief/v1'
 USE_GOAL = {'event': 'verified product-task completion', 'denominator': 'assigned viewers',
@@ -62,17 +64,9 @@ def proposed_brief(value, brief, request, knowledge):
         current['constraints'].pop('clip_seconds', None)
     else:
         current['constraints']['clip_seconds'] = seconds
+    discovery=explicit_scope(request,current['constraints'].get('discovery',{}))
+    if discovery:current['constraints']['discovery']=discovery
     return current
-
-
-def request_text(value):
-    if not isinstance(value, str) or not 1 <= len(value.strip()) <= 1500:
-        raise ValueError('Describe the brief in 1 to 1,500 characters.')
-    if re.search(r'(?i)(?:sk-(?:or-v1-|proj-)?[a-z0-9_-]{16,}|bearer\s+[a-z0-9_.-]{20,}|AIza[a-z0-9_-]{35})', value):
-        raise ValueError('Remove credentials from the brief. Use account controls for provider keys.')
-    if any(ord(c) < 32 and c not in '\n\t' for c in value):
-        raise ValueError('Use plain brief text.')
-    return value.strip()
 
 
 def seed(campaign_id):
@@ -109,6 +103,8 @@ def offline_proposal(request, brief, knowledge):
     duration = re.search(r'\b([1-9][0-9]{0,2})\s*[- ]?\s*(?:seconds?|secs?|s)\b', text, re.I)
     if duration:
         current['constraints']['clip_seconds'] = int(duration[1])
+    discovery=explicit_scope(request,current['constraints'].get('discovery',{}))
+    if discovery:current['constraints']['discovery']=discovery
     current['goal'] = 'Let a viewer choose the product task and verify completion per assigned viewer.'
     current['approved_claims'] = [r['text'] for r in knowledge.get('sources', []) if r['kind'] == 'claim']
     current['sources'] = [{'id': r['id'], 'version': r['version'], 'kind': r['kind'], 'title': r['title']}

@@ -45,8 +45,11 @@ class _BoundMetadata:
         lookup.check()
         lookup.validate()
         value, key = runtime.access.require(lookup.campaign,lookup.capture.authorization)
+        if resource=='search' and not value.get('max_searches_24h',0):
+            raise MetadataAccessError('search_not_authorized')
         try:
-            runtime.ledger.reserve(lookup.capture,value['project_reference'],value['max_units_24h'],value['max_requests'],runtime.clock())
+            runtime.ledger.reserve(lookup.capture,value['project_reference'],value['max_units_24h'],value['max_requests'],runtime.clock(),
+                bucket='search' if resource=='search' else 'metadata',search_total=value.get('max_searches_24h',0))
         except MetadataAccessError as error:
             if error.code == 'quota_exhausted':
                 raise MetadataUnavailable('quota_exhausted') from None
@@ -179,9 +182,12 @@ class MemoryLiveMetadataRuntime:
             'project_reference':value['project_reference'],'max_requests':value['max_requests'],
             'max_units_24h':value['max_units_24h'],'expires_at':value['expires_at'],
             'preferred':'youtube_api' if campaign in value['campaign_ids'] else 'authored_fixture'}
+        result['search_enabled']=bool(value.get('max_searches_24h',0))
         try:
             self.access.require(campaign,self.access.reference)
             result['remaining_units'] = self.ledger.remaining(value['project_reference'],value['max_units_24h'],self.clock())
+            if result['search_enabled']:
+                result['remaining_searches']=self.ledger.remaining_searches(value['project_reference'],value['max_searches_24h'],self.clock())
         except MetadataAccessError as error:
             result.update(state='unavailable',reason=error.code)
         return result

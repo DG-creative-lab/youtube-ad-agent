@@ -17,6 +17,7 @@ from campaign_agent.application.video_discovery import VideoDiscovery
 from campaign_agent.adapters.authored_video_metadata import AuthoredVideoMetadata
 from campaign_agent.adapters.video_metadata import MemoryMetadataCache
 from campaign_agent.ports.live_metadata import MetadataAccessError
+from campaign_agent.domain.discovery_plans import plan as discovery_plan
 
 
 class LocalCampaignIntake:
@@ -135,6 +136,7 @@ class LocalCampaignIntake:
         except MetadataAccessError as error:
             metadata_capability = {'state':'unavailable','preferred':'youtube_api','reason':error.code}
         return {'draft': draft, 'conversation': conversation, 'conversations': conversations,
+                **({'discovery_defaults':discovery_plan(draft['brief'],dict(query=None,country=None,language=None))} if draft['brief'].get('task') else {}),
                 **({'metadata_capability':metadata_capability} if metadata_capability is not None else {}),
                 'initial_session_id': item['session_id'], 'run': run, 'context_changed': context_changed,
                 'initial_request': item if conversation is None else None,

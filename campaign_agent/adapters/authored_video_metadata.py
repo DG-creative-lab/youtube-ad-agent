@@ -24,6 +24,8 @@ class AuthoredVideoMetadata:
     source_reference = 'Owned authored Stage 2 fixture v1; fictional metadata and identities'
 
     def fetch(self, resource, parameters, *, timeout):
+        if resource=='search':
+            return {'items':[{'id':{'videoId':x}} for x in ('demoEdit001','demoEdit002')][:parameters['maxResults']]}
         if resource == 'videos':
             return {'items': [deepcopy(VIDEOS[x]) for x in parameters['id'].split(',') if x in VIDEOS]}
         if resource == 'channels':

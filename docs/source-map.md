@@ -1,5 +1,15 @@
 # Source-code map
 
+[Brief-led discovery](stage-two-completion.md) adds `domain/discovery_plans.py`
+for own query/scope values and explicit constraint directives. `domain/plain_text.py`
+owns the unchanged shared text guard, re-exported by `domain/briefs.py`.
+`application/shortlists.py` freezes the derived plan with native brief lineage;
+`application/video_discovery.py` reuses collection/cache limits for a bounded search
+page before hydrating returned IDs. The official adapter adds only `search.list`.
+V2 metadata authorization adds a separate search allowance; explicit ledger init
+upgrades old private reservations without resetting them. Tests live in
+`test_brief_video_discovery.py` and `brief-discovery.spec.ts`.
+
 [Sourced shortlists](sourced-video-shortlist.md) use `application/shortlists.py`
 for exact scoped command/replay and atomic native artifact saving,
 `application/video_discovery.py` for bounded metadata collection and uncertainty,

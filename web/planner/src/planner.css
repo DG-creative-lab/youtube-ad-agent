@@ -332,6 +332,7 @@ html[data-appearance="dark"] main button {background:var(--panel); color:var(--i
 .shortlist-receipt li { margin-block: 12px; }
 .shortlist-receipt h3 { font-size: 1rem; }
 .shortlist-description { white-space: pre-wrap; }
+.shortlist-attribution { display: inline-flex; align-items: center; background: #fff; padding: 12px; min-height: 48px; }
 .brief-composer.agent-composer { flex: none; margin: 0; padding-block: 10px max(10px, env(safe-area-inset-bottom)); max-width: none; background: var(--panel); }
 .brief-composer textarea { width: 100%; min-height: 54px; max-height: 100px; resize: vertical; border: 1px solid var(--line); padding: 10px; }
 .brief-composer textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
