@@ -95,3 +95,49 @@ test('browser expires displayed payload without a server lookup and rejects past
   expect(await page.evaluate(()=>sessionStorage.getItem('campaign-intake:pending-v1'))).toBeNull();
   expect((await state(request)).metadata_calls).toBe(3);
 });
+
+test('acknowledged forget clears metadata even when reloading the selected conversation fails',async({page,request})=>{
+  await send(page,lookup);
+  await send(page,'Show shortlist.');
+  const campaign=new URL(page.url()).searchParams.get('campaign');
+  const url=page.url();
+  const saved=await (await request.get('/api/campaign/intake/'+campaign,{headers})).json();
+  const receipt=page.getByRole('article',{name:'Saved shortlist receipt'}).first();
+  await expect(receipt.getByRole('heading',{name:title}).first()).toBeVisible();
+  await expect(receipt.getByText('API_CANARY_DESCRIPTION_NEVER_IN_DB',{exact:false})).toHaveCount(2);
+  // The deletion reaches the real server. Only the subsequent pinned-history read fails.
+  const reading=Promise.withResolvers<void>(),failRead=Promise.withResolvers<void>();
+  await page.route('**/api/campaign/intake/*?conversation=*',async route=>{
+    reading.resolve();
+    await failRead.promise;
+    await route.fulfill({status:503,json:{error:'Authored conversation read failure'}});
+  });
+  await page.getByRole('textbox').fill('Keep this unsent correction');
+  await receipt.getByRole('button',{name:"Forget this campaign's live metadata",exact:true}).click();
+  await reading.promise;
+  try {
+    await expect(page.getByRole('heading',{name:title})).toHaveCount(0);
+    await expect(page.getByText('API_CANARY_DESCRIPTION_NEVER_IN_DB',{exact:false})).toHaveCount(0);
+    await expect(receipt.getByText('Saved live shortlist reference',{exact:true})).toBeVisible();
+    expect(await page.evaluate(()=>sessionStorage.getItem('campaign-intake:pending-v1'))).toBeNull();
+  } finally {failRead.resolve();}
+  await expect(page.getByRole('alert')).toContainText('Live metadata was forgotten.');
+  await expect(page.getByRole('heading',{name:title})).toHaveCount(0);
+  await expect(page.getByText('API_CANARY_DESCRIPTION_NEVER_IN_DB',{exact:false})).toHaveCount(0);
+  await expect(page.getByRole('textbox')).toBeEnabled();
+  await expect(receipt.getByText('Saved live shortlist reference',{exact:true})).toBeVisible();
+  await expect(page.getByRole('textbox')).toHaveValue('Keep this unsent correction');
+  await expect(page.getByRole('button',{name:'Recover original brief request',exact:true})).toHaveCount(0);
+  expect(await page.evaluate(()=>sessionStorage.getItem('campaign-intake:pending-v1'))).toBeNull();
+  expect(page.url()).toBe(url);
+  const deleted=await (await request.get('/api/campaign/intake/'+campaign,{headers})).json();
+  expect(deleted.draft.preparation_drafts.at(-1).availability).toBe('deleted');
+  expect(deleted.draft.revision).toBe(saved.draft.revision);
+  expect(deleted.conversation).toEqual(saved.conversation);
+  expect((await state(request)).metadata_calls).toBe(3);
+  await page.unroute('**/api/campaign/intake/*?conversation=*');
+  await page.reload();
+  await expect(receipt.getByText('Saved live shortlist reference',{exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:title})).toHaveCount(0);
+  expect((await state(request)).metadata_calls).toBe(3);
+});

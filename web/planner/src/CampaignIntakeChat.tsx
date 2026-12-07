@@ -138,6 +138,25 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
       let result = command.provider
         ? await session!.request<View>("/api/agent/run", command.body, true)
         : await request<View>(path(command.campaign) + (command.kind === "shortlist" ? "/shortlist" : command.kind === "forget_metadata" ? "/shortlist/forget" : ""), command.body);
+      if (epoch.current !== current) return;
+      if (command.kind === "forget_metadata") {
+        // Acknowledged deletion cannot depend on a later history read succeeding.
+        // Keep the selected conversation while replacing its metadata projection.
+        const forgotten = result;
+        setView(previous => previous ? {...previous,draft:forgotten.draft,campaigns:forgotten.campaigns,
+          metadata_capability:forgotten.metadata_capability} : forgotten);
+        setCampaigns(forgotten.campaigns);
+        sessionStorage.removeItem(pendingKey); setPending(null); if (!command.preserveText) setText("");
+        if (view?.conversation) {
+          try {
+            const refreshed = await request<View>(path(command.campaign) + "?conversation=" + encodeURIComponent(view.conversation.id));
+            if (epoch.current === current) {setView(refreshed); setCampaigns(refreshed.campaigns);}
+          } catch {
+            if (epoch.current === current) setError("Live metadata was forgotten. Could not reload the selected conversation. Reopen it to retry the read.");
+          }
+        }
+        return;
+      }
       if (command.kind && view?.conversation)
         result = await request<View>(path(command.campaign) + "?conversation=" + encodeURIComponent(view.conversation.id));
       if (epoch.current !== current) return;
