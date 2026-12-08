@@ -324,6 +324,24 @@ test('concurrent production saves preserve the local draft until its own save or
   await conflict('D','E');
   await page.getByRole('button',{name:'Discard production changes',exact:true}).click();
   await matches('E');await expect(prepare).toBeEnabled();await exported('E');
+  // A removed asset's delayed fingerprint must not recreate a draft after our save is acknowledged.
+  await openProduction(page);
+  await page.evaluate(()=>{
+    const digest=crypto.subtle.digest.bind(crypto.subtle);
+    crypto.subtle.digest=(...args)=>{
+      const result=digest(...args);(window as any).sceneHashWaiting=true;
+      return new Promise<ArrayBuffer>((resolve,reject)=>{(window as any).releaseSceneHash=()=>result.then(resolve,reject);});
+    };
+  });
+  await page.getByLabel('Fingerprint asset file 1 · stays on this device',{exact:true}).setInputFiles('../../examples/scene-tutorial/tutorial.mp4');
+  await expect.poll(()=>page.evaluate(()=>(window as any).sceneHashWaiting)).toBe(true);
+  await page.getByRole('button',{name:'Remove asset reference 1',exact:true}).click();
+  await page.getByRole('button',{name:'Save production references',exact:true}).click();
+  await expect(prepare).toBeEnabled();
+  await page.evaluate(async()=>{await (window as any).releaseSceneHash();await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));});
+  await expect(page.getByRole('button',{name:'Discard production changes',exact:true})).toHaveCount(0);
+  await expect(page.getByLabel('Asset name or library reference 1',{exact:true})).toHaveCount(0);
+  await expect(prepare).toBeEnabled();
   expect((await state(request)).provider_calls).toBe(0);
 });
 

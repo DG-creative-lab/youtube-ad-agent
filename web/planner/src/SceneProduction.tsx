@@ -60,7 +60,7 @@ export function SceneProduction({reviewId,saved,draft,busy,onDraftChange,onDisca
       <label htmlFor={id+asset.row+'-approval'}>Approval reference {index+1}</label><input id={id+asset.row+'-approval'} value={asset.approval_reference} maxLength={300} onChange={e=>update(asset.row,{approval_reference:e.target.value})} />
       <label htmlFor={id+asset.row+'-rights'}>Production rights reference {index+1}</label><input id={id+asset.row+'-rights'} value={asset.rights_reference} maxLength={300} onChange={e=>update(asset.row,{rights_reference:e.target.value})} />
       <label htmlFor={id+asset.row+'-expiry'}>Asset rights valid until {index+1} · optional</label><input id={id+asset.row+'-expiry'} type="datetime-local" step="1" value={asset.expiry} onChange={e=>update(asset.row,{expiry:e.target.value})} />
-      <button onClick={()=>edit(current=>({...current,assets:current.assets.filter(a=>a.row!==asset.row)}))}>Remove asset reference {index+1}</button>
+      <button onClick={()=>{delete versions.current[asset.row];edit(current=>({...current,assets:current.assets.filter(a=>a.row!==asset.row)}));}}>Remove asset reference {index+1}</button>
     </fieldset>)}
     <button disabled={busy||assets.length>=10} onClick={addAsset}>Add approved asset reference</button>
     {!assets.length&&<p>No approved production assets are referenced. The brief will state that assets are still needed.</p>}
