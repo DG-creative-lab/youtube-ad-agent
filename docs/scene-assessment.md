@@ -20,7 +20,9 @@ reservation. Handoff references are operator attestations unless another authori
 actually verifies them, and no export grants production or delivery approval.
 Unsaved production edits block preparation/download until saved or explicitly
 discarded. Failed-save recovery retains the local edits while hiding the editor
-until current source authority returns.
+until current source authority returns. Concurrent specification refreshes preserve
+the local form draft and its export block. Only its own current acknowledged save
+or explicit discard clears that draft; discard loads the latest saved references.
 
 Image admission is initially limited to `google/gemini-2.5-flash` and
 `openai/gpt-4.1-mini`, current image-input metadata, and token-only image pricing.

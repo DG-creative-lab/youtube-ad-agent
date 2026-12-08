@@ -8,6 +8,10 @@ async function send(page:any,text:string){
   await expect(page.getByLabel('Refine this campaign',{exact:true})).toHaveValue('');
 }
 async function state(request:any){return (await request.get('/__test/state',{headers})).json();}
+async function openProduction(page:any){
+  const summary=page.getByText('Production references and destination',{exact:true});
+  if(!await summary.evaluate((element:HTMLElement)=>(element.parentElement as HTMLDetailsElement).open))await summary.click();
+}
 async function create(page:any){
   await page.getByLabel('Campaign brief',{exact:true}).fill('Generate and play narration for an 8 second clip.');
   await page.getByRole('button',{name:'Send brief message',exact:true}).click();
@@ -188,7 +192,7 @@ async function visualSource(page:any){
 test('visual-only evidence and reviewed asset references survive reopen and stale an old production brief',async({page,request},info)=>{
   await create(page);await visualSource(page);
   await page.getByRole('button',{name:'Save operator scene proposal',exact:true}).click();await preview(page);
-  await page.getByText('Production references and destination',{exact:true}).click();
+  await openProduction(page);
   await page.getByLabel('Call to action',{exact:true}).fill('Generate and play a narration line.');
   await page.getByLabel('Destination reference · optional HTTPS URL',{exact:true}).fill('https://example.test/try');
   await page.getByRole('button',{name:'Add approved asset reference',exact:true}).click();
@@ -210,7 +214,7 @@ test('visual-only evidence and reviewed asset references survive reopen and stal
   await page.reload();await send(page,'Show shortlist.');
   await page.getByRole('button',{name:'Assess a scene · demoEdit001',exact:true}).click();
   await expect(page.getByRole('article',{name:'Sampled scene evidence'}).getByRole('img')).toHaveCount(2);
-  await page.getByText('Production references and destination',{exact:true}).click();
+  await openProduction(page);
   const prepare=page.getByRole('button',{name:'Prepare reviewed creative handoff',exact:true});
   const download=page.getByRole('button',{name:'Download creative brief',exact:true});
   await expect(download).toBeEnabled();
@@ -241,7 +245,7 @@ test('visual-only evidence and reviewed asset references survive reopen and stal
   expect(savedB.cta).toBe('CTA B: try a different narration line.');expect(savedB.destination.url).toBe('https://example.test/try-b');
   expect(savedB.approved_production_assets[0]).toMatchObject({id:'Approved asset B',approval_reference:'Approval B',rights_reference:'Production rights B'});
   expect(savedB.production_restrictions).toBe('Restrictions B');
-  await page.getByText('Production references and destination',{exact:true}).click();
+  await openProduction(page);
   await page.getByLabel('Call to action',{exact:true}).fill('Unsaved CTA C');
   await page.getByLabel('Destination reference · optional HTTPS URL',{exact:true}).fill('https://example.test/unsaved-c');
   await page.getByLabel('Production rights reference 1',{exact:true}).fill('Unsaved rights C');
@@ -255,6 +259,71 @@ test('visual-only evidence and reviewed asset references survive reopen and stal
   expect(discarded.cta).toBe(savedB.cta);expect(discarded.destination).toEqual(savedB.destination);
   expect(discarded.approved_production_assets).toEqual(savedB.approved_production_assets);
   expect(JSON.stringify(discarded)).not.toMatch(/Unsaved CTA C|unsaved-c|Unsaved rights C/);
+  expect((await state(request)).provider_calls).toBe(0);
+});
+
+test('concurrent production saves preserve the local draft until its own save or explicit discard',async({page,request},info)=>{
+  test.setTimeout(60000);
+  await create(page);await original(page);
+  await page.getByRole('button',{name:'Prepare keyless scene assessment',exact:true}).click();await preview(page);
+  await openProduction(page);
+  await page.getByRole('button',{name:'Add approved asset reference',exact:true}).click();
+  await page.getByLabel('Fingerprint asset file 1 · stays on this device',{exact:true}).setInputFiles('../../examples/scene-tutorial/tutorial.mp4');
+  const fields=(label:string)=>({cta:'CTA '+label,url:'https://example.test/'+label.toLowerCase(),asset:'Asset '+label,approval:'Approval '+label,rights:'Rights '+label,restrictions:'Restrictions '+label});
+  async function edit(label:string){const f=fields(label);
+    for(const [name,value] of [['Call to action',f.cta],['Destination reference · optional HTTPS URL',f.url],['Asset name or library reference 1',f.asset],['Approval reference 1',f.approval],['Production rights reference 1',f.rights],['Production restrictions',f.restrictions]])await page.getByLabel(name,{exact:true}).fill(value);
+  }
+  async function matches(label:string){const f=fields(label);
+    for(const [name,value] of [['Call to action',f.cta],['Destination reference · optional HTTPS URL',f.url],['Asset name or library reference 1',f.asset],['Approval reference 1',f.approval],['Production rights reference 1',f.rights],['Production restrictions',f.restrictions]])await expect(page.getByLabel(name,{exact:true})).toHaveValue(value);
+  }
+  await edit('A');await page.getByRole('button',{name:'Save production references',exact:true}).click();
+  const prepare=page.getByRole('button',{name:'Prepare reviewed creative handoff',exact:true});
+  await expect(prepare).toBeEnabled();
+  await openProduction(page);
+  const campaign=new URL(page.url()).searchParams.get('campaign');
+  const proof={...headers,'Origin':'http://127.0.0.1:18769','X-Placement-Review':'campaign'};
+  async function otherClient(label:string){
+    const view=await (await request.get(endpoint+'/'+campaign,{headers})).json();
+    const spec=view.draft.preparation_drafts.filter((a:any)=>a.kind==='creative_spec').at(-1);
+    const f=fields(label);
+    const response=await request.post(endpoint+'/'+campaign+'/scene',{headers:proof,data:{action:'configure_handoff',review_id:spec.review_id,
+      operation_id:crypto.randomUUID().replaceAll('-',''),store_id:view.store_id,revision:view.draft.revision,
+      specification:{...spec.specification,cta:f.cta,destination_url:f.url,restrictions:f.restrictions,
+        asset_refs:[{...spec.specification.asset_refs[0],id:f.asset,approval_reference:f.approval,rights_reference:f.rights}]}}});
+    expect(response.status()).toBe(200);return (await response.json()).draft.preparation_drafts.at(-1).id;
+  }
+  async function conflict(local:string,remote:string){
+    await edit(local);const remoteId=await otherClient(remote);
+    const refreshed=page.waitForResponse(r=>r.url().includes(endpoint+'/'+campaign+'?conversation=')&&r.request().method()==='GET');
+    const rejected=page.waitForResponse(r=>r.url().endsWith('/scene')&&r.request().method()==='POST');
+    await page.getByRole('button',{name:'Save production references',exact:true}).click();
+    expect((await rejected).status()).toBe(409);expect((await refreshed).status()).toBe(200);
+    await matches(local);await expect(prepare).toBeDisabled();
+    await expect(page.getByRole('status').filter({hasText:'Save or discard unsaved production references'})).toBeVisible();
+    const view=await (await request.get(endpoint+'/'+campaign,{headers})).json();
+    expect(view.draft.preparation_drafts.filter((a:any)=>a.kind==='creative_spec').at(-1).id).toBe(remoteId);
+    await page.getByRole('button',{name:'Recover original brief request',exact:true}).click();
+    await expect(page.getByText('The original scene command has not been saved. Reattach or retry the intended action.',{exact:true})).toBeVisible();
+    await matches(local);await page.getByRole('button',{name:'Discard retained request',exact:true}).click();
+    await expect(prepare).toBeDisabled();await matches(local);
+  }
+  async function exported(label:string){
+    await prepare.click();const next=page.waitForEvent('download');await page.getByRole('button',{name:'Download creative brief',exact:true}).click();
+    const handoff=JSON.parse(await readFile((await (await next).path())!,'utf8'));const f=fields(label);
+    expect(handoff.cta).toBe(f.cta);expect(handoff.destination.url).toBe(f.url);
+    expect(handoff.production_restrictions).toBe(f.restrictions);
+    expect(handoff.approved_production_assets[0]).toMatchObject({id:f.asset,approval_reference:f.approval,rights_reference:f.rights});
+  }
+  await conflict('B','C');
+  await page.screenshot({path:'test-results/scene-conflict-'+info.project.name+'.png',fullPage:true});
+  await page.getByRole('button',{name:'Save production references',exact:true}).click();
+  await expect(prepare).toBeEnabled();await matches('B');
+  await expect(page.getByRole('button',{name:'Discard production changes',exact:true})).toHaveCount(0);
+  await exported('B');
+  await openProduction(page);
+  await conflict('D','E');
+  await page.getByRole('button',{name:'Discard production changes',exact:true}).click();
+  await matches('E');await expect(prepare).toBeEnabled();await exported('E');
   expect((await state(request)).provider_calls).toBe(0);
 });
 

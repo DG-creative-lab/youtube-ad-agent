@@ -225,6 +225,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
       const locator={...command,body:{action:'recover',operation_id:body.operation_id,store_id:body.store_id,revision:body.revision}};
       sessionStorage.setItem(pendingKey,serializeIntakeCommand(locator));setPending(locator);
       setSceneOpen(true);void execute(command);
+      return body.operation_id;
     } catch(failure){setError(failure instanceof Error?failure.message:'Could not prepare the scene command.');}
   }
 
