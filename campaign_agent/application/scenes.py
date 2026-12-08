@@ -133,6 +133,9 @@ class CampaignScenes:
                     raise PackageConflict('This scene operation belongs to different original input.')
                 return
             if action == 'recover':
+                # The scoped native read confirms absence while the file guard
+                # excludes an attachment writer committing this operation.
+                self.store.discard_unreferenced(self.scope(), operation)
                 raise LookupError('The original scene command has not been saved. Reattach or retry the intended action.')
             if current['revision'] != command['revision']:
                 raise PackageConflict('The campaign changed. Reopen before preparing this scene.')

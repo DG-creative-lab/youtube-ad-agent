@@ -83,7 +83,9 @@ scene commits. Preflight and scene commits acquire the file guard before SQLite;
 it is released during network inference, so corrections/withdrawal
 can supersede unfinished work. Captured evidence is revalidated before dispatch and
 commit. Interrupted attachments with a confirmed native rollback
-remove their unreferenced media; uncertain native outcomes preserve the possible
+remove their unreferenced media. After process exit, recovery also erases abandoned
+media and transcript files when its scoped native read confirms the operation is
+absent, under the same file guard. Uncertain native outcomes preserve the possible
 committed source for original-operation recovery. Withdrawal is allowed for stale
 sources, erases their payload, and fences dependent export/model use. Changed or
 corrupt media becomes unavailable. Expiry also hides the browser preview/handoff.

@@ -4,9 +4,12 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from copy import deepcopy
 import io
+import hashlib
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from threading import Event
 import unittest
@@ -60,8 +63,71 @@ class SceneTests(unittest.TestCase):
         self.assertEqual(reopened['draft'], self.view['draft'])
         self.assertNotIn(b'Shorten the line', self.path.read_bytes())
         self.assertNotIn(b'private analysis, model processing', self.path.read_bytes())
+        recovered = self.app.scene(self.campaign, dict(action='recover', operation_id=source,
+            store_id=self.view['store_id'], revision=self.view['draft']['revision']))
+        self.assertEqual(recovered['draft'], self.view['draft'])
+        runtime, _ = self.app.runtime(self.campaign)
+        self.assertEqual(self.app.scene_store.media(runtime.scenes.scope(), source), self.app.scene_example()[1])
         with self.assertRaises(PackageConflict):
             self.app.scene(self.campaign, command | {'review_id': uuid4().hex})
+
+    def test_recovery_after_process_exit_erases_unreferenced_files_with_scope_and_absence_checks(self):
+        worker = '''
+import json, os, sys
+from pathlib import Path
+from unittest.mock import patch
+from campaign_agent.application.scenes import CampaignScenes
+from campaign_agent.bootstrap.runtime import create_runtime, DEMO_MEDIA_DIR
+from campaign_agent.bootstrap.intake import LocalCampaignIntake
+data = json.load(sys.stdin)
+app = LocalCampaignIntake(create_runtime(data['path'], media_dir=DEMO_MEDIA_DIR))
+write = Path.write_bytes
+def interrupt(path, content):
+    result = write(path, content)
+    if path.name.endswith(data['suffix']) and data['phase'] != 'published':
+        os._exit(71)
+    return result
+with patch.object(Path, 'write_bytes', interrupt), patch.object(CampaignScenes, 'append', side_effect=lambda *args: os._exit(71)):
+    app.scene(data['campaign'], data['command'])
+'''
+        runtime, _ = self.app.runtime(self.campaign)
+        folder = self.app.scene_store.root / runtime.scenes.scope()
+        for phase, suffix in [('media_pending', '.pending'), ('metadata_pending', '.json.pending'), ('published', '.json')]:
+            with self.subTest(phase=phase):
+                command = dict(action='example', shortlist_id=self.shortlist, video_id='demoEdit001', **self.common())
+                operation = command['operation_id']
+                crashed = subprocess.run([sys.executable, '-B', '-c', worker], input=json.dumps(dict(
+                    path=str(self.path), campaign=self.campaign, command=command, phase=phase, suffix=suffix)),
+                    text=True, capture_output=True, timeout=15, cwd=Path(__file__).resolve().parents[1])
+                self.assertEqual(crashed.returncode, 71, crashed.stderr)
+                files = lambda: {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.glob(operation + '.*')}
+                before = files()
+                self.assertGreater(sum(p.stat().st_size for p in folder.glob(operation + '.*')), 150_000)
+                reopened = LocalCampaignIntake(create_runtime(self.path, media_dir=DEMO_MEDIA_DIR))
+                recovery = {k: command[k] for k in ('operation_id', 'store_id', 'revision')} | {'action': 'recover'}
+                with self.assertRaises(PackageConflict):
+                    reopened.scene(self.campaign, recovery | {'store_id': uuid4().hex})
+                self.assertEqual(files(), before)
+                if phase == 'published':
+                    from campaign_agent.ports.storage_errors import StorageError
+                    current, _ = reopened.runtime(self.campaign)
+                    with patch.object(current.drafts._storage, 'write', side_effect=StorageError('unavailable', 'Authored read outage.')):
+                        with self.assertRaises(StorageError): current.scenes.command(recovery)
+                    self.assertEqual(files(), before)
+                    foreign = reopened.create(dict(request='Generate narration.', operation_id=uuid4().hex,
+                        store_id=reopened.source.drafts.command_store()))
+                    with self.assertRaises(LookupError):
+                        reopened.scene(foreign['draft']['campaign_id'], recovery | {
+                            'revision': foreign['draft']['revision'], 'store_id': foreign['store_id']})
+                    self.assertEqual(files(), before)
+                with self.assertRaisesRegex(LookupError, 'has not been saved'):
+                    reopened.scene(self.campaign, recovery)
+                erased = {operation + '.json': hashlib.sha256(b'{"withdrawn":true}').hexdigest()}
+                self.assertEqual(files(), erased)
+                with self.assertRaises(LookupError): reopened.scene(self.campaign, recovery)
+                self.assertEqual(files(), erased)
+                saved = reopened.read(self.campaign)['draft']
+                self.assertEqual(saved, self.view['draft'])
 
     def test_rejection_supersedes_selection_and_blocks_export(self):
         _, assessed, reviewed = self.selected()
