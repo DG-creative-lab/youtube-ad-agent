@@ -1,5 +1,6 @@
 """Scene source, model receipt, review and export authority through real commands."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import io
 import json
@@ -180,6 +181,18 @@ class SceneTests(unittest.TestCase):
                 runtime.scenes.command(dict(action='example',shortlist_id=self.shortlist,video_id='demoEdit001',**self.common()))
         self.assertFalse(list(self.app.scene_store.root.rglob('*.mp4')))
 
+    def test_partial_file_failure_erases_unreferenced_media_and_transcript(self):
+        original=Path.write_bytes
+        def fail(path,raw):
+            if path.name.endswith('.json.pending'):
+                original(path,b'PRIVATE_PARTIAL_SOURCE')
+                raise OSError('Authored partial-file fault')
+            return original(path,raw)
+        with patch.object(Path,'write_bytes',new=fail):
+            with self.assertRaises(OSError):self.example()
+        self.assertFalse(list(self.app.scene_store.root.rglob('*.mp4')))
+        self.assertFalse(list(self.app.scene_store.root.rglob('*.pending')))
+
     def test_model_permission_and_cross_campaign_reference_are_denied(self):
         value,_=self.app.scene_example();value['rights']['model_processing']=False
         _,item=self.attach(value)
@@ -251,3 +264,29 @@ class SceneTests(unittest.TestCase):
         _,reviewed=self.command('review',assessment_id=assessed['id'],decision='select',previewed=True,claim_indices=[0])
         _,exported=self.command('export',review_id=reviewed['id'])
         self.assertEqual(exported['handoff']['supported_claims'],['Voice generation supports this narration task.'])
+
+    def test_withdrawal_during_inference_is_not_blocked_and_withholds_late_proposal(self):
+        source=self.example();runtime,_=self.app.runtime(self.campaign)
+        binding=runtime.scenes.pin(source,model=True)
+        other=LocalCampaignIntake(create_runtime(self.path,media_dir=DEMO_MEDIA_DIR))
+        pool=self.enterContext(ThreadPoolExecutor(max_workers=1));calls=[]
+        def transport(request,**kwargs):
+            calls.append(request)
+            # A timeout makes an over-broad network lock fail, rather than
+            # deadlocking the suite. Executor shutdown occurs after unwinding.
+            future=pool.submit(other.scene,self.campaign,dict(action='forget',evidence_id=source,**self.common()))
+            future.result(timeout=2)
+            return io.BytesIO(json.dumps({'model':'example/scene:free','usage':{'cost':0},
+                'choices':[{'finish_reason':'tool_calls','message':{'tool_calls':[{'id':'one','type':'function',
+                    'function':{'name':'save_scene_assessment','arguments':json.dumps({'proposal':self.proposal()})}}]}}]}).encode())
+        from campaign_agent.adapters.openrouter_reviews import OpenRouterBriefPlanner
+        from campaign_agent.agent.brief_models import brief_request_body
+        remote=OpenRouterBriefPlanner(('example/scene:free',),request_body=lambda c,h,s:brief_request_body(c,h,s,scene_loader=runtime.scenes.model_evidence),transport=transport)
+        remote.scene_service=runtime.scenes;runtime.planner.remote=remote
+        with patch.dict('os.environ',{'OPENROUTER_API_KEY':'authored-test-key'}):
+            run=runtime.planner.start('Assess the supplied scene.','example/scene:free',uuid4().hex,uuid4().hex,uuid4().hex,
+                draft_permission='brief',scene_binding=binding,expected_revision=self.view['draft']['revision'])
+            self.assertEqual(runtime.planner.resume(run,max_steps=1)['status'],'needs_input')
+            self.assertEqual(runtime.planner.resume(run,max_steps=1)['status'],'needs_input')
+        self.assertEqual(len(calls),1)
+        self.assertFalse(any(x.get('kind')=='scene_assessment' for x in runtime.drafts.read()['preparation_drafts']))

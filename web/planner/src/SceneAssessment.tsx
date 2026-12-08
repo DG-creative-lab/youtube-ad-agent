@@ -1,6 +1,6 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {assertCredentialFreeText,serializeIntakeCommand} from './intake-input';
-import {cueVtt,parseSceneVtt} from './scene-input';
+import {cueVtt,parseSceneVtt,rightsExpiry} from './scene-input';
 import type {Cue} from './scene-input';
 export type SceneArtifact={id:string;kind:string;title:string;status:string;availability:string;evidence_id?:string;shortlist_id?:string;assessment_id?:string;decision?:string;mode?:string;
   source?:{title:string;duration_ms:number;cues:Cue[];rights:{basis:string;reference:string;model_processing:boolean;handoff:boolean;expires_at:number|null};authored_example:boolean;video_id:string};
@@ -53,6 +53,8 @@ export function SceneAssessment({campaign,artifacts,candidate,busy,model,claims,
     try{
       if(mediaFile.size>3_000_000||transcript.size>24_000)throw new Error('Use an MP4 up to 3 MB and a timed transcript up to 24 KB.');
       const cues=parseSceneVtt(await transcript.text());
+      const expiresAt=rightsExpiry(expiry);
+      if(expiresAt!==null&&expiresAt*1000<=Date.now())throw new Error('The source rights have already expired.');
       const raw=await mediaFile.arrayBuffer();
       const bytes=new Uint8Array(raw);let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
       // Duration is confirmed by ffprobe server-side; this preliminary value
@@ -61,7 +63,8 @@ export function SceneAssessment({campaign,artifacts,candidate,busy,model,claims,
       const ms=await new Promise<number>((resolve,reject)=>{const timer=window.setTimeout(()=>reject(new Error('Could not read MP4 duration.')),5000);
         probe.onloadedmetadata=()=>{clearTimeout(timer);resolve(Math.round(probe.duration*1000));};probe.onerror=()=>{clearTimeout(timer);reject(new Error('Use a playable MP4.'));};}).finally(()=>{probe.removeAttribute('src');probe.load();URL.revokeObjectURL(url);});
       const body={action:'attach',shortlist_id:candidate.shortlist_id,video_id:candidate.video_id,
-        evidence:{title,duration_ms:ms,cues,rights:{basis,reference,analysis:true,preview:true,model_processing:external,handoff:handoffAllowed,expires_at:expiry?Math.floor(new Date(expiry).getTime()/1000):null}},media_base64:btoa(binary)};
+        evidence:{title,duration_ms:ms,cues,rights:{basis,reference,analysis:true,preview:true,model_processing:external,handoff:handoffAllowed,expires_at:expiresAt}},media_base64:btoa(binary)};
+      if(!Number.isFinite(ms)||ms<1000||ms>600000||cues.at(-1)!.end_ms>ms)throw new Error('Use media between one second and ten minutes, with all cues inside its duration.');
       serializeIntakeCommand(body);if(attachmentEpoch.current===epoch)onCommand(body);
     }catch(error){if(attachmentEpoch.current===epoch)onError(error instanceof Error?error.message:'Could not attach this source.');}
     finally{if(attachmentEpoch.current===epoch)setUploading(false);}

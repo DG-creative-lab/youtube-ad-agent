@@ -190,7 +190,22 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
         + (result.conversation ? "&conversation=" + encodeURIComponent(result.conversation.id) : ""));
       if (/^(?:show|inspect) brief[.!?]*$/i.test(String(command.body.request))) setInspect(true);
     } catch (failure) {
-      if (epoch.current === current) setError(failure instanceof Error ? failure.message : "The response was interrupted. Recover the original request.");
+      if (epoch.current === current) {
+        setError(failure instanceof Error ? failure.message : "The response was interrupted. Recover the original request.");
+        if(command.kind==='scene'){
+          // A denied refresh/download may reveal revoked source authority.
+          // Hide cached private projections before attempting a fresh read.
+          setView(previous=>previous?{...previous,draft:{...previous.draft,preparation_drafts:previous.draft.preparation_drafts.map(item=>{
+            if(!('kind' in item)||!['scene_evidence','scene_assessment','scene_review','creative_handoff'].includes(String(item.kind)))return item;
+            const redacted={...item,status:'stale',availability:'unavailable'} as Record<string,unknown>;
+            delete redacted.source;delete redacted.handoff;return redacted as typeof item;
+          })}}:previous);
+          try{
+            const fresh=await request<View>(path(campaign)+(view?.conversation?'?conversation='+encodeURIComponent(view.conversation.id):''));
+            if(epoch.current===current){setView(fresh);setCampaigns(fresh.campaigns);}
+          }catch{/* The retained operation can still be recovered; revoked content stays hidden. */}
+        }
+      }
     } finally {if (epoch.current === current) setBusy(false);}
   }
 

@@ -1,4 +1,10 @@
 export type Cue = {id:string;start_ms:number;end_ms:number;text:string};
+export function rightsExpiry(value:string):number|null {
+  if(!value)return null;
+  const epoch=Math.floor(new Date(value).getTime()/1000);
+  if(!Number.isFinite(epoch)||epoch<=0)throw new Error('Use a valid future rights expiry, or leave it empty.');
+  return epoch;
+}
 export function parseSceneVtt(text:string):Cue[] {
   const clean=text.replace(/^\uFEFF/,'').replaceAll('\r','');
   if (!/^WEBVTT(?:\n|$)/.test(clean)) throw new Error('Attach a WebVTT timed transcript.');

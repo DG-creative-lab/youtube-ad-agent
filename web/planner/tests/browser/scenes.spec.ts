@@ -153,5 +153,6 @@ test('download checks current server state after a source is withdrawn elsewhere
   let downloads=0;page.on('download',()=>downloads++);
   await page.getByRole('button',{name:'Download creative brief',exact:true}).click();
   await expect(page.getByRole('alert')).toContainText('campaign changed');
+  await expect(page.getByLabel('Private tutorial preview',{exact:true})).toHaveCount(0);
   expect(downloads).toBe(0);
 });

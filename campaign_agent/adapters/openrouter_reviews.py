@@ -308,9 +308,8 @@ class OpenRouterBriefPlanner(OpenRouterPlanner):
         if context.get('scene_binding'):
             if not hasattr(self, 'scene_service'):
                 raise ValueError('Scene assessment is unavailable in this composition.')
-            with self.scene_service.store.guard():
-                self.scene_service.model_evidence(context['scene_binding'])
-                return super().next_turn(context, history, settings)
+            self.scene_service.model_evidence(context['scene_binding'])
+            return super().next_turn(context, history, settings)
         return super().next_turn(context, history, settings)
 
     def _chat_wire(self, context, settings, encoded, credential):

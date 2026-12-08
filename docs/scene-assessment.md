@@ -78,8 +78,10 @@ protected like the native store.
 
 File integrity, optional rights expiry, current reviewed Knowledge, current brief,
 parent shortlist, operation payload and review identity are checked at the relevant
-boundary. A file lock serializes local evidence mutation with model dispatch and
-native scene commits. Interrupted attachments with a confirmed native rollback
+boundary. A file lock serializes evidence mutation with source admission and native
+scene commits; it is released during network inference, so corrections/withdrawal
+can supersede unfinished work. Captured evidence is revalidated before dispatch and
+commit. Interrupted attachments with a confirmed native rollback
 remove their unreferenced media; uncertain native outcomes preserve the possible
 committed source for original-operation recovery. Withdrawal is allowed for stale
 sources, erases their payload, and fences dependent export/model use. Changed or

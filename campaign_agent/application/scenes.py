@@ -108,8 +108,7 @@ class CampaignScenes:
                             saved = self.drafts.read_from(records)
                         key = command['operation_id']
                         if not any(x['id'] == key for x in saved['preparation_drafts']):
-                            self.store.read(self.scope(), key)
-                            self.store.forget(self.scope(), key)
+                            self.store.discard_unreferenced(self.scope(), key)
                     except Exception:
                         pass  # An uncertain native outcome never deletes possibly committed media.
                 raise
@@ -249,6 +248,8 @@ class CampaignScenes:
 
     def project(self, current):
         result = []
+        if not any(x.get('kind') in {'scene_evidence', 'scene_assessment', 'scene_review', 'creative_handoff'} for x in current['preparation_drafts']):
+            return result
         with self.store.guard():
             for item in current['preparation_drafts']:
                 if item.get('kind') not in {'scene_evidence', 'scene_assessment', 'scene_review', 'creative_handoff'}:

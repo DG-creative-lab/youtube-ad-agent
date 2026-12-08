@@ -99,7 +99,7 @@ class PlacementAgent:
             return records.job_exists_row(run_id) is not None
 
     def start(self, request, model, session_id, run_id, catalog_id, after_message=None, draft_permission='none', provider_selection_id=None, expected_revision=None, scene_binding=None):
-        with (self.owner.scenes.store.guard() if hasattr(self.owner, 'scenes') else nullcontext()):
+        with (self.owner.scenes.store.guard() if scene_binding is not None and hasattr(self.owner, 'scenes') else nullcontext()):
             return self._start(request, model, session_id, run_id, catalog_id, after_message, draft_permission,
                                provider_selection_id, expected_revision, scene_binding)
 
@@ -259,10 +259,6 @@ class PlacementAgent:
         return result
 
     def resume(self, run_id, max_steps=1):
-        with (self.owner.scenes.store.guard() if hasattr(self.owner, 'scenes') else nullcontext()):
-            return self._resume(run_id, max_steps)
-
-    def _resume(self, run_id, max_steps):
         self.owner.require("youtube:agent.run")
         for _ in range(max_steps):
             with closing(sqlite3.connect(self.path)) as db, db:
@@ -351,11 +347,23 @@ class PlacementAgent:
 
     def _commit_legacy_turn(self, run_id, position, receipt, classified, captured_review):
         """Commit one received tool turn, rechecking current native state."""
-        with (self.owner.scenes.store.guard() if hasattr(self.owner, 'scenes') else nullcontext()), self.drafts.write_unit() as db:
+        with (self.owner.scenes.store.guard() if receipt['tool'] == 'save_scene_assessment' and hasattr(self.owner, 'scenes') else nullcontext()), self.drafts.write_unit() as db:
             _, status = self.owner._owned_run(db, run_id)
             if status != 'running':
                 return False
-            source = self._context(db, run_id)
+            try:
+                source = self._context(db, run_id)
+            except PackageConflict:
+                original = json.loads(SQLitePlannerStore(db).job_snapshot_row(run_id)[0])
+                if receipt['tool'] != 'save_scene_assessment' or not original.get('scene_binding'):
+                    raise
+                self.owner.require('youtube:agent.run'); self.owner.require('youtube:campaign.draft')
+                result = {'revision': self.drafts._read(db)['revision'], 'message': 'Scene inputs changed during assessment. Review current evidence and start a fresh request.',
+                          'reply_version': REPLY_VERSION, 'reply_code': 'scene_refresh_required'}
+                SQLiteRunStore(db).append_step(run_id, position, receipt['tool'], json.dumps(result))
+                self._finish(db, run_id, result, 'needs_input')
+                self.owner.require('youtube:agent.run'); self.owner.require('youtube:campaign.draft')
+                return True
             if SQLiteRunStore(db).step_exists_row(run_id, position):
                 return True
             history = self._history(SQLitePlannerStore(db), run_id)

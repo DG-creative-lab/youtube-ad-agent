@@ -101,3 +101,13 @@ class FileSceneEvidence:
             path = self._file(scope, key)
             path.with_suffix('.json').write_text('{"withdrawn":true}')
             path.with_suffix('.mp4').unlink(missing_ok=True)
+
+    def discard_unreferenced(self, scope, key):
+        with self.guard():
+            path = self._file(scope, key)
+            suffixes = ('.json', '.mp4', '.pending', '.json.pending')
+            if not any(path.with_suffix(s).exists() for s in suffixes):
+                return
+            for suffix in ('.pending', '.json.pending'):
+                path.with_suffix(suffix).unlink(missing_ok=True)
+            self.forget(scope, key)
