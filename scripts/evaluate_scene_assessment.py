@@ -5,6 +5,8 @@ import base64
 from contextlib import ExitStack
 from copy import deepcopy
 from decimal import Decimal
+from dataclasses import replace
+from io import BytesIO
 from getpass import getpass
 from hashlib import sha256
 import json
@@ -20,6 +22,8 @@ if not __package__:
     sys.path.insert(0, str(ROOT))
 
 from campaign_agent.adapters.simulated_setup import SimulatedCampaignSetup
+from campaign_agent.adapters.fixture_access import AuthoredProviderMetadata
+from campaign_agent.application.catalogue_policy import endpoint_fingerprint
 from campaign_agent.bootstrap.intake import LocalCampaignIntake
 from campaign_agent.bootstrap.runtime import create_runtime, DEMO_MEDIA_DIR
 from campaign_agent.domain.contextual_ranking import description_overlap
@@ -151,6 +155,19 @@ def summarize(rows):
                  'Viewer disruption and verified product-use experiment'])
 
 
+
+def authored_completion(request, *, timeout):
+    """Deliberately naive reply to exercise execution/negative grading at zero cost."""
+    body=json.loads(request.data)
+    data=json.loads(body['messages'][1]['content'][0]['text'])
+    proposal=dict(task_fit='match',interruption='proposed_break',currency='unknown',reason='task_demonstrated',
+        cue_ids=[c['id'] for c in data['windows']],frame_ids=[f['id'] for f in data['frames']])
+    return BytesIO(json.dumps(dict(id='gen-authored-scene-rehearsal',model=body['model'],
+        usage={'cost':0,'prompt_tokens':100,'completion_tokens':100},choices=[{'finish_reason':'tool_calls',
+        'message':{'tool_calls':[{'id':'call-authored-scene','type':'function','function':{'name':'save_scene_assessment',
+        'arguments':json.dumps({'proposal':proposal})}}]}}])).encode())
+
+
 def run(directory, corpus, model, key, *, rehearsal=False):
     frozen = plan(corpus, model)
     report = dict(schema='scene-evaluation-report/v1', code=source_identity(), plan=frozen,
@@ -165,9 +182,12 @@ def run(directory, corpus, model, key, *, rehearsal=False):
         folder=directory/case['id'];folder.mkdir(mode=0o700)
         options={}
         if rehearsal:
-            from tests.support.brief_provider import BriefProvider
-            provider=BriefProvider();provider.enable_vision()
-            options=dict(metadata=provider.metadata,transport=provider.transport)
+            metadata=AuthoredProviderMetadata()
+            metadata.rows[0].update(id=model,architecture={'input_modalities':['text','image'],'output_modalities':['text']})
+            metadata.endpoint['model_id']=model
+            metadata.profiles=tuple(replace(p,model=model,endpoint_hash=endpoint_fingerprint(metadata.endpoint),
+                evidence='Authored image transport rehearsal, not qualification.') for p in metadata.profiles)
+            options=dict(metadata=metadata,transport=authored_completion)
         row=trial(folder,case,corpus,model,key,**options)
         write_new(folder/'trial.json',row)
         report['trials'].append(row);report['summary']=summarize(report['trials'])
