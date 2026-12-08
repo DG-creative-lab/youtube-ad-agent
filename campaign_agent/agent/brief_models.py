@@ -8,9 +8,14 @@ from .draft_permissions import permits
 from .planning_models import tool, _knowledge_for_model
 
 
-def brief_request_body(context, history, settings):
+def brief_request_body(context, history, settings, *, scene_loader=None):
     if settings.get('prompt_version') != BRIEF_MODEL_PROMPT or not context.get('brief_intake'):
         raise ProviderError('prompt_version_unsupported')
+    if context.get('scene_binding'):
+        if scene_loader is None:
+            raise ProviderError('route_unqualified')
+        from .scene_models import scene_request_body
+        return scene_request_body(context, scene_loader(context['scene_binding']))
     tools = [
         tool('read_campaign', 'Read this campaign and its reviewed product evidence before proposing a brief.'),
         tool('save_campaign_brief', 'Save a proposed task grounded in exact evidence. Never approves or launches.',

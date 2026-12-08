@@ -34,8 +34,8 @@ const exclusionReasons: Record<string,string> = {
   search_page_limit: "Additional search results were available; this lookup collected only its bounded first page.",
 };
 
-export function VideoShortlist({artifact, open, onToggle, onRefresh, onForget, busy=false}: {artifact: ShortlistArtifact; open: boolean; onToggle: (value: boolean) => void;
-  onRefresh?: () => void; onForget?: () => void; busy?: boolean}) {
+export function VideoShortlist({artifact, open, onToggle, onRefresh, onForget, onScene, busy=false}: {artifact: ShortlistArtifact; open: boolean; onToggle: (value: boolean) => void;
+  onRefresh?: () => void; onForget?: () => void; onScene?:(videoId:string)=>void; busy?: boolean}) {
   const result = artifact.result;
   const live = result.source === "youtube_api";
   const available = !live || artifact.availability === "available";
@@ -63,6 +63,7 @@ export function VideoShortlist({artifact, open, onToggle, onRefresh, onForget, b
         {" "}{result.limits.videos} videos, {result.limits.seconds} seconds. Coverage refers to the supplied sources within these bounds, not the entire channel or advertising inventory.</p>}
       {available && <ol>{rows.map(row => <li key={row.video_id}>
         <h3>{row.title}</h3><p>{row.channel_title} · <code>{row.video_id}</code></p>
+        {onScene&&<button type="button" disabled={busy||artifact.status!=='current'} onClick={()=>onScene(row.video_id)}>Assess a scene · {row.video_id}</button>}
         <p>Retrieved via: {row.discovered_from.join(", ")}. {live && "This explains retrieval, not relevance or suitability."}</p>
         <p>Video metadata fetched {new Date(row.fetched_at*1000).toISOString()}. {live && "A cache hit retains its original fetch time."}</p>
         <p className="shortlist-description">{row.description}</p>{!live && <p>Independent rules baseline: {row.fit ?? "not evaluated"}.

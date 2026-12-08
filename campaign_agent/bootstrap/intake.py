@@ -1,5 +1,8 @@
 """Explicit local-only assembly for conversational working briefs."""
 import re
+import json
+import hashlib
+from pathlib import Path
 from time import time, monotonic
 from campaign_agent.application.intake import CampaignIntake
 from campaign_agent.adapters.local_access import LocalDemoAccess
@@ -18,6 +21,9 @@ from campaign_agent.adapters.authored_video_metadata import AuthoredVideoMetadat
 from campaign_agent.adapters.video_metadata import MemoryMetadataCache
 from campaign_agent.ports.live_metadata import MetadataAccessError
 from campaign_agent.domain.discovery_plans import plan as discovery_plan
+from campaign_agent.application.scenes import CampaignScenes
+from campaign_agent.adapters.scene_evidence import FileSceneEvidence
+from campaign_agent.agent.brief_models import brief_request_body
 
 
 class LocalCampaignIntake:
@@ -29,6 +35,40 @@ class LocalCampaignIntake:
         self.commands = CampaignIntake(runtime.drafts, SQLiteIntakeStorage(runtime.drafts.path))
         self.video_discovery = VideoDiscovery(AuthoredVideoMetadata(), MemoryMetadataCache(), clock=time, timer=monotonic)
         self.live_metadata = live_metadata
+        self.scene_store = FileSceneEvidence(str(runtime.drafts.path) + '.scene-evidence')
+
+    @staticmethod
+    def scene_example():
+        folder = Path(__file__).resolve().parents[2] / 'examples/scene-tutorial'
+        evidence = (folder / 'evidence.json').read_bytes()
+        media = (folder / 'tutorial.mp4').read_bytes()
+        manifest = json.loads((folder / 'manifest.json').read_text())
+        if (manifest.get('schema') != 'original-scene-tutorial/v1'
+                or manifest.get('evidence_sha256') != hashlib.sha256(evidence).hexdigest()
+                or manifest.get('media_sha256') != hashlib.sha256(media).hexdigest()):
+            raise ValueError('The original tutorial pairing changed. Regenerate it before loading the example.')
+        return json.loads(evidence), media
+
+    def scene_service(self, runtime):
+        def candidates(key):
+            view = self.read(runtime.drafts.campaign_id)
+            artifact = next((x for x in view['draft']['preparation_drafts'] if x['id'] == key), None)
+            if not artifact or artifact.get('availability', 'available') != 'available':
+                return set()
+            return {x['video_id'] for x in artifact['result'].get('candidates', [])}
+        return CampaignScenes(runtime.drafts, self.scene_store,
+            lambda: {(r['id'], r['version']) for r in knowledge_context(runtime.knowledge.read()['records'])['sources']},
+            candidates, self.scene_example, time)
+
+    def scene(self, campaign, command):
+        runtime, _ = self.runtime(campaign)
+        runtime.scenes.command(command)
+        return self.read(campaign)
+
+    def scene_media(self, campaign, evidence_id):
+        runtime, _ = self.runtime(campaign)
+        runtime.scenes.pin(evidence_id)
+        return self.scene_store.media(runtime.scenes.scope(), evidence_id)
 
     def shortlist(self, campaign, command):
         runtime, _ = self.runtime(campaign)
@@ -72,6 +112,9 @@ class LocalCampaignIntake:
                                  web=self.source.web, brief_mode=True,
                                  main_models=remote.models if native_model else (),
                                  main_transport=remote.transport if native_model else None)
+        runtime.scenes = self.scene_service(runtime)
+        runtime.planner.remote.scene_service = runtime.scenes
+        runtime.planner.remote.request_body = lambda c, h, s: brief_request_body(c, h, s, scene_loader=runtime.scenes.model_evidence)
         return runtime, item
 
     def create(self, data):
@@ -131,6 +174,8 @@ class LocalCampaignIntake:
             for artifact in draft['preparation_drafts']:
                 if artifact['status'] == 'current':
                     artifact.update(status='stale', stale_reason='A reviewed source changed or was retired.')
+        projected = {x['id']: x for x in runtime.scenes.project(draft)}
+        draft['preparation_drafts'] = [projected.get(x['id'], x) for x in draft['preparation_drafts']]
         try:
             metadata_capability = self.live_metadata.capability(campaign) if self.live_metadata else None
         except MetadataAccessError as error:
@@ -171,7 +216,8 @@ class LocalCampaignIntake:
             return self.read(campaign, session_id)
         fields = {'request','operation_id','revision','after_message','store_id'}
         provider_fields = fields | {'model', 'provider_selection_id'}
-        if not isinstance(data, dict) or set(data) not in (
+        scene_fields = {'scene_id'} if isinstance(data, dict) and 'scene_id' in data else set()
+        if not isinstance(data, dict) or set(data) - scene_fields not in (
                 fields, provider_fields, provider_fields | {'conversation_id'},
                 provider_fields | {'conversation_id', 'conversation_nonce'}):
             raise ValueError('Send an exact working-brief request and its original references.')
@@ -185,6 +231,12 @@ class LocalCampaignIntake:
             raise ValueError('Supply current campaign, conversation and store references.')
         runtime, item = self.runtime(campaign)
         runtime = bind(runtime)
+        scene_binding = None
+        if scene_fields:
+            if (not isinstance(data['scene_id'], str) or not re.fullmatch('[0-9a-f]{32}', data['scene_id'])
+                    or item.get('model') != 'provider'):
+                raise ValueError('Use a qualified campaign model for this scene assessment.')
+            scene_binding = runtime.scenes.pin(data['scene_id'], model=True)
         if runtime.drafts.command_store() != data['store_id']:
             raise PackageConflict('This request belongs to a different store. Reload before continuing.')
         existing = runtime.planner.read(data['operation_id']) if runtime.planner.owns(data['operation_id']) else None
@@ -213,7 +265,7 @@ class LocalCampaignIntake:
         permission = (existing['planner']['draft_permission'] if existing else
                       'knowledge' if request_text(data['request']).casefold().startswith('remember ') else 'brief')
         provider = item.get('model') == 'provider'
-        if provider and (foreground is None or set(data) not in (
+        if provider and (foreground is None or set(data) - scene_fields not in (
                 provider_fields, provider_fields | {'conversation_id'}, provider_fields | {'conversation_id', 'conversation_nonce'})):
             raise ProviderError('waiting_for_credentials')
         if not provider and (set(data) != fields or foreground is not None and foreground.credential is not None):
@@ -221,7 +273,7 @@ class LocalCampaignIntake:
         run = runtime.planner.start(data['request'], data['model'] if provider else item.get('model', 'simulated'), session_id, data['operation_id'], catalog,
                                     after_message=data['after_message'], draft_permission=permission,
                                     provider_selection_id=data['provider_selection_id'] if provider else None,
-                                    expected_revision=data['revision'])
+                                    expected_revision=data['revision'], scene_binding=scene_binding)
         if provider:
             foreground.use_run(run)
         outcome = self.advance(runtime, run)

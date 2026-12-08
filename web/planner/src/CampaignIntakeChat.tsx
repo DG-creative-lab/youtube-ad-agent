@@ -8,13 +8,15 @@ import {intakeSession, newIntakeConversation} from "./intake-session";
 import {VideoShortlist} from "./VideoShortlist";
 import type {ShortlistArtifact} from "./VideoShortlist";
 import {assertCredentialFreeText,hasSuppliedVideoSources,readRetainedIntakeCommand,serializeIntakeCommand} from "./intake-input";
+import {SceneAssessment} from './SceneAssessment';
+import type {SceneArtifact} from './SceneAssessment';
 
 type Summary = {campaign_id: string; session_id: string; title: string; revision: number};
 type MetadataCapability = {state: string; preferred: "authored_fixture" | "youtube_api"; authorization?: string; reason?: string;
   project_reference?: string; remaining_units?: number; max_units_24h?: number; max_requests?: number; expires_at?: number; search_enabled?: boolean; remaining_searches?: number};
 type DiscoveryOptions = {query: string | null; country: string | null; language: string | null};
 type View = {discovery_defaults?: {query: string; country: string | null; language: string | null}; initial_session_id: string; metadata_capability?: MetadataCapability; conversations: {id: string; title: string; model: string}[]; mode?: string; model?: string; context_changed?: boolean; draft: {campaign_id: string; revision: number; brief: {title: string; task: string; constraints: Record<string,unknown>}; preparation_drafts: {id: string; title: string; status: string}[]}; conversation: Conversation | null; campaigns: Summary[]; store_id: string; run?: {run_id: string; status: string} | null; initial_request?: {request: string; run_id: string} | null};
-type Pending = {sourceStore: string; campaign: string; body: Record<string,unknown>; provider?: boolean; kind?: "shortlist" | "forget_metadata"; preserveText?: boolean};
+type Pending = {sourceStore: string; campaign: string; body: Record<string,unknown>; provider?: boolean; kind?: "shortlist" | "forget_metadata" | "scene"; preserveText?: boolean; download?:boolean};
 const pendingKey = "campaign-intake:pending-v1";
 const discoveryIntent = /^(?:(?:please|can you|could you|would you|help me)\s+)*(?:find|discover|search(?: for)?)\s+(?:(?:some|relevant|suitable|appropriate)\s+)*videos?\b/i;
 const path = (id: string) => "/api/campaign/intake" + (id ? "/" + encodeURIComponent(id) : "");
@@ -33,6 +35,8 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
   const [pending, setPending] = useState<Pending | null>(() => readRetainedIntakeCommand<Pending>(sessionStorage,pendingKey));
   const [inspect, setInspect] = useState(false);
   const [shortlistOpen, setShortlistOpen] = useState<string | null>(null);
+  const [sceneOpen,setSceneOpen]=useState(false);
+  const [sceneCandidate,setSceneCandidate]=useState<{shortlist_id:string;video_id:string;authored:boolean}|null>(null);
   const [metadataSource, setMetadataSource] = useState<"authored_fixture" | "youtube_api" | null>(null);
   const [discoveryQuery,setDiscoveryQuery]=useState("");
   const [discoveryCountry,setDiscoveryCountry]=useState("");
@@ -122,6 +126,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
   function choose(value: string) {
     epoch.current++; setView(undefined); setCampaign(value); setConversationId(""); setFreshConversation(null); setFreshNonce(null); setText(""); setInspect(false);
     setMetadataSource(null); setShortlistOpen(null);
+    setSceneOpen(false);setSceneCandidate(null);
     setDiscoveryQuery("");setDiscoveryCountry("");setDiscoveryLanguage("");
     history.replaceState(null, "", "/brief" + (value ? "?campaign=" + encodeURIComponent(value) : ""));
   }
@@ -142,9 +147,9 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
       if (command.provider && (!session || command.campaign !== campaign)) throw new Error("Reopen the original campaign before recovering this model request.");
       let result = command.provider
         ? await session!.request<View>("/api/agent/run", command.body, true)
-        : await request<View>(path(command.campaign) + (command.kind === "shortlist" ? "/shortlist" : command.kind === "forget_metadata" ? "/shortlist/forget" : ""), command.body);
+        : await request<View>(path(command.campaign) + (command.kind === "shortlist" ? "/shortlist" : command.kind === "forget_metadata" ? "/shortlist/forget" : command.kind === "scene" ? "/scene" : ""), command.body);
       if (epoch.current !== current) return;
-      if (command.kind === "forget_metadata") {
+      if (command.kind === "forget_metadata" || command.kind === "scene") {
         // Acknowledged deletion cannot depend on a later history read succeeding.
         // Keep the selected conversation while replacing its metadata projection.
         const forgotten = result;
@@ -152,12 +157,19 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
           metadata_capability:forgotten.metadata_capability} : forgotten);
         setCampaigns(forgotten.campaigns);
         sessionStorage.removeItem(pendingKey); setPending(null); if (!command.preserveText) setText("");
+        if(command.kind==='scene'&&command.download){
+          const artifact=result.draft.preparation_drafts.find(x=>x.id===command.body.operation_id) as SceneArtifact|undefined;
+          if(artifact?.handoff&&artifact.availability==='available'&&artifact.status==='current'){
+            const url=URL.createObjectURL(new Blob([JSON.stringify(artifact.handoff,null,2)],{type:'application/json'}));
+            const anchor=document.createElement('a');anchor.href=url;anchor.download='creative-scene-handoff.json';anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+          } else setError('This handoff is stale or unavailable. Review current evidence before downloading.');
+        }
         if (view?.conversation) {
           try {
             const refreshed = await request<View>(path(command.campaign) + "?conversation=" + encodeURIComponent(view.conversation.id));
             if (epoch.current === current) {setView(refreshed); setCampaigns(refreshed.campaigns);}
           } catch {
-            if (epoch.current === current) setError("Live metadata was forgotten. Could not reload the selected conversation. Reopen it to retry the read.");
+            if (epoch.current === current) setError(command.kind === 'scene' ? 'Scene command saved. Could not reload the selected conversation; reopen it to retry the read.' : "Live metadata was forgotten. Could not reload the selected conversation. Reopen it to retry the read.");
           }
         }
         return;
@@ -178,7 +190,22 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
         + (result.conversation ? "&conversation=" + encodeURIComponent(result.conversation.id) : ""));
       if (/^(?:show|inspect) brief[.!?]*$/i.test(String(command.body.request))) setInspect(true);
     } catch (failure) {
-      if (epoch.current === current) setError(failure instanceof Error ? failure.message : "The response was interrupted. Recover the original request.");
+      if (epoch.current === current) {
+        setError(failure instanceof Error ? failure.message : "The response was interrupted. Recover the original request.");
+        if(command.kind==='scene'){
+          // A denied refresh/download may reveal revoked source authority.
+          // Hide cached private projections before attempting a fresh read.
+          setView(previous=>previous?{...previous,draft:{...previous.draft,preparation_drafts:previous.draft.preparation_drafts.map(item=>{
+            if(!('kind' in item)||!['scene_evidence','scene_assessment','scene_review','creative_handoff'].includes(String(item.kind)))return item;
+            const redacted={...item,status:'stale',availability:'unavailable'} as Record<string,unknown>;
+            delete redacted.source;delete redacted.handoff;return redacted as typeof item;
+          })}}:previous);
+          try{
+            const fresh=await request<View>(path(campaign)+(view?.conversation?'?conversation='+encodeURIComponent(view.conversation.id):''));
+            if(epoch.current===current){setView(fresh);setCampaigns(fresh.campaigns);}
+          }catch{/* The retained operation can still be recovered; revoked content stays hidden. */}
+        }
+      }
     } finally {if (epoch.current === current) setBusy(false);}
   }
 
@@ -186,6 +213,34 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     openrouter.assertSafe(command.body);session?.assertSafe(command.body);
     sessionStorage.setItem(pendingKey,serializeIntakeCommand(command));
     setPending(command);void execute(command);
+  }
+
+  function sceneCommand(fields:Record<string,unknown>, download=false, preserveText=true) {
+    if(!view||!campaign||pending||busy)return;
+    try {
+      const body={...fields,operation_id:crypto.randomUUID().replaceAll('-',''),store_id:view.store_id,revision:view.draft.revision};
+      openrouter.assertSafe(body);session?.assertSafe(body);serializeIntakeCommand(body);
+      const command:Pending={sourceStore,campaign,kind:'scene',preserveText,body,download};
+      // Only a locator survives reload. Media and transcript remain transient.
+      const locator={...command,body:{action:'recover',operation_id:body.operation_id,store_id:body.store_id,revision:body.revision}};
+      sessionStorage.setItem(pendingKey,serializeIntakeCommand(locator));setPending(locator);
+      setSceneOpen(true);void execute(command);
+    } catch(failure){setError(failure instanceof Error?failure.message:'Could not prepare the scene command.');}
+  }
+
+  function sceneModel(evidenceId:string, preserveText=true) {
+    if(!view||!campaign||pending||busy)return;
+    try {
+      const selected=session?.snapshot().selection;
+      if(!selected||!session?.canUse(selected))throw new Error('Reconnect this campaign and choose a qualified model before assessing the scene.');
+      const body={request:'Assess this scene for verified opt-in product first use.',scene_id:evidenceId,
+        operation_id:crypto.randomUUID().replaceAll('-',''),revision:view.draft.revision,
+        after_message:view.conversation?.latest_message??0,store_id:view.store_id,
+        model:selected.model,provider_selection_id:selected.selection_id,
+        ...((freshConversation||view.conversation?.id)&&{conversation_id:freshConversation??view.conversation!.id}),
+        ...(freshConversation&&freshNonce&&{conversation_nonce:freshNonce})};
+      retain({sourceStore,campaign,body,provider:true,preserveText});setSceneOpen(true);
+    }catch(failure){setError(failure instanceof Error?failure.message:'Could not prepare model assessment.');}
   }
 
   function metadataCommand(requestText: string, source: "authored_fixture" | "youtube_api", refresh: boolean, preserveText=false, discovery?: DiscoveryOptions) {
@@ -229,6 +284,13 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
       assertCredentialFreeText(text);
     } catch (failure) {setText(""); setError(failure instanceof Error ? failure.message : "This text cannot be retained."); return;}
     try {
+      if(campaign&&/^(?:show|inspect) scenes?[.!?]*$/i.test(text.trim())){setSceneCandidate(null);setSceneOpen(true);setText('');setError('');return;}
+      if(campaign&&/^assess (?:this )?scene[.!?]*$/i.test(text.trim())){
+        const source=view?.draft.preparation_drafts.filter(x=>'kind' in x&&x.kind==='scene_evidence').at(-1);
+        if(!source)throw new Error('Choose a shortlist candidate and attach permitted scene evidence first.');
+        if(view?.model==='provider')sceneModel(source.id,false);else sceneCommand({action:'assess',evidence_id:source.id},false,false);
+        return;
+      }
       if (campaign && /^forget(?: this campaign's)? live metadata[.!?]*$/i.test(text.trim())) {forgetMetadata();return;}
       if (campaign && /^refresh(?: the| this)? shortlist[.!?]*$/i.test(text.trim())) {
         const artifact = shortlists.at(-1);
@@ -301,7 +363,11 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
       {shortlists.length > 0 && <VideoShortlist artifact={shortlists.at(-1)!} open={shortlistOpen === shortlists.at(-1)!.id}
         onToggle={value => toggleShortlist(shortlists.at(-1)!.id, value)} busy={busy || Boolean(pending)}
         onRefresh={() => metadataCommand(shortlists.at(-1)!.request,shortlists.at(-1)!.result.source === "youtube_api" ? "youtube_api" : "authored_fixture",true,true,shortlists.at(-1)!.discovery_options)}
-        onForget={() => forgetMetadata(true)} />}
+        onForget={() => forgetMetadata(true)}
+        onScene={videoId=>{setSceneCandidate({shortlist_id:shortlists.at(-1)!.id,video_id:videoId,authored:shortlists.at(-1)!.result.source==='authored_fixture'});setSceneOpen(true);}} />}
+      {sceneOpen&&view&&<SceneAssessment key={sourceStore+campaign+conversationId+(freshConversation??'')+(sceneCandidate?.shortlist_id??'')+(sceneCandidate?.video_id??'')} campaign={campaign}
+        artifacts={view.draft.preparation_drafts.filter(x=>'kind' in x&&['scene_evidence','scene_assessment','scene_review','creative_handoff'].includes(String(x.kind))) as SceneArtifact[]}
+        candidate={sceneCandidate} busy={busy||Boolean(pending)} model={view.model==='provider'} claims={'approved_claims' in view.draft.brief ? view.draft.brief.approved_claims as string[] : []} onCommand={sceneCommand} onModel={sceneModel} onError={setError} />}
       {!campaign && <><p>Paste the brief, even if it is rough. Reviewed workspace Knowledge will be linked to the request. Attachments and URL fetching are unavailable.</p>
         <button type="button" disabled={busy || Boolean(pending)} onClick={() => {setPreparation("simulated"); setText("Promote a voice tool: let viewers generate and play narration for an 8 second clip.");}}>Use keyless narration example</button></>}
       {view?.context_changed && <p role="status">Reviewed source material changed. Its dependent handoff is stale; revise the brief before preparing it again.</p>}
@@ -313,7 +379,9 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
         {shortlists.slice(0,-1).map(artifact => <VideoShortlist key={artifact.id} artifact={artifact} open={shortlistOpen === artifact.id}
           onToggle={value => toggleShortlist(artifact.id, value)} busy={busy || Boolean(pending)}
           onRefresh={() => metadataCommand(artifact.request,artifact.result.source === "youtube_api" ? "youtube_api" : "authored_fixture",true,true,artifact.discovery_options)}
-          onForget={() => forgetMetadata(true)} />)}
+          onForget={() => forgetMetadata(true)}
+          onScene={videoId=>{setSceneCandidate({shortlist_id:artifact.id,video_id:videoId,authored:artifact.result.source==='authored_fixture'});setSceneOpen(true);}} />)}
+        <button type="button" onClick={()=>setSceneOpen(value=>!value)}>{sceneOpen?'Hide scene evidence':'Show scene evidence'}</button>
         <label htmlFor={id+"-metadata-source"}>Shortlist evidence source</label>
         <select id={id+"-metadata-source"} value={selectedMetadataSource} disabled={busy || Boolean(pending)}
           onChange={event => {setMetadataSource(event.target.value as "authored_fixture" | "youtube_api");setError("");}}>

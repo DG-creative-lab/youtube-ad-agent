@@ -1,5 +1,17 @@
 # Campaign agent build plan
 
+## Stage 3 first scene assessment increment · #155
+
+The [scene assessment contract](scene-assessment.md) follows human-merged #162 at
+`a54975b6f5198896b5afe2e6e30e98bde9ab4d97`. It binds independently permitted timed
+evidence to a saved shortlist, reuses the campaign model/runner for transcript-grounded
+proposals, and adds operator preview/select/reject and an unapproved creative brief.
+The first objective is verified product first use. Keyless authored, lexical,
+operator and model proposals retain distinct labels. Media/transcripts stay in an
+erasable local store; native history retains references and our own decisions.
+Full multimodal/decision quality, production assets, hosted storage and the actual
+playable remain later increments. No API-metadata scoring or delivery is introduced.
+
 ## Stage 2 sourced shortlist · #154
 
 PR #161 was human-merged at `bf4ab29c38f1951474d0fd753eabfcd10f4da457`.

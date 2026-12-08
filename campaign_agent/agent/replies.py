@@ -2,7 +2,7 @@
 
 REPLY_VERSION = 1
 TOPICS = ('campaign_summary', 'capabilities', 'approval_and_launch', 'performance_review', 'experiment_review')
-WORKFLOW_CODES = ('brief_saved', 'brief_question', 'knowledge_proposed', 'knowledge_not_authorized', 'approval_required', 'waiting_for_evidence', 'correction_required', 'comparison_fixed',
+WORKFLOW_CODES = ('scene_assessed', 'scene_refresh_required', 'brief_saved', 'brief_question', 'knowledge_proposed', 'knowledge_not_authorized', 'approval_required', 'waiting_for_evidence', 'correction_required', 'comparison_fixed',
                   'instruction_test_prepared', 'review_refresh_required', 'experiment_review_required',
                   'instruction_draft_not_authorized', 'placement_draft_not_authorized',
                   'experiment_unavailable', 'experiment_waiting', 'experiment_followup_prepared', 'experiment_refresh_required',

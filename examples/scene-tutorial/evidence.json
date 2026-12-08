@@ -1,0 +1,11 @@
+{
+  "title": "Original silent tutorial: fit narration to an eight-second clip",
+  "duration_ms": 20000,
+  "cues": [
+    {"id":"setup","start_ms":0,"end_ms":4000,"text":"Set the video clip's end marker to eight seconds. The video track ends at 00:08."},
+    {"id":"task","start_ms":4000,"end_ms":12000,"text":"Fit the narration to this eight-second clip. Shorten the line, generate a voice take, align the narration to the clip and play both together."},
+    {"id":"break","start_ms":12000,"end_ms":16000,"text":"The narration now ends with the clip. Pause here to compare the result. The tutorial holds on the completed timeline."},
+    {"id":"next","start_ms":16000,"end_ms":20000,"text":"Next, adjust the music level. This is a different task from fitting the narration."}
+  ],
+  "rights":{"basis":"owned","reference":"DG Creative Lab original procedural tutorial v1; silent UI illustration, independently authored captions. Private analysis, model processing, preview and handoff are permitted. No product-performance claim.","analysis":true,"model_processing":true,"preview":true,"handoff":true,"expires_at":null}
+}

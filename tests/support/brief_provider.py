@@ -21,7 +21,10 @@ class BriefProvider:
                 result = json.loads(message['content'])
                 if 'brief' in result:
                     current = result['brief']
-        if current is None:
+        if context.get('contract') == 'scene-assessment/v1':
+            tool, arguments = 'save_scene_assessment', {'proposal': {
+                'task_fit':'match','interruption':'proposed_break','currency':'unknown','reason':'task_demonstrated','cue_ids':['task','break']}}
+        elif current is None:
             tool, arguments = 'read_campaign', {}
         elif 'prepare' in context['request'].casefold() and current.get('task'):
             tool, arguments = 'prepare_campaign_handoff', {}
