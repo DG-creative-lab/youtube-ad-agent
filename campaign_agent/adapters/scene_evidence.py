@@ -1,5 +1,6 @@
 """Private, erasable local scene files with cross-process commit/withdrawal fencing."""
 from contextlib import contextmanager
+import base64
 import fcntl
 import hashlib
 import json
@@ -10,6 +11,11 @@ from threading import RLock, local
 
 
 class FileSceneEvidence:
+    @staticmethod
+    def decode(value):
+        try: return base64.b64decode(value, validate=True)
+        except (ValueError, TypeError): raise ValueError('Attach a base64-encoded MP4.') from None
+
     def __init__(self, directory):
         self.root = Path(directory)
         self.lock, self.depth = RLock(), local()

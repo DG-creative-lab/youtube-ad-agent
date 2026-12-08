@@ -1,5 +1,4 @@
 """One scoped scene draft/review/handoff path; no delivery or package approval."""
-import base64
 from copy import deepcopy
 import hashlib
 import json
@@ -159,8 +158,7 @@ class CampaignScenes:
                     value = scenes.evidence(command['evidence'])
                     if not isinstance(command['media_base64'], str) or len(command['media_base64']) > 4_000_000:
                         raise ValueError('Use an MP4 up to 3 MB.')
-                    try: media = base64.b64decode(command['media_base64'], validate=True)
-                    except (ValueError, TypeError): raise ValueError('Attach a base64-encoded MP4.') from None
+                    media = self.store.decode(command['media_base64'])
                     value['authored_example'] = False
                 value.update(media_sha256=hashlib.sha256(media).hexdigest(), video_id=command['video_id'])
                 if value['rights']['expires_at'] is not None and value['rights']['expires_at'] <= self.clock():
