@@ -303,3 +303,37 @@ class OpenRouterPlanner(OpenRouterInference):
 class OpenRouterBriefPlanner(OpenRouterPlanner):
     """A separate prompt pin; existing campaign planner prompts stay unchanged."""
     prompt_version = BRIEF_MODEL_PROMPT
+
+    def next_turn(self, context, history, settings):
+        if context.get('scene_binding'):
+            if not hasattr(self, 'scene_service'):
+                raise ValueError('Scene assessment is unavailable in this composition.')
+            with self.scene_service.store.guard():
+                self.scene_service.model_evidence(context['scene_binding'])
+                return super().next_turn(context, history, settings)
+        return super().next_turn(context, history, settings)
+
+    def _chat_wire(self, context, settings, encoded, credential):
+        scene_source = self.scene_service.model_evidence(context['scene_binding']) if context.get('scene_binding') else None
+        receipt = super()._chat_wire(context, settings, encoded, credential)
+        if not context.get('scene_binding'):
+            return receipt
+        # Sanitize before the foreground billing journal or native tool receipts
+        # retain anything. Unexpected model prose must not copy private evidence
+        # into immutable history, including on a rejected response.
+        from campaign_agent.domain.scenes import assessment
+        try:
+            calls = receipt['message']['tool_calls']
+            if receipt['finish_reason'] != 'tool_calls' or len(calls) != 1:
+                raise ValueError('invalid_scene_response')
+            function = calls[0]['function']
+            args = parse_json(function['arguments'])
+            if function['name'] != 'save_scene_assessment' or set(args) != {'proposal'}:
+                raise ValueError('invalid_scene_response')
+            assessment(args['proposal'], scene_source)
+            receipt['message'] = {'content': None, 'tool_calls': [{'id': 'scene-assessment', 'type': 'function',
+                'function': {'name': 'save_scene_assessment', 'arguments': json.dumps(args)}}]}
+        except (KeyError, TypeError, ValueError, AttributeError):
+            receipt['message'], receipt['finish_reason'] = None, None
+            receipt['inference']['diagnostic'] = {'code': 'model_arguments_invalid'}
+        return receipt

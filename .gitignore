@@ -20,6 +20,7 @@ __pycache__/
 .pytest_cache/
 *.sqlite*
 *.db
+*.scene-evidence/
 playwright-report/
 test-results/
 /web/planner/node_modules/

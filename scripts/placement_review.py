@@ -286,8 +286,8 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
         def post_intake(self):
             if not self.check_operator():
                 return
-            scoped = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})(?:/(run|shortlist(?:/forget)?|openrouter/[a-z]+))?', self.path)
-            credential_route = scoped is not None and scoped[2] is not None and not scoped[2].startswith('shortlist')
+            scoped = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})(?:/(run|scene|shortlist(?:/forget)?|openrouter/[a-z]+))?', self.path)
+            credential_route = scoped is not None and (scoped[2] == 'run' or (scoped[2] or '').startswith('openrouter/'))
             if (self.headers.get('Origin') != self.request_origin or self.headers.get('X-Placement-Review') != 'campaign'
                     or self.headers.get('X-OpenRouter-Key') is not None and not credential_route):
                 self.send(403, {'error': 'Use the local working-brief conversation without credential headers.'})
@@ -296,7 +296,8 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 if intake is None:
                     raise LookupError('Working-brief intake is unavailable in this mode.')
                 length = self.headers.get('Content-Length', '')
-                if self.headers.get_content_type() != 'application/json' or not re.fullmatch('[0-9]{1,5}', length) or not 0 < int(length) <= 12000:
+                maximum = 4_100_000 if scoped and scoped[2] == 'scene' else 12000
+                if self.headers.get_content_type() != 'application/json' or not re.fullmatch('[0-9]{1,7}', length) or not 0 < int(length) <= maximum:
                     raise ValueError('Send a bounded JSON working brief.')
                 data = parse_command(self.rfile.read(int(length)))
                 if self.path == '/api/campaign/intake':
@@ -311,6 +312,8 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                         result = intake.shortlist(campaign, data)
                     elif action == 'shortlist/forget':
                         result = intake.forget_metadata(campaign,data)
+                    elif action == 'scene':
+                        result = intake.scene(campaign, data)
                     else:
                         runtime, _ = intake.runtime(campaign)
                         values = self.headers.get_all('X-OpenRouter-Key', [])
@@ -721,6 +724,16 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
             if not self.check_host():
                 return
             url = urlsplit(self.path)
+            scene_media = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})/scene-media/([0-9a-f]{32})', url.path)
+            if scene_media:
+                if not self.check_operator(): return
+                try:
+                    if intake is None or url.query: raise LookupError('Scene media unavailable.')
+                    raw = intake.scene_media(scene_media[1], scene_media[2])
+                except (LookupError, PermissionError, PackageConflict, ValueError, OSError):
+                    self.send(404, {'error': 'This scene media is unavailable or stale.'})
+                else: self.send(200, raw, 'video/mp4')
+                return
             brand_assets = {"/brand/mark.svg": ("mark.svg", "image/svg+xml"),
                             "/brand/tokens.css": ("tokens.css", "text/css")}
             if url.path in brand_assets:

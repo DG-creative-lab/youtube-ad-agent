@@ -1,5 +1,16 @@
 # Source-code map
 
+[Scene assessment](scene-assessment.md) uses `application/scenes.py` for shared scoped
+attachment/assessment/review/handoff commands and `domain/scenes.py` for exact source
+and judgment contracts. `ports/scene_evidence.py` separates the erasable payload from
+native draft history; `adapters/scene_evidence.py` owns private files, locking, hashes
+and bounded MP4 probing. `bootstrap/intake.py` composes it only in the local intake.
+`agent/scene_models.py` renders the gated scene contract on the existing qualified
+brief runner. The brief provider sanitizes scene output before receipt persistence.
+`SceneAssessment.tsx` exposes on-demand media/evidence/review and `scene-input.ts`
+parses bounded WebVTT. `test_scene_assessment.py` and `scenes.spec.ts` cover the shared
+commands and browser path. Original source material lives in `examples/scene-tutorial`.
+
 [Brief-led discovery](stage-two-completion.md) adds `domain/discovery_plans.py`
 for own query/scope values and explicit constraint directives. `domain/plain_text.py`
 owns the unchanged shared text guard, re-exported by `domain/briefs.py`.

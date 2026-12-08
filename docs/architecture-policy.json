@@ -181,6 +181,11 @@
     "campaign_agent/domain/metadata_authorization.py": "domain",
     "campaign_agent/ports/live_metadata.py": "port",
     "campaign_agent/domain/discovery_plans.py": "domain",
-    "campaign_agent/domain/plain_text.py": "domain"
+    "campaign_agent/domain/plain_text.py": "domain",
+    "campaign_agent/domain/scenes.py": "domain",
+    "campaign_agent/ports/scene_evidence.py": "port",
+    "campaign_agent/adapters/scene_evidence.py": "outbound",
+    "campaign_agent/application/scenes.py": "application",
+    "campaign_agent/agent/scene_models.py": "application"
   }
 }

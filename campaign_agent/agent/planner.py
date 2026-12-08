@@ -1,5 +1,5 @@
 """Durable, bounded main-model loop over campaign application commands."""
-from contextlib import closing
+from contextlib import closing, nullcontext
 import json
 import re
 import sqlite3
@@ -98,7 +98,12 @@ class PlacementAgent:
         with self.read_storage.read() as records:
             return records.job_exists_row(run_id) is not None
 
-    def start(self, request, model, session_id, run_id, catalog_id, after_message=None, draft_permission='none', provider_selection_id=None, expected_revision=None):
+    def start(self, request, model, session_id, run_id, catalog_id, after_message=None, draft_permission='none', provider_selection_id=None, expected_revision=None, scene_binding=None):
+        with (self.owner.scenes.store.guard() if hasattr(self.owner, 'scenes') else nullcontext()):
+            return self._start(request, model, session_id, run_id, catalog_id, after_message, draft_permission,
+                               provider_selection_id, expected_revision, scene_binding)
+
+    def _start(self, request, model, session_id, run_id, catalog_id, after_message, draft_permission, provider_selection_id, expected_revision, scene_binding):
         if self.owner.foreground:
             self.owner.foreground.guard_data({'request':request,'model':model,'session_id':session_id,'run_id':run_id,
                 'catalog_id':catalog_id,'after_message':after_message,'draft_permission':draft_permission,
@@ -132,6 +137,8 @@ class PlacementAgent:
                     raise ValueError('This run ID belongs to a different conversation turn.')
                 if source.get('draft_permission', 'none') != draft_permission:
                     raise ValueError('This run ID has different draft authority. Send a new request to change it.')
+                if source.get('scene_binding') != scene_binding:
+                    raise ValueError('This run belongs to different original scene evidence.')
                 return run_id
             if settings['mode']=='openrouter' and (self.web_disabled or self.remote.web_disabled):
                 self._require_model_available(settings)
@@ -153,6 +160,12 @@ class PlacementAgent:
                 context['expected_revision'] = expected_revision
             if current['brief'].get('schema') == 'campaign-brief/v1':
                 context['brief_intake'] = True
+            if scene_binding is not None:
+                if not context.get('brief_intake') or draft_permission != 'brief':
+                    raise PermissionError('Scene assessment requires scoped working-brief draft access.')
+                context.update(scene_binding=scene_binding, scene_goal={
+                    'task': current['brief']['task'], 'constraints': current['brief']['constraints'],
+                    'first_use_goal': current['brief']['first_use_goal']})
             if settings.get('mode') != 'openrouter' or settings.get('prompt_version') in ('campaign-planner-v10', BRIEF_MODEL_PROMPT):
                 context['knowledge_context'] = self.owner.knowledge.pin(SQLitePlannerStore(db).placement_repositories)
             request_text = ' '.join(request.split())
@@ -246,6 +259,10 @@ class PlacementAgent:
         return result
 
     def resume(self, run_id, max_steps=1):
+        with (self.owner.scenes.store.guard() if hasattr(self.owner, 'scenes') else nullcontext()):
+            return self._resume(run_id, max_steps)
+
+    def _resume(self, run_id, max_steps):
         self.owner.require("youtube:agent.run")
         for _ in range(max_steps):
             with closing(sqlite3.connect(self.path)) as db, db:
@@ -334,7 +351,7 @@ class PlacementAgent:
 
     def _commit_legacy_turn(self, run_id, position, receipt, classified, captured_review):
         """Commit one received tool turn, rechecking current native state."""
-        with self.drafts.write_unit() as db:
+        with (self.owner.scenes.store.guard() if hasattr(self.owner, 'scenes') else nullcontext()), self.drafts.write_unit() as db:
             _, status = self.owner._owned_run(db, run_id)
             if status != 'running':
                 return False
@@ -349,9 +366,12 @@ class PlacementAgent:
             except PackageConflict:
                 db.execute('ROLLBACK TO planner_tool')
                 if receipt['tool'] not in {'review_performance', 'load_experiment_evidence',
-                                           'assess_instruction_experiment', 'prepare_next_test', 'respond'}:
+                                           'assess_instruction_experiment', 'prepare_next_test', 'respond', 'save_scene_assessment'}:
                     raise
-                result, status = self.review_tools.refresh_outcome(source, history, receipt['tool']), 'needs_input'
+                result = ({'revision': source['revision'], 'message': 'Scene evidence changed or expired. Attach current permitted evidence and start a fresh assessment.',
+                           'reply_version': REPLY_VERSION, 'reply_code': 'scene_refresh_required'}
+                          if receipt['tool'] == 'save_scene_assessment' else self.review_tools.refresh_outcome(source, history, receipt['tool']))
+                status = 'needs_input'
             except (ValueError, TypeError):
                 db.execute('ROLLBACK TO planner_tool')
                 result, status = {'error': 'Invalid tool arguments or unavailable capability; use the declared tool schemas.'}, 'running'
@@ -363,7 +383,7 @@ class PlacementAgent:
                                   'reply_version': REPLY_VERSION, 'reply_code': 'turn_limit'}, 'needs_input'
             if status != 'running':
                 self._finish(db, run_id, result, status)
-            if receipt['tool'] in {'save_campaign_brief', 'prepare_campaign_handoff'}:
+            if receipt['tool'] in {'save_campaign_brief', 'prepare_campaign_handoff', 'save_scene_assessment'}:
                 self.owner.require('youtube:campaign.draft')
                 self.owner.require('youtube:agent.run')
         return True
@@ -474,6 +494,11 @@ class PlacementAgent:
 
     def _tool(self, db, run_id, source, history, call, classified, captured_review=None):
         name, args = call['tool'], call['arguments']
+        if source.get('scene_binding'):
+            if name != 'save_scene_assessment' or set(args) != {'proposal'} or not permits(source, name):
+                raise ValueError('Only a scene assessment proposal is available in this run.')
+            return self.owner.scenes.assess_from(SQLitePlannerStore(db).placement_repositories.drafts,
+                source['scene_binding'], run_id, args['proposal'], mode='model_proposal')
         if source.get('brief_intake') and name not in {
                 'read_campaign', 'respond', 'save_campaign_brief', 'prepare_campaign_handoff',
                 'ask_brief_question', 'propose_knowledge'}:
