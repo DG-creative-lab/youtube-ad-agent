@@ -196,6 +196,39 @@ def maximum_cost(settings):
             +price(rates['completion'])*settings['max_output_tokens']+price(rates.get('request','0')))
 
 
+def scene_image_settings(raw, selected, *, previous=None):
+    """Reviewed small-image token bounds, never a general multimodal billing grant."""
+    if previous is not None and 'scene_images' not in previous:
+        return selected  # Preserve admitted text-only operation/settings identity.
+    supported = (raw.get('id') in {'google/gemini-2.5-flash', 'openai/gpt-4.1-mini'}
+        and 'image' in raw.get('architecture', {}).get('input_modalities', [])
+        and selected['profile'] == 'planner' and price(selected['prices'].get('image', '0')) == 0)
+    if supported:
+        return {**selected, 'scene_images':{'version':'bounded-scene-images/v1', 'max_frames':2,
+            'max_width':320, 'max_height':180, 'tokens_per_frame':512}}
+    if previous is not None and previous.get('scene_images'):
+        raise ProviderError('selection_stale')
+    return selected
+
+
+def scene_input_allowance(settings, body, encoded_length):
+    images = [p for m in body.get('messages', []) if type(m.get('content')) is list
+              for p in m['content'] if p.get('type') == 'image_url']
+    if not images:
+        return encoded_length
+    policy = settings.get('scene_images')
+    if (policy != {'version':'bounded-scene-images/v1','max_frames':2,'max_width':320,'max_height':180,'tokens_per_frame':512} or not 1 <= len(images) <= 2
+            or any(set(p) != {'type','image_url'} or type(p['image_url']) is not dict
+                or set(p['image_url']) != {'url','detail'} or p['image_url']['detail'] != 'low'
+                or not isinstance(p['image_url']['url'], str)
+                or not p['image_url']['url'].startswith('data:image/jpeg;base64,')
+                or len(p['image_url']['url']) > 16030 for p in images)):
+        raise ProviderError('route_unqualified')
+    # Full wire bytes bound text, plus an explicit conservative image-token
+    # allowance. Existing reservations already charge the entire token ceiling.
+    return encoded_length + 512 * len(images)
+
+
 def select_live_endpoint(model, task, endpoints, now, *, previous=None):
     """Qualify current text/tool routes, pin one endpoint and fence price drift."""
     from campaign_agent.ports.inference import ChargingProfile

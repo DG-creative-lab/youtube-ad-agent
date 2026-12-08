@@ -118,6 +118,7 @@ test('campaign-scoped model scene assessment recovers a lost response without an
   await create(page);
   async function connect(reconnect=false){
     await page.locator('.intake-page').getByRole('button',{name:/^OpenRouter /}).click();const dialog=page.locator('.intake-page dialog');
+    if(reconnect){await expect(dialog.getByText('Connected in this tab',{exact:true})).toBeVisible();await dialog.getByRole('button',{name:'Close OpenRouter account',exact:true}).click();return;}
     await dialog.getByLabel(reconnect?'Original OpenRouter key':'OpenRouter key',{exact:true}).fill('fixture-openrouter-a-key-not-a-real-secret');
     await dialog.getByRole('button',{name:reconnect?'Reconnect original key':'Connect OpenRouter',exact:true}).click();
     if(!reconnect){await dialog.getByRole('button',{name:'Use Authored tool model',exact:true}).click();await expect(dialog.getByRole('status').filter({hasText:'Selected fixture/tool-model · Provider route checked'})).toBeVisible();}
@@ -160,4 +161,97 @@ test('download checks current server state after a source is withdrawn elsewhere
   await expect(page.getByRole('alert')).toContainText('campaign changed');
   await expect(page.getByLabel('Private tutorial preview',{exact:true})).toHaveCount(0);
   expect(downloads).toBe(0);
+});
+
+async function visualSource(page:any){
+  await candidate(page);
+  await page.getByLabel('Source title',{exact:true}).fill('Silent owned editing example');
+  await page.getByLabel('Permission or license reference',{exact:true}).fill('Owned authored tutorial; private analysis and production reference permitted.');
+  await page.getByLabel('I have permission for private analysis and preview',{exact:true}).check();
+  await page.getByLabel('External model processing is permitted',{exact:true}).check();
+  await page.getByLabel('A creative production brief may reference this source',{exact:true}).check();
+  await page.getByLabel('Source video · MP4, up to 3 MB',{exact:true}).setInputFiles('../../examples/scene-tutorial/tutorial.mp4');
+  await page.getByLabel('Use a visual window without supplied captions',{exact:true}).check();
+  await page.getByLabel('Visual window start · seconds',{exact:true}).fill('4');
+  await page.getByLabel('Visual window end · seconds',{exact:true}).fill('16');
+  await page.getByLabel('Operator description of the visual window · not a transcript',{exact:true}).fill('PRIVATE_VISUAL_BROWSER_NOTE Silent editing application demonstration.');
+  await page.getByRole('button',{name:'Attach scene evidence',exact:true}).click();
+  await expect(page.getByText('Independent operator-supplied source.',{exact:false})).toBeVisible();
+  await page.getByText('Propose a window after reviewing the evidence',{exact:true}).click();
+  await page.getByLabel('First supporting cue',{exact:true}).selectOption('visual-1');
+  await page.getByLabel('Last supporting cue',{exact:true}).selectOption('visual-1');
+  await page.getByRole('button',{name:'Inspect selected moment',exact:true}).click();
+  await expect(page.getByRole('article',{name:'Sampled scene evidence'}).getByRole('img')).toHaveCount(2);
+  expect(await page.evaluate(()=>JSON.stringify([sessionStorage,localStorage]))).not.toContain('PRIVATE_VISUAL_BROWSER_NOTE');
+}
+
+test('visual-only evidence and reviewed asset references survive reopen and stale an old production brief',async({page,request},info)=>{
+  await create(page);await visualSource(page);
+  await page.getByRole('button',{name:'Save operator scene proposal',exact:true}).click();await preview(page);
+  await page.getByText('Production references and destination',{exact:true}).click();
+  await page.getByLabel('Call to action',{exact:true}).fill('Generate and play a narration line.');
+  await page.getByLabel('Destination reference · optional HTTPS URL',{exact:true}).fill('https://example.test/try');
+  await page.getByRole('button',{name:'Add approved asset reference',exact:true}).click();
+  await page.getByLabel('Asset name or library reference 1',{exact:true}).fill('Brand library / demonstration v1');
+  await page.getByLabel('Fingerprint asset file 1 · stays on this device',{exact:true}).setInputFiles('../../examples/scene-tutorial/tutorial.mp4');
+  await page.getByLabel('Approval reference 1',{exact:true}).fill('Authored brand approval for this exact demonstration version.');
+  await page.getByLabel('Production rights reference 1',{exact:true}).fill('Owned illustration with production-reference permission.');
+  await page.getByRole('button',{name:'Save production references',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Prepare reviewed creative handoff',exact:true})).toBeEnabled();
+  await page.getByRole('button',{name:'Prepare reviewed creative handoff',exact:true}).click();
+  await expect(page.getByRole('article',{name:'Reviewed creative handoff'})).toBeVisible();
+  const downloaded=page.waitForEvent('download');await page.getByRole('button',{name:'Download creative brief',exact:true}).click();
+  const handoff=JSON.parse(await readFile((await (await downloaded).path())!,'utf8'));
+  expect(handoff.schema).toBe('creative-scene-handoff/v2');expect(handoff.scene.frame_ids).toEqual(['frame-1','frame-2']);
+  expect(handoff.approved_production_assets[0].sha256).toMatch(/^[0-9a-f]{64}$/);
+  expect(handoff.source_permissions.reference).toContain('Owned authored tutorial');
+  expect(handoff.destination.url).toBe('https://example.test/try');expect(handoff.approval).toBe('unapproved_production_brief');
+  await page.screenshot({path:'test-results/scene-completion-'+info.project.name+'.png',fullPage:true});
+  await page.reload();await send(page,'Show scenes.');
+  await expect(page.getByRole('article',{name:'Sampled scene evidence'}).getByRole('img')).toHaveCount(2);
+  await page.getByText('Production references and destination',{exact:true}).click();
+  await page.getByLabel('Approval reference 1',{exact:true}).fill('Corrected approval reference; require a fresh brief.');
+  await page.getByRole('button',{name:'Save production references',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Download creative brief',exact:true})).toHaveCount(0);
+  expect((await state(request)).provider_calls).toBe(0);
+});
+
+test('qualified image fixture uses the existing foreground ledger and recovers without another completion',async({page,request})=>{
+  const credentialRequests:{url:string;key?:string;handle?:string}[]=[];
+  page.on('request',r=>{const h=r.headers();if(h['x-openrouter-key']||h['x-openrouter-handle'])credentialRequests.push({url:r.url(),key:h['x-openrouter-key'],handle:h['x-openrouter-handle']});});
+  await request.post('/__test/scene-vision',{headers});
+  const mode=await (await request.get('/api/mode',{headers})).json();
+  const proof={...headers,'Origin':'http://127.0.0.1:18769','X-Placement-Review':'campaign'};
+  const knowledge=crypto.randomUUID().replaceAll('-','');
+  await request.post('/api/knowledge',{headers:proof,data:{action:'save',id:knowledge,expected_version:0,
+    operation_id:crypto.randomUUID().replaceAll('-',''),store_id:mode.commandStore,title:'Voice product',kind:'product_note',text:'Generate and play narration for an eight-second clip.',source_url:''}});
+  await request.post('/api/knowledge',{headers:proof,data:{action:'review',id:knowledge,expected_version:1,
+    operation_id:crypto.randomUUID().replaceAll('-',''),store_id:mode.commandStore}});
+  await page.reload();await page.locator('.brief-heading summary').click();await page.getByLabel('Brief preparation',{exact:true}).selectOption('provider');await create(page);
+  async function connect(reconnect=false){
+    await page.locator('.intake-page').getByRole('button',{name:/^OpenRouter /}).click();const dialog=page.locator('.intake-page dialog');
+    if(reconnect){await expect(dialog.getByText('Connected in this tab',{exact:true})).toBeVisible();await dialog.getByRole('button',{name:'Close OpenRouter account',exact:true}).click();return;}
+    await dialog.getByLabel(reconnect?'Original OpenRouter key':'OpenRouter key',{exact:true}).fill('fixture-openrouter-a-key-not-a-real-secret');
+    await dialog.getByRole('button',{name:reconnect?'Reconnect original key':'Connect OpenRouter',exact:true}).click();
+    if(!reconnect){await dialog.getByRole('button',{name:'Use Authored vision model',exact:true}).click();await expect(dialog.getByRole('status').filter({hasText:'Selected google/gemini-2.5-flash'})).toBeVisible();}
+    await expect(dialog.getByText('Connected in this tab',{exact:true})).toBeVisible();await dialog.getByRole('button',{name:'Close OpenRouter account',exact:true}).click();
+  }
+  await connect();await page.getByRole('button',{name:'Resume saved brief request',exact:true}).click();
+  await expect(page.getByText('Proposed product task:',{exact:false})).toBeVisible();await visualSource(page);
+  const before=(await state(request)).provider_calls;
+  let upstream:{status:number;body:unknown}|undefined;
+  await page.route('**/api/campaign/intake/*/run',async route=>{const response=await route.fetch();upstream={status:response.status(),body:await response.json()};await route.abort();},{times:1});
+  await page.getByRole('button',{name:'Assess sampled frames with campaign model',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Recover original brief request',exact:true})).toBeEnabled();
+  expect(upstream?.status,JSON.stringify(upstream?.body)).toBe(200);
+  expect((await state(request)).provider_calls).toBe(before+1);
+  const retained=await page.evaluate(()=>sessionStorage.getItem('campaign-intake:pending-v1'));
+  expect(retained).not.toContain('image/jpeg');expect(retained).not.toContain('PRIVATE_VISUAL_BROWSER_NOTE');
+  await page.reload();await connect(true);await page.getByRole('button',{name:'Recover original brief request',exact:true}).click();await send(page,'Show scenes.');
+  await expect(page.getByRole('article',{name:'Saved scene assessment'})).toContainText('Sampled-frame proposal');
+  expect((await state(request)).provider_calls).toBe(before+1);
+  expect(credentialRequests.filter(r=>r.key)).toHaveLength(1);
+  expect(credentialRequests.find(r=>r.key)?.url).toMatch(/\/openrouter\/connect$/);
+  expect(credentialRequests.some(r=>r.handle&&r.url.endsWith('/openrouter/status'))).toBe(true);
+  await preview(page);
 });

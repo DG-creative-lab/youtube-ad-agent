@@ -16,7 +16,7 @@ from traceback import extract_tb
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
-from campaign_agent.bootstrap.runtime import DEMO_MEDIA_DIR
+from campaign_agent.bootstrap.runtime import DEMO_MEDIA_DIR, create_provider_credentials
 from campaign_agent.adapters.sqlite_schema import migrate_path
 from scripts.placement_review import build_handler
 from .storage import WorkspaceConflict, WorkspaceUnavailable
@@ -104,7 +104,7 @@ def read_body(environ, maximum):
 
 def handler_headers(environ, body):
     headers = Message()
-    for key in ("Host", "Origin", "Range", "X-Placement-Review", "X-Campaign-Store", "X-Viewer", "X-OpenRouter-Key"):
+    for key in ("Host", "Origin", "Range", "X-Placement-Review", "X-Campaign-Store", "X-Viewer", "X-OpenRouter-Key", "X-OpenRouter-Handle"):
         value = environ.get("HTTP_" + key.replace("-", "_").upper())
         if value is not None:
             headers[key] = value
@@ -115,7 +115,7 @@ def handler_headers(environ, body):
     return headers
 
 
-def serve_command(path, query, method, origin, environ, body, database_path, *, provider_metadata=None, provider_profiles=(), completion_transport=None):
+def serve_command(path, query, method, origin, environ, body, database_path, *, provider_metadata=None, provider_profiles=(), completion_transport=None, provider_credentials=None):
     from preview.providers import sessions
     available_catalogs = None
     if provider_metadata is not None:
@@ -140,7 +140,7 @@ def serve_command(path, query, method, origin, environ, body, database_path, *, 
                 raise RequestRejected(409, "Import a permitted catalog or use the campaign conversation.")
     handler = build_handler(
         False, database_path, operator_token=environ.get("preview.operator", OPERATOR), demo_scenario=None if provider_metadata else "propose",
-        provider_metadata=provider_metadata, provider_profiles=provider_profiles, provider_completion_transport=completion_transport,
+        provider_metadata=provider_metadata, provider_profiles=provider_profiles, provider_completion_transport=completion_transport, provider_credentials=provider_credentials,
         provider_sessions_factory=sessions,
         media_dir=DEMO_MEDIA_DIR, initialize=False, register_catalogs=False,
     )
@@ -220,6 +220,7 @@ class PreviewApplication:
         self.provider_metadata = provider_metadata
         self.provider_profiles = provider_profiles
         self.completion_transport = completion_transport
+        self.provider_credentials = create_provider_credentials(clock=clock)
 
     def __call__(self, environ, start_response):
         method = environ["REQUEST_METHOD"]
@@ -282,7 +283,7 @@ class PreviewApplication:
             if path in {"/", "/campaign", "/knowledge", "/learning", "/viewer", "/placements"} and method in {"GET", "HEAD"}:
                 return redirect("/invite")
             raise RequestRejected(401, "Open the workspace with your invite.")
-        if self.provider_metadata is None and (path.startswith("/api/openrouter/") or environ.get("HTTP_X_OPENROUTER_KEY") is not None):
+        if self.provider_metadata is None and (path.startswith("/api/openrouter/") or environ.get("HTTP_X_OPENROUTER_KEY") is not None or environ.get("HTTP_X_OPENROUTER_HANDLE") is not None):
             raise RequestRejected(403, "Provider connections are disabled in this preview.")
         if self.provider_metadata is not None and method == "POST" and (
                 path.startswith("/api/campaign/setup") or path == "/api/campaign/performance"):
@@ -303,6 +304,7 @@ class PreviewApplication:
                 raise RequestRejected(400, "Confirm the requested workspace action.")
             disable = path.endswith("/disable")
             self.store.save(invite, workspace.version, None, disable=disable)
+            self.provider_credentials.revoke_session(scope_for(scope_for('provider:'+invite)))
             if disable:
                 return redirect("/invite", ("Set-Cookie", f"{COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict"),
                                 ("Clear-Site-Data", '"storage"'))
@@ -373,7 +375,8 @@ class PreviewApplication:
             try:
                 result = serve_command(path, query, method, self.origin, environ, body, database_path,
                     provider_metadata=self.provider_metadata, provider_profiles=self.provider_profiles,
-                    completion_transport=completion if self.completion_transport is not None else None)
+                    completion_transport=completion if self.completion_transport is not None else None,
+                    provider_credentials=self.provider_credentials)
             finally:
                 if method == "POST" and database_path.read_bytes() != saved_database:
                     checkpoint()

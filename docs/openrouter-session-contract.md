@@ -1,5 +1,34 @@
 # OpenRouter foreground session contract · v1
 
+## Connect-once browser transport
+
+The current browser requests `credential_transport: "handle-v1"` on the existing
+connect command. It sends the key only for that explicit request, clears the field
+immediately and discards the transient key after acknowledgement. The server holds
+it in a bounded process-memory adapter (32 active leases); the response supplies a
+random opaque handle. Ordinary model/catalogue/select/run/reconciliation requests
+send `X-OpenRouter-Handle`, never both credential headers. Legacy raw-key clients
+remain compatible with the original command contract below.
+
+The handle resolves only under the original actor, staff/local session, client,
+brand, workspace, installation and campaign; active dispatch is also bound to its
+original connection and tab. It grants no authority without current application
+permission and original native ownership/expiry checks. Keys and handles never
+enter model input, native campaign histories or inference receipts. The browser
+retains the scoped handle in sessionStorage; it is sensitive, and is never accepted
+as a replacement for application authentication or CSRF proof.
+
+A keyless status command reads current native selection metadata without provider
+requests. Reload restores the original namespace and fixed expiry, including a
+retained pending conversation. Hosted restoration also proves the original staff
+session/CSRF scope. Transient failures permit explicit status retry; expired,
+revoked or restarted memory requires reconnection. The deadline never slides.
+Disconnect/sign-out removes the corresponding memory entries. Unused expired keys
+are pruned on access; process memory is neither a durable vault nor an exact-time
+zeroization guarantee. Multi-process hosting needs a separately designed credential
+store and is not enabled by this local composition.
+
+
 14 November 2026 · A2 / [#54](https://github.com/DG-creative-lab/youtube-ad-agent/issues/54).
 Status: v1 contract accepted in PR #65. The A2a implementation checkpoint below
 distinguishes shipped backend behavior from remaining A2b/A2c targets. Contract

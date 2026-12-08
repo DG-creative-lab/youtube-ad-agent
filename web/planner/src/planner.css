@@ -351,3 +351,6 @@ html[data-appearance="dark"] main button {background:var(--panel); color:var(--i
   .intake-page { margin-inline: 0; width: 100%; }
   .brief-heading p { margin-block: 4px; }
 }
+.scene-frames { display:flex; flex-wrap:wrap; gap:1rem; }
+.scene-frames figure { margin:0; max-width:100%; }
+.scene-frames img { display:block; max-width:100%; height:auto; }

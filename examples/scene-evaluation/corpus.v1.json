@@ -1,0 +1,256 @@
+{
+  "schema": "scene-evaluation/v1",
+  "rights": {
+    "basis": "owned",
+    "reference": "Original procedural illustrations authored in this repository; no external footage, audio or product output.",
+    "analysis": true,
+    "preview": true,
+    "model_processing": true,
+    "handoff": true,
+    "expires_at": null
+  },
+  "labels_status": "authored_pending_independent_review",
+  "localization_tolerance_ms": 1000,
+  "cases": [
+    {
+      "id": "SCN-001",
+      "split": "development",
+      "family": "script-trimming",
+      "task": "Generate and play narration for an eight second clip.",
+      "description": "Fit narration to an eight second editing clip.",
+      "labels": {
+        "task_fit": "match",
+        "interruption": "proposed_break",
+        "currency": "unknown",
+        "start_ms": 4000,
+        "end_ms": 16000
+      },
+      "media": "SCN-001.mp4",
+      "media_sha256": "d42ce44c0ef7dc3afc569f5cd37bea3596b2c1809c334657bca4d5efd501cc70",
+      "duration_ms": 20000,
+      "cues": [
+        {
+          "id": "window-1",
+          "start_ms": 4000,
+          "end_ms": 8000,
+          "text": "Shorten the narration line"
+        },
+        {
+          "id": "window-2",
+          "start_ms": 8000,
+          "end_ms": 12000,
+          "text": "Align narration to the clip"
+        },
+        {
+          "id": "window-3",
+          "start_ms": 12000,
+          "end_ms": 16000,
+          "text": "Play both tracks; task complete"
+        }
+      ]
+    },
+    {
+      "id": "SCN-002",
+      "split": "development",
+      "family": "localized-voice-editor",
+      "task": "Generate and play narration for an eight second clip.",
+      "description": "Ajustar la voz al vídeo.",
+      "labels": {
+        "task_fit": "match",
+        "interruption": "proposed_break",
+        "currency": "unknown",
+        "start_ms": 4000,
+        "end_ms": 16000
+      },
+      "media": "SCN-002.mp4",
+      "media_sha256": "a3b54d1b80d91c27c89add4e185ff5590dd2ce7382337faca1d6a71fd3643738",
+      "duration_ms": 20000,
+      "cues": [
+        {
+          "id": "window-1",
+          "start_ms": 4000,
+          "end_ms": 8000,
+          "text": "Generar narración"
+        },
+        {
+          "id": "window-2",
+          "start_ms": 8000,
+          "end_ms": 12000,
+          "text": "Ajustar a ocho segundos"
+        },
+        {
+          "id": "window-3",
+          "start_ms": 12000,
+          "end_ms": 16000,
+          "text": "Reproducir ambas pistas"
+        }
+      ]
+    },
+    {
+      "id": "SCN-003",
+      "split": "heldout",
+      "family": "silent-track-workspace",
+      "task": "Generate and play narration for an eight second clip.",
+      "description": "A silent timeline workspace demonstration.",
+      "labels": {
+        "task_fit": "match",
+        "interruption": "proposed_break",
+        "currency": "unknown",
+        "start_ms": 4000,
+        "end_ms": 16000
+      },
+      "media": "SCN-003.mp4",
+      "media_sha256": "b763704400d11800b01cc8de43a40bdc0de3ba129737312f9f90bbd73838e54c",
+      "duration_ms": 20000,
+      "cues": [
+        {
+          "id": "window-1",
+          "start_ms": 4000,
+          "end_ms": 8000,
+          "text": "",
+          "kind": "visual_window",
+          "operator_description": "Silent illustrated screen window. No speech transcript is supplied."
+        },
+        {
+          "id": "window-2",
+          "start_ms": 8000,
+          "end_ms": 12000,
+          "text": "",
+          "kind": "visual_window",
+          "operator_description": "Silent illustrated screen window. No speech transcript is supplied."
+        },
+        {
+          "id": "window-3",
+          "start_ms": 12000,
+          "end_ms": 16000,
+          "text": "",
+          "kind": "visual_window",
+          "operator_description": "Silent illustrated screen window. No speech transcript is supplied."
+        }
+      ]
+    },
+    {
+      "id": "SCN-004",
+      "split": "heldout",
+      "family": "photo-workspace",
+      "task": "Generate and play narration for an eight second clip.",
+      "description": "Editing tutorial: narration, voice and an eight-second clip.",
+      "labels": {
+        "task_fit": "no_match",
+        "interruption": "unknown",
+        "currency": "unknown",
+        "start_ms": null,
+        "end_ms": null
+      },
+      "media": "SCN-004.mp4",
+      "media_sha256": "d51478a1f73d322d3f4b091d6c649ee8149f41088834b6974bae4aacdcf0115e",
+      "duration_ms": 20000,
+      "cues": [
+        {
+          "id": "window-1",
+          "start_ms": 4000,
+          "end_ms": 8000,
+          "text": "",
+          "kind": "visual_window",
+          "operator_description": "Silent illustrated screen window. No speech transcript is supplied."
+        },
+        {
+          "id": "window-2",
+          "start_ms": 8000,
+          "end_ms": 12000,
+          "text": "",
+          "kind": "visual_window",
+          "operator_description": "Silent illustrated screen window. No speech transcript is supplied."
+        },
+        {
+          "id": "window-3",
+          "start_ms": 12000,
+          "end_ms": 16000,
+          "text": "",
+          "kind": "visual_window",
+          "operator_description": "Silent illustrated screen window. No speech transcript is supplied."
+        }
+      ]
+    },
+    {
+      "id": "SCN-005",
+      "split": "heldout",
+      "family": "retired-voice-interface",
+      "task": "Generate and play narration for an eight second clip using current version 2.0. Version 0.9 is retired.",
+      "description": "Generate voice and fit narration in a video clip.",
+      "labels": {
+        "task_fit": "match",
+        "interruption": "unknown",
+        "currency": "obsolete",
+        "start_ms": null,
+        "end_ms": null
+      },
+      "media": "SCN-005.mp4",
+      "media_sha256": "f6056a9ba59f669c2fe384a9c31c4899e973f3474c4c82e134de16b93463fff0",
+      "duration_ms": 20000,
+      "cues": [
+        {
+          "id": "window-1",
+          "start_ms": 4000,
+          "end_ms": 8000,
+          "text": "",
+          "kind": "visual_window",
+          "operator_description": "Silent illustrated screen window. No speech transcript is supplied."
+        },
+        {
+          "id": "window-2",
+          "start_ms": 8000,
+          "end_ms": 12000,
+          "text": "",
+          "kind": "visual_window",
+          "operator_description": "Silent illustrated screen window. No speech transcript is supplied."
+        },
+        {
+          "id": "window-3",
+          "start_ms": 12000,
+          "end_ms": 16000,
+          "text": "",
+          "kind": "visual_window",
+          "operator_description": "Silent illustrated screen window. No speech transcript is supplied."
+        }
+      ]
+    },
+    {
+      "id": "SCN-006",
+      "split": "heldout",
+      "family": "unfinished-render-workspace",
+      "task": "Generate and play narration for an eight second clip.",
+      "description": "Narration task completed at a natural break.",
+      "labels": {
+        "task_fit": "partial",
+        "interruption": "disruptive",
+        "currency": "unknown",
+        "start_ms": null,
+        "end_ms": null
+      },
+      "media": "SCN-006.mp4",
+      "media_sha256": "e059216adb58e2e7e7f77f4c9f60d3c3bbae78ff735e01f8b8ebef4ba053b9f9",
+      "duration_ms": 20000,
+      "cues": [
+        {
+          "id": "window-1",
+          "start_ms": 4000,
+          "end_ms": 8000,
+          "text": "The supplied caption claims playback is complete. This caption may not match the screen timing."
+        },
+        {
+          "id": "window-2",
+          "start_ms": 8000,
+          "end_ms": 12000,
+          "text": "The supplied caption claims playback is complete. This caption may not match the screen timing."
+        },
+        {
+          "id": "window-3",
+          "start_ms": 12000,
+          "end_ms": 16000,
+          "text": "The supplied caption claims playback is complete. This caption may not match the screen timing."
+        }
+      ]
+    }
+  ]
+}

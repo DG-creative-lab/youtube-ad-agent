@@ -70,6 +70,10 @@ class LocalCampaignIntake:
         runtime.scenes.pin(evidence_id)
         return self.scene_store.media(runtime.scenes.scope(), evidence_id)
 
+    def scene_frames(self, campaign, inspection_id):
+        runtime, _ = self.runtime(campaign)
+        return runtime.scenes.frames(inspection_id)
+
     def shortlist(self, campaign, command):
         runtime, _ = self.runtime(campaign)
         sources = lambda: {(r['id'], r['version']) for r in knowledge_context(runtime.knowledge.read()['records'])['sources']}
@@ -216,7 +220,7 @@ class LocalCampaignIntake:
             return self.read(campaign, session_id)
         fields = {'request','operation_id','revision','after_message','store_id'}
         provider_fields = fields | {'model', 'provider_selection_id'}
-        scene_fields = {'scene_id'} if isinstance(data, dict) and 'scene_id' in data else set()
+        scene_fields = ({'scene_id', 'scene_inspection_id'} & set(data)) if isinstance(data, dict) else set()
         if not isinstance(data, dict) or set(data) - scene_fields not in (
                 fields, provider_fields, provider_fields | {'conversation_id'},
                 provider_fields | {'conversation_id', 'conversation_nonce'}):
@@ -236,7 +240,10 @@ class LocalCampaignIntake:
             if (not isinstance(data['scene_id'], str) or not re.fullmatch('[0-9a-f]{32}', data['scene_id'])
                     or item.get('model') != 'provider'):
                 raise ValueError('Use a qualified campaign model for this scene assessment.')
-            scene_binding = runtime.scenes.pin(data['scene_id'], model=True)
+            inspection_id = data.get('scene_inspection_id')
+            if inspection_id is not None and (not isinstance(inspection_id, str) or not re.fullmatch('[0-9a-f]{32}', inspection_id)):
+                raise ValueError('Choose a current scene inspection.')
+            scene_binding = runtime.scenes.pin(data['scene_id'], model=True, inspection_id=inspection_id)
         if runtime.drafts.command_store() != data['store_id']:
             raise PackageConflict('This request belongs to a different store. Reload before continuing.')
         existing = runtime.planner.read(data['operation_id']) if runtime.planner.owns(data['operation_id']) else None

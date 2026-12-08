@@ -9,7 +9,7 @@ from campaign_agent.adapters.sqlite_planner_startup import (
     bind_campaign, initialize_drafts, initialize_publications, initialize_runtime_schema,
 )
 from campaign_agent.adapters.sqlite_viewer import SQLiteViewerStorage
-from campaign_agent.bootstrap.runtime import create_provider_sessions, create_runtime, create_viewer, draft_seed
+from campaign_agent.bootstrap.runtime import create_provider_sessions, create_provider_credentials, create_runtime, create_viewer, draft_seed
 from campaign_agent.hosted import HostedApplication
 from campaign_agent.publications import Publications
 from campaign_agent.ports.drafts import ApprovalAuthority
@@ -39,6 +39,7 @@ def create_hosted_application(path, sessions, client, assets, *, provider_metada
     # Validate transport configuration before starting the store.
     providers = create_provider_sessions(path, initialize=False, metadata=provider_metadata,
                                          profiles=provider_profiles)
+    providers.credential_store = create_provider_credentials(clock=providers.clock)
     publications = Publications(
         SQLiteViewerStorage(path), assets,
         lambda examples, campaign: create_viewer(path, examples, campaign_id=campaign, initialize=False),

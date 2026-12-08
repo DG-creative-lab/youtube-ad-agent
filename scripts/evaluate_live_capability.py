@@ -25,6 +25,7 @@ from scripts.evaluate_agent_behavior import source_identity, unique_fields
 from scripts.evaluate_demo_release import offline_guard
 from scripts.evaluation_artifacts import redact, write_new, checkpoint, private_directory
 from campaign_agent.adapters.simulated_setup import SimulatedCampaignSetup
+from campaign_agent.adapters.memory_credentials import MemoryProviderCredentials
 from campaign_agent.bootstrap.runtime import create_runtime, provision_workspace, DEMO_MEDIA_DIR
 from campaign_agent.access import LOCAL_CONTEXT, LOCAL_OPERATOR
 from campaign_agent.handoff import package_fingerprint
@@ -148,26 +149,34 @@ class PreviewDriver:
     def __init__(self, path, key, metadata, transport):
         self.path, self.key, self.metadata, self.transport = path, key, metadata, transport
         self.operator = uuid4().hex
+        self.credentials = MemoryProviderCredentials()
+        self.handle = None
 
     def request(self, route, data=None, *, query='', credential=True):
         body = b'' if data is None else json.dumps(data).encode()
         environ = {'preview.operator': self.operator, 'HTTP_ORIGIN': ORIGIN, 'HTTP_HOST': ORIGIN.removeprefix('http://'),
-                   'CONTENT_TYPE': 'application/json'}
-        if credential and self.key:
+                   'CONTENT_TYPE': 'application/json', 'HTTP_X_PLACEMENT_REVIEW':'campaign'}
+        if credential and self.handle and not route.endswith('/connect'):
+            environ['HTTP_X_OPENROUTER_HANDLE'] = self.handle
+        elif credential and self.key:
             environ['HTTP_X_OPENROUTER_KEY'] = self.key
         status, raw, _ = serve_command(route, query, 'GET' if data is None else 'POST', ORIGIN,
-            environ, body, self.path, provider_metadata=self.metadata, completion_transport=self.transport)
+            environ, body, self.path, provider_metadata=self.metadata, provider_profiles=getattr(self.metadata, "profiles", ()), completion_transport=self.transport,
+            provider_credentials=self.credentials)
         result = json.loads(raw)
         if status != 200:
             raise TrialFailure(result.get('code'))
         return result
 
-    def select(self, model, ceiling):
+    def select(self, model, ceiling, *, prefix='/api/openrouter'):
         tab = uuid4().hex
-        connection = self.request('/api/openrouter/connect', {'operation_id': uuid4().hex, 'tab_id': tab})['connection_id']
-        catalog = self.request('/api/openrouter/models', {'connection_id': connection, 'tab_id': tab,
+        connected = self.request(prefix+'/connect', {'operation_id': uuid4().hex, 'tab_id': tab,
+            'credential_transport':'handle-v1'})
+        connection = connected['connection_id']
+        self.handle = connected['credential_handle']
+        catalog = self.request(prefix+'/models', {'connection_id': connection, 'tab_id': tab,
                                                          'search': model[:100], 'cursor': None})
-        selection = self.request('/api/openrouter/select', {'operation_id': uuid4().hex, 'connection_id': connection,
+        selection = self.request(prefix+'/select', {'operation_id': uuid4().hex, 'connection_id': connection,
             'tab_id': tab, 'model_id': model, 'catalogue_revision': catalog['catalogue_revision'],
             'profile': 'planner', 'max_run_cost_usd': ceiling})
         return selection

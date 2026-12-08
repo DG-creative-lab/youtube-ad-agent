@@ -56,26 +56,73 @@ class CampaignScenes:
             raise PermissionError('Creative handoff is not permitted for this source.')
         return item, value
 
-    def pin(self, key, *, model=False):
+    def _binding(self, current, item, value, inspection_id=None):
+        inspected = None
+        if inspection_id is not None:
+            inspected = self.find(current, inspection_id, 'scene_inspection')
+            if (inspected['status'] != 'current' or inspected['evidence_id'] != item['id']
+                    or inspected['binding'] != scenes.binding(item, value)):
+                raise PackageConflict('Inspect the current scene evidence before using sampled frames.')
+        return scenes.binding(item, value, inspected)
+
+    def pin(self, key, *, model=False, inspection_id=None):
         with self.store.guard(), self.drafts._storage.read() as records:
             current = self.current(records, self.drafts.command_store())
             item, value = self.source(current, key, model=model)
-            return scenes.binding(item, value)
+            if model and inspection_id is None and any(c.get('kind') == 'visual_window' for c in value['cues']):
+                raise ValueError('Inspect visual-only windows before requesting a frame-capable model assessment.')
+            return self._binding(current, item, value, inspection_id)
 
-    def model_evidence(self, binding):
-        current = self.pin(binding['evidence_id'], model=True)
-        if current != binding:
-            raise PackageConflict('The scene evidence changed. Start a fresh assessment.')
-        source = self.store.read(self.scope(), binding['evidence_id'])
-        # Neither API metadata nor source paths/rights prose are model input.
-        return {k: source[k] for k in ('duration_ms', 'cues')}
+    @staticmethod
+    def frame_manifest(frames):
+        return [{k: f[k] for k in ('id', 'requested_ms', 'at_ms', 'sha256', 'bytes')} for f in frames]
+
+    @staticmethod
+    def visual_evidence(value, inspected):
+        return {**value, 'cues':[c for c in value['cues'] if c['id'] in inspected['inspection']['cue_ids']],
+            'frames':inspected['inspection']['frames']}
+
+    def frames(self, inspection_id, *, model=False):
+        with self.store.guard():
+            with self.drafts._storage.read() as records:
+                current = self.current(records, self.drafts.command_store())
+                inspected = self.find(current, inspection_id, 'scene_inspection')
+                item, value = self.source(current, inspected['evidence_id'], model=model)
+                self._binding(current, item, value, inspection_id)
+            binding = self._binding(current, item, value, inspection_id)
+        frames = self.store.frames(self.scope(), item['id'], [f['requested_ms'] for f in inspected['inspection']['frames']])
+        if self.frame_manifest(frames) != inspected['inspection']['frames']:
+            raise PackageConflict('The frame decoder or source changed. Save a fresh inspection.')
+        if self.pin(item['id'], model=model, inspection_id=inspection_id) != binding:
+            raise PackageConflict('The scene changed during frame decoding.')
+        return frames
+
+    def model_evidence(self, binding, *, images=True):
+        with self.store.guard():
+            current = self.pin(binding['evidence_id'], model=True, inspection_id=binding.get('inspection_id'))
+            if current != binding:
+                raise PackageConflict('The scene evidence changed. Start a fresh assessment.')
+            source = self.store.read(self.scope(), binding['evidence_id'])
+            # Neither API metadata nor source paths/rights prose are model input.
+            result = {k: source[k] for k in ('duration_ms', 'cues')}
+            if binding.get('inspection_id'):
+                with self.drafts._storage.read() as records:
+                    inspected = self.find(self.current(records, self.drafts.command_store()), binding['inspection_id'])
+                    result['cues'] = self.visual_evidence(source, inspected)['cues']
+                result['frames'] = inspected['inspection']['frames']
+        if binding.get('inspection_id') and images:
+            result['frames'] = self.frames(binding['inspection_id'], model=True)
+        return result
 
     def assess_from(self, records, binding, operation, proposal, *, mode):
         current = self.current(records, self.drafts._store_from(records))
         item, value = self.source(current, binding['evidence_id'], model=mode == 'model_proposal')
-        if scenes.binding(item, value) != binding:
+        if self._binding(current, item, value, binding.get('inspection_id')) != binding:
             raise PackageConflict('Scene evidence changed before the assessment could be saved.')
-        result = scenes.assessment(proposal, value)
+        validation = value
+        if binding.get('inspection_id'):
+            validation = self.visual_evidence(value, self.find(current, binding['inspection_id']))
+        result = scenes.assessment(proposal, validation)
         saved = deepcopy(current); saved['revision'] += 1
         artifact = {'id': operation, 'kind': 'scene_assessment', 'title': 'Grounded scene assessment',
             'status': 'current', 'evidence_id': item['id'], 'binding': binding,
@@ -117,6 +164,8 @@ class CampaignScenes:
         common = {'action', 'operation_id', 'store_id', 'revision'}
         extras = {'example': {'shortlist_id', 'video_id'}, 'attach': {'shortlist_id', 'video_id', 'evidence', 'media_base64'},
                   'assess': {'evidence_id'}, 'propose': {'evidence_id', 'proposal'},
+                  'inspect': {'evidence_id', 'cue_ids'}, 'propose_visual': {'evidence_id', 'inspection_id', 'proposal'},
+                  'configure_handoff': {'review_id','specification'},
                   'review': {'assessment_id', 'decision', 'previewed', 'claim_indices'}, 'export': {'review_id'},
                   'forget': {'evidence_id'}, 'recover': set()}
         if (type(command) is not dict or command.get('action') not in extras
@@ -125,6 +174,23 @@ class CampaignScenes:
                 or type(command['revision']) is not int or command['revision'] < 1):
             raise ValueError('Use an exact scene command and original operation/store/revision.')
         action, operation = command['action'], command['operation_id']
+        captured = None
+        if action == 'inspect':
+            # Decode bounded local frames outside a native transaction. The
+            # enclosing file guard keeps source mutation ordered with admission.
+            with self.drafts._storage.read() as records:
+                current = self.current(records, command['store_id'], command['revision'])
+                original = next((x for x in current['preparation_drafts'] if x['id'] == operation), None)
+                if original:
+                    if original.get('input_hash') != digest(command):
+                        raise PackageConflict('This scene operation belongs to different original input.')
+                    return
+                item, value = self.source(current, command['evidence_id'])
+                times = scenes.sampled_window(command['cue_ids'], value)
+            captured = self.frame_manifest(self.store.frames(self.scope(), item['id'], times))
+            window = [c for c in value['cues'] if c['id'] in command['cue_ids']]
+            if any(not window[0]['start_ms'] <= f['at_ms'] < window[-1]['end_ms'] for f in captured):
+                raise ValueError('The decoder could not sample frames inside this exact window.')
         with self.store.guard(), self.drafts._storage.write() as unit:
             current = self.current(unit.drafts, command['store_id'], check_sources=action not in {'forget', 'recover'})
             original = next((x for x in current['preparation_drafts'] if x['id'] == operation), None)
@@ -175,10 +241,18 @@ class CampaignScenes:
                             for dependent in saved['preparation_drafts']:
                                 if dependent.get('evidence_id') == prior['id']: dependent['status'] = 'stale'
                 artifact.update(kind='scene_evidence', title='Permitted scene evidence', shortlist_id=shortlist['id'])
-            elif action in {'assess', 'propose'}:
+            elif action == 'inspect':
+                item, value = self.source(current, command['evidence_id'])
+                artifact.update(kind='scene_inspection', title='Sampled scene frames', evidence_id=item['id'],
+                    binding=scenes.binding(item, value), inspection={'algorithm':'ffmpeg-scale320-jpeg7/v1',
+                        'cue_ids':command['cue_ids'], 'frames':captured, 'coverage':'Two still frames at the window boundaries; unsampled motion and audio remain unverified.'})
+            elif action in {'assess', 'propose', 'propose_visual'}:
                 item, value = self.source(current, command['evidence_id'])
                 proposal = command.get('proposal')
-                mode = 'operator_proposal' if action == 'propose' else 'transcript_rules_baseline'
+                binding = self._binding(current, item, value, command.get('inspection_id'))
+                mode = 'operator_proposal' if action != 'assess' else 'transcript_rules_baseline'
+                if action == 'propose_visual':
+                    value = self.visual_evidence(value, self.find(current, command['inspection_id']))
                 if action == 'assess':
                     proposal = scenes.baseline(value, current['brief'])
                     proposal = {k: proposal[k] for k in scenes.ASSESSMENT_SCHEMA['required']}
@@ -188,7 +262,7 @@ class CampaignScenes:
                         proposal = dict(task_fit='match', interruption='proposed_break', currency='unknown',
                                         reason='task_demonstrated', cue_ids=['task', 'break'])
                 artifact.update(kind='scene_assessment', title='Grounded scene assessment', evidence_id=item['id'],
-                                binding=scenes.binding(item, value), mode=mode, result=scenes.assessment(proposal, value))
+                                binding=binding, mode=mode, result=scenes.assessment(proposal, value))
             elif action == 'forget':
                 item = self.find(current, command['evidence_id'], 'scene_evidence')
                 self.store.forget(self.scope(), item['id'])
@@ -199,7 +273,7 @@ class CampaignScenes:
             elif action == 'review':
                 assessed = self.find(current, command['assessment_id'], 'scene_assessment')
                 item, value = self.source(current, assessed['evidence_id'])
-                if assessed['status'] != 'current' or assessed['binding'] != scenes.binding(item, value):
+                if assessed['status'] != 'current' or assessed['binding'] != self._binding(current, item, value, assessed['binding'].get('inspection_id')):
                     raise PackageConflict('Review the current assessment and evidence.')
                 if command['decision'] not in {'select', 'reject'} or type(command['previewed']) is not bool:
                     raise ValueError('Select or reject this exact scene proposal.')
@@ -213,17 +287,32 @@ class CampaignScenes:
                 for prior in saved['preparation_drafts']:
                     if prior.get('kind') == 'scene_review' and prior.get('assessment_id') == assessed['id']:
                         prior['status'] = 'superseded'
-                    if prior.get('kind') == 'creative_handoff' and prior.get('assessment_id') == assessed['id']:
+                    if prior.get('kind') in {'creative_handoff','creative_spec'} and prior.get('assessment_id') == assessed['id']:
                         prior['status'] = 'stale'
                 artifact.update(kind='scene_review', title='Scene review', evidence_id=item['id'],
                                 assessment_id=assessed['id'], decision=command['decision'], binding=assessed['binding'], claim_indices=indices)
-            elif action == 'export':
+            elif action in {'configure_handoff', 'export'}:
                 reviewed = self.find(current, command['review_id'], 'scene_review')
                 assessed = self.find(current, reviewed['assessment_id'], 'scene_assessment')
                 item, value = self.source(current, reviewed['evidence_id'], export=True)
                 if (reviewed['status'] != 'current' or reviewed['decision'] != 'select' or assessed['status'] != 'current'
-                        or reviewed['binding'] != scenes.binding(item, value)):
+                        or reviewed['binding'] != self._binding(current, item, value, reviewed['binding'].get('inspection_id'))):
                     raise PackageConflict('Select a current reviewed scene before exporting the handoff.')
+                if action == 'configure_handoff':
+                    specification = scenes.creative_spec(command['specification'], self.clock())
+                    for prior in saved['preparation_drafts']:
+                        if prior.get('assessment_id') == assessed['id']:
+                            if prior['kind'] == 'creative_spec': prior['status'] = 'superseded'
+                            if prior['kind'] == 'creative_handoff': prior['status'] = 'stale'
+                    artifact.update(kind='creative_spec', title='Creative production references', evidence_id=item['id'],
+                        assessment_id=assessed['id'], review_id=reviewed['id'], binding=reviewed['binding'], specification=specification)
+                    saved['preparation_drafts'].append(artifact)
+                    self.append(unit.drafts, saved); unit.commit()
+                    return
+                specification = next((x for x in reversed(current['preparation_drafts'])
+                    if x.get('kind') == 'creative_spec' and x['status'] == 'current' and x['review_id'] == reviewed['id']), None)
+                if specification:
+                    scenes.creative_spec(specification['specification'], self.clock())
                 artifact.update(kind='creative_handoff', title='Reviewed creative production brief', evidence_id=item['id'],
                     assessment_id=assessed['id'], review_id=reviewed['id'], binding=reviewed['binding'],
                     handoff={'schema': 'creative-scene-handoff/v1', 'approval': 'unapproved_production_brief',
@@ -246,25 +335,45 @@ class CampaignScenes:
                         'asset_use': 'Private source preview and creative specification only; no redistribution or production rights are implied.',
                         'test': 'Propose two cuts within each of two contexts, assigned before click. Hold destination and timing fixed; verified first use per assigned viewer is primary. Report uncertainty and disruption.',
                         'limits': 'No playable, generation, campaign approval, YouTube timestamp delivery or spend is enabled.'})
+                if reviewed['binding'].get('inspection_id'):
+                    artifact['handoff']['scene']['frame_ids'] = assessed['result']['frame_ids']
+                    artifact['handoff']['sampled_evidence'] = deepcopy(self.find(current, reviewed['binding']['inspection_id'])['inspection'])
+                if specification:
+                    spec = specification['specification']
+                    artifact['handoff'].update(schema='creative-scene-handoff/v2', specification_id=specification['id'],
+                        specification_fingerprint=digest(spec), cta=spec['cta'], destination={'url':spec['destination_url'],
+                            'task':current['brief']['task'], 'verification':'Operator reference only; availability and product outcome not verified.'},
+                        approved_production_assets=deepcopy(spec['asset_refs']), production_restrictions=spec['restrictions'],
+                        asset_authority='Operator-attested approval/rights references. No asset-byte or approval-system verification; no production grant.',
+                        production_readiness='References recorded; verify assets, approvals and destination before production. This remains an unapproved production brief.')
             saved['preparation_drafts'].append(artifact)
             self.append(unit.drafts, saved); unit.commit()
 
     def project(self, current):
         result = []
-        if not any(x.get('kind') in {'scene_evidence', 'scene_assessment', 'scene_review', 'creative_handoff'} for x in current['preparation_drafts']):
+        if not any(x.get('kind') in {'scene_evidence', 'scene_inspection', 'scene_assessment', 'scene_review', 'creative_spec', 'creative_handoff'} for x in current['preparation_drafts']):
             return result
         with self.store.guard():
             for item in current['preparation_drafts']:
-                if item.get('kind') not in {'scene_evidence', 'scene_assessment', 'scene_review', 'creative_handoff'}:
+                if item.get('kind') not in {'scene_evidence', 'scene_inspection', 'scene_assessment', 'scene_review', 'creative_spec', 'creative_handoff'}:
                     continue
                 projected = deepcopy(item)
                 key = item['id'] if item['kind'] == 'scene_evidence' else item['evidence_id']
                 try:
-                    _, value = self.source(current, key, export=item['kind'] == 'creative_handoff')
+                    source, value = self.source(current, key, export=item['kind'] == 'creative_handoff')
+                    if item.get('binding'):
+                        self._binding(current, source, value, item['binding'].get('inspection_id'))
+                    spec = item if item['kind'] == 'creative_spec' else (self.find(current, item['handoff']['specification_id'])
+                        if item.get('handoff', {}).get('specification_id') else None)
+                    if spec:
+                        if spec['status'] != 'current': raise PackageConflict('The creative references changed.')
+                        scenes.creative_spec(spec['specification'], self.clock())
                     projected['availability'] = 'available'
                     if item['kind'] == 'scene_evidence':
                         projected['source'] = {k: value[k] for k in ('title', 'duration_ms', 'cues', 'rights', 'media_sha256', 'authored_example', 'video_id')}
                     if item.get('status') != 'current': projected.pop('handoff', None)
+                    if projected.get('handoff'):
+                        projected['handoff']['source_permissions'] = deepcopy(value['rights'])
                 except (LookupError, PackageConflict, PermissionError, ValueError, KeyError):
                     projected.update(availability='unavailable', status='stale')
                     projected.pop('handoff', None)

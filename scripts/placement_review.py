@@ -23,7 +23,7 @@ if not __package__:
 
 from campaign_agent.bootstrap.intake import LocalCampaignIntake
 from campaign_agent.bootstrap.local import create_local_planner
-from campaign_agent.bootstrap.runtime import DEMO_MEDIA_DIR, create_drafts, create_viewer
+from campaign_agent.bootstrap.runtime import DEMO_MEDIA_DIR, create_drafts, create_viewer, create_provider_credentials
 from campaign_agent.agent.run import DEMO_REQUEST, RUN_ID
 from campaign_agent.ports.catalogs import CatalogStorageError
 from campaign_agent.ports.storage_errors import StorageError
@@ -86,7 +86,7 @@ def youtube_search(key, query, page):
 
 def build_handler(live, draft_path, *, operator_token, openrouter_review_models=(),
                   openrouter_draft_models=(), main_models=(), reporting=None, demo_scenario=None,
-                  provider_metadata=None, provider_profiles=(), provider_completion_transport=None,
+                  provider_metadata=None, provider_profiles=(), provider_completion_transport=None, provider_credentials=None,
                   runtime_factory=None, provider_sessions_factory=ProviderSessions, initialize=True,
                   media_dir=None, register_catalogs=True, youtube_metadata_config=None,
                   youtube_metadata_transport=None, youtube_metadata_clock=time, youtube_metadata_maintenance=True):
@@ -127,6 +127,7 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
         instruction_tests = agent.instruction_tests
         providers = provider_sessions_factory(draft_path, metadata=provider_metadata, profiles=provider_profiles,
                                              initialize=False)
+        providers.credential_store = provider_credentials if provider_credentials is not None else create_provider_credentials(clock=providers.clock)
         if register_catalogs:
             for name, label in (("catalog.json", "Voice comparison demo"), ("catalog-alternate.json", "Alternate creator demo")):
                 agent.planner.catalogs.register(label, json.loads((ROOT / "examples/placement-review" / name).read_text()))
@@ -229,7 +230,7 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
             if self.path.startswith('/api/openrouter/'):
                 self.post_provider()
                 return
-            if self.headers.get('X-OpenRouter-Key') is not None and self.path not in {'/api/agent/run','/api/agent/placements','/api/agent/next-test','/api/agent/instruction-review','/api/agent/experiment-next-test'}:
+            if (self.headers.get('X-OpenRouter-Key') is not None or self.headers.get('X-OpenRouter-Handle') is not None) and self.path not in {'/api/agent/run','/api/agent/placements','/api/agent/next-test','/api/agent/instruction-review','/api/agent/experiment-next-test'}:
                 self.send(400,{'error':'Use credential headers only on provider commands.'})
                 return
             if self.path in {"/api/agent/run", "/api/agent/next-test", "/api/agent/instruction-review",
@@ -289,7 +290,7 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
             scoped = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})(?:/(run|scene|shortlist(?:/forget)?|openrouter/[a-z]+))?', self.path)
             credential_route = scoped is not None and (scoped[2] == 'run' or (scoped[2] or '').startswith('openrouter/'))
             if (self.headers.get('Origin') != self.request_origin or self.headers.get('X-Placement-Review') != 'campaign'
-                    or self.headers.get('X-OpenRouter-Key') is not None and not credential_route):
+                    or (self.headers.get('X-OpenRouter-Key') is not None or self.headers.get('X-OpenRouter-Handle') is not None) and not credential_route):
                 self.send(403, {'error': 'Use the local working-brief conversation without credential headers.'})
                 return
             try:
@@ -317,16 +318,17 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                     else:
                         runtime, _ = intake.runtime(campaign)
                         values = self.headers.get_all('X-OpenRouter-Key', [])
+                        handles = self.headers.get_all('X-OpenRouter-Handle', [])
                         context = ProviderContext(runtime.operator.id, runtime.drafts.context, campaign,
                             hashlib.sha256(operator_token.encode()).hexdigest(), time()+3600,
                             {'method': 'POST', 'path': self.path, 'query': {}, 'body': data},
                             lambda: runtime.operator.require_brand(runtime.drafts.context.scope))
                         if action.startswith('openrouter/'):
-                            result = providers.command(action.removeprefix('openrouter/'), data, values, context, runtime.drafts.access)
+                            result = providers.command(action.removeprefix('openrouter/'), data, values, context, runtime.drafts.access, handle_values=handles)
                         else:
                             from campaign_agent.foreground_inference import ForegroundInference
                             foreground = ForegroundInference(providers, context, runtime.drafts.access, values,
-                                                             completion_transport=provider_completion_transport)
+                                                             completion_transport=provider_completion_transport, handle_values=handles)
                             try:
                                 result = intake.message(campaign, data, foreground=foreground)
                             finally:
@@ -557,7 +559,8 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 context=ProviderContext(agent.operator.id,agent.drafts.context,agent.drafts.campaign_id,
                     hashlib.sha256(operator_token.encode()).hexdigest(),time()+3600,command,
                     lambda:agent.operator.require_brand(agent.drafts.context.scope))
-                result=providers.command(action,data,values,context,agent.drafts.access)
+                result=providers.command(action,data,values,context,agent.drafts.access,
+                    handle_values=self.headers.get_all('X-OpenRouter-Handle',[]))
                 self.send(200,result)
             except ProviderError as error:
                 self.send(error.status,error.response())
@@ -623,7 +626,8 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                 if local_dispatch:
                     result = dispatch_agent(runtime, self.path, data)
                 else:
-                    foreground=ForegroundInference(providers,context,runtime.drafts.access,values,completion_transport=provider_completion_transport)
+                    foreground=ForegroundInference(providers,context,runtime.drafts.access,values,completion_transport=provider_completion_transport,
+                        handle_values=self.headers.get_all('X-OpenRouter-Handle',[]))
                     foreground.attach(runtime)
                     if set(data)=={'run_id','request'} and self.path=='/api/agent/run':
                         if foreground.credential: raise ProviderError('invalid_request')
@@ -724,6 +728,16 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
             if not self.check_host():
                 return
             url = urlsplit(self.path)
+            scene_frames = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})/scene-frames/([0-9a-f]{32})', url.path)
+            if scene_frames:
+                if not self.check_operator(): return
+                try:
+                    if intake is None or url.query: raise LookupError('Scene frames unavailable.')
+                    frames = intake.scene_frames(scene_frames[1], scene_frames[2])
+                except (LookupError, PermissionError, PackageConflict, ValueError, OSError):
+                    self.send(404, {'error': 'These sampled frames are unavailable or stale.'})
+                else: self.send(200, {'frames':frames})
+                return
             scene_media = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})/scene-media/([0-9a-f]{32})', url.path)
             if scene_media:
                 if not self.check_operator(): return

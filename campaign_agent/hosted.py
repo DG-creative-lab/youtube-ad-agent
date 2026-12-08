@@ -193,14 +193,16 @@ class HostedApplication:
             if action=='disconnect':
                 # Original local session is sufficient only for revocation, not metadata or inference.
                 context=ProviderContext('',None,'',session_digest,session.expires_at,{},lambda:self.sessions.local(token))
-                return JSONResponse(self.provider_sessions.command(action,data,request.headers.getlist('x-openrouter-key'),context,None)),session.csrf
+                return JSONResponse(self.provider_sessions.command(action,data,request.headers.getlist('x-openrouter-key'),context,None,
+                    handle_values=request.headers.getlist('x-openrouter-handle'))),session.csrf
             identity,campaign,csrf=self.sessions.current(token)
             command={'method':method,'path':path,'query':{},'body':data}
             runtime,_=self.runtime(token,campaign,command)
             self._require_command_store(request, runtime)
             context=ProviderContext(runtime.operator.id,runtime.drafts.context,campaign,session_digest,session.expires_at,command,
                                     lambda:self.sessions.local(token))
-            result=self.provider_sessions.command(action,data,request.headers.getlist('x-openrouter-key'),context,runtime.drafts.access)
+            result=self.provider_sessions.command(action,data,request.headers.getlist('x-openrouter-key'),context,runtime.drafts.access,
+                handle_values=request.headers.getlist('x-openrouter-handle'))
             return JSONResponse(result),csrf
         agent_paths={'/api/agent/placements','/api/agent/next-test','/api/agent/instruction-review','/api/agent/experiment-next-test','/api/agent/run'}
         if method=='POST' and path in agent_paths:
@@ -213,12 +215,13 @@ class HostedApplication:
             runtime,_=self.runtime(token,campaign,command)
             self._require_command_store(request, runtime)
             context=ProviderContext(runtime.operator.id,runtime.drafts.context,campaign,hashlib.sha256(token.encode()).hexdigest(),session.expires_at,command,lambda:self.sessions.local(token))
-            foreground=ForegroundInference(self.provider_sessions,context,runtime.drafts.access,request.headers.getlist('x-openrouter-key'),completion_transport=self.provider_completion_transport)
+            foreground=ForegroundInference(self.provider_sessions,context,runtime.drafts.access,request.headers.getlist('x-openrouter-key'),completion_transport=self.provider_completion_transport,
+                handle_values=request.headers.getlist('x-openrouter-handle'))
             foreground.attach(runtime)
             try: result=dispatch_agent(runtime,path,data)
             finally: foreground.close()
             return JSONResponse(result),csrf
-        if request.headers.getlist('x-openrouter-key'):
+        if request.headers.getlist('x-openrouter-key') or request.headers.getlist('x-openrouter-handle'):
             raise ProviderError('invalid_request')
         if path == '/api/session/end' and method == 'POST':
             session = self.sessions.local(token, allow_expired=True)
@@ -226,6 +229,8 @@ class HostedApplication:
                 raise PermissionError('Refresh the session before submitting changes.')
             fields(data, set())
             self.sessions.end(token)
+            if self.provider_sessions.credential_store:
+                self.provider_sessions.credential_store.revoke_session(hashlib.sha256(token.encode()).hexdigest())
             response = JSONResponse({'signed_out': True}, headers={'Clear-Site-Data': '"cookies", "storage", "cache"'})
             response.delete_cookie(self.cookie, path='/', secure=not self.fixture, httponly=True, samesite='strict')
             return response, None

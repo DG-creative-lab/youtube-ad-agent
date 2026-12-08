@@ -1,4 +1,4 @@
-/** Foreground credential boundary. Raw keys never leave this module except an allowed HTTP header. */
+/** Raw keys are consumed once; current servers retain them behind scoped opaque handles. */
 export type NativeBinding = {actor_id: string; client_id: string; brand_id: string; workspace_id: string; campaign_id: string};
 function nativeTuple(binding: NativeBinding) {
   const values = [binding.actor_id, binding.client_id, binding.brand_id, binding.workspace_id, binding.campaign_id];
@@ -31,6 +31,7 @@ export function forgetFailedOfflineRun(error: unknown, attempt: RunAttempt) {
 export const id = () => crypto.randomUUID().replaceAll("-", "");
 const prefix = "campaign-openrouter:";
 const keyPaths = new Set(["/api/openrouter/connect", "/api/openrouter/models", "/api/openrouter/select",
+  "/api/openrouter/status",
   "/api/openrouter/reconcile", "/api/agent/placements", "/api/agent/next-test", "/api/agent/instruction-review",
   "/api/agent/experiment-next-test", "/api/agent/run"]);
 const nullableReads = new Set([
@@ -82,6 +83,8 @@ export function modelAvailabilityReason(code: string) {return messages[code] ?? 
 
 export class OpenRouterSession {
   #key: string | null = null;
+  #handle: string | null = null;
+  #restoring: Promise<void> | null = null;
   #csrf = "";
   #hosted = false;
   #nativeScope: string | null = null;
@@ -103,14 +106,15 @@ export class OpenRouterSession {
   snapshot = () => this.#snapshot;
   subscribe = (listener: () => void) => {this.#listeners.add(listener); return () => {this.#listeners.delete(listener);};};
   #publish(change: Partial<AccountSnapshot>) {this.#snapshot = {...this.#snapshot, ...change}; this.#listeners.forEach(listener => listener());}
-  #invalidate(state: AccountSnapshot["state"], forget = false) {
-    this.#key = null; this.#keySession = null;
+  #invalidate(state: AccountSnapshot["state"], forget = false, keepHandle = false) {
+    this.#key = null; this.#handle = null; this.#keySession = null;
+    if (!keepHandle) this.storage.removeItem(this.namespace + "server_credential");
     clearTimeout(this.#timer);
     this.#query++; this.#selectionEpoch++;
     if (forget) this.storage.removeItem(this.namespace + "connection_id");
     this.#publish({state, epoch: this.#snapshot.epoch + 1, ...(forget && {connectionId: null, expiresAt: null, selection: null})});
   }
-  clear = () => this.#invalidate(this.#snapshot.connectionId ? "reconnect" : "disconnected");
+  clear = () => this.#invalidate(this.#snapshot.connectionId ? "reconnect" : "disconnected", false, true);
   logout = () => {this.#invalidate("disconnected", true); this.#identity = null; this.#scope = null; this.#nativeScope = null;};
   bindScope(scope: string, native: NativeBinding | null = null) {
     const nextNative = native ? nativeTuple(native) : null;
@@ -120,10 +124,9 @@ export class OpenRouterSession {
   assertCurrent(epoch: number) {if (epoch !== this.#snapshot.epoch) throw new RequestError("The workspace or connection changed. Open the saved history before continuing.", 409, "client_context_changed");}
   #active() {
     if (this.#snapshot.expiresAt !== null && Date.now() >= this.#snapshot.expiresAt * 1000) this.#invalidate("expired");
-    if (!this.#key || this.#snapshot.state !== "connected") throw new RequestError(messages.waiting_for_credentials, 409, "waiting_for_credentials");
+    if ((!this.#key && !this.#handle) || this.#snapshot.state !== "connected") throw new RequestError(messages.waiting_for_credentials, 409, "waiting_for_credentials");
   }
   assertSafe(data: unknown) {
-    if (!this.#key) return;
     const queue: [unknown, number, number][] = [[data, 0, 0]];
     let count = 0, characters = 0;
     while (queue.length) {
@@ -132,7 +135,7 @@ export class OpenRouterSession {
       if (typeof value === "string") {
         characters += value.length;
         if (characters > 8000000) throw new RequestError("The content exceeds the safe inspection limit.", 400, "invalid_request");
-        if (value.includes(this.#key)) throw new RequestError("Keep the provider key only in the account field. This content was not sent or saved.", 400, "credential_in_content");
+        if ((this.#key && value.includes(this.#key)) || (this.#handle && value.includes(this.#handle)) || /(?:sk-(?:or-v1-|proj-)?[a-z0-9_-]{16,}|bearer\s+[a-z0-9_.-]{20,}|AIza[a-z0-9_-]{35})/i.test(value)) throw new RequestError("Keep provider credentials only in the account field or transport. This content was not sent or saved.", 400, "credential_in_content");
         if (/^[\s]*[\[{"]/.test(value)) {
           let decoded: unknown;
           try {decoded = JSON.parse(value);} catch {continue;}
@@ -192,12 +195,13 @@ export class OpenRouterSession {
     if (credential && location.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) throw new RequestError("OpenRouter credentials require HTTPS outside the loopback demo.", 400, "invalid_request");
     if (credential && (!body || !keyPaths.has(path))) throw new RequestError("Credential transport is not allowed for this command.", 400, "invalid_request");
     if (credential) this.#assertCredentialMetadata();
-    if (credential && path !== "/api/openrouter/connect") this.#active();
+    if (credential && !["/api/openrouter/connect","/api/openrouter/status"].includes(path)) this.#active();
+    if (credential && path === "/api/openrouter/status" && !this.#handle) throw new RequestError(messages.waiting_for_credentials, 409, "waiting_for_credentials");
     this.assertSafe(body);
     if (credential) {
       if (this.#hosted) await this.#verifyHostedSession(epoch);
       this.assertCurrent(epoch); this.#assertCredentialMetadata();
-      if (path !== "/api/openrouter/connect") this.#active();
+      if (!["/api/openrouter/connect","/api/openrouter/status"].includes(path)) this.#active();
       this.assertSafe(body);
       if ((this.storage.getItem("placement-review:operator") ?? "") !== proof) {
         this.logout();
@@ -208,7 +212,8 @@ export class OpenRouterSession {
     let response: Response;
     try {response = await this.fetcher(path, {method: body ? "POST" : "GET", cache: "no-store", credentials: "same-origin",
       headers: {"X-Local-Operator": proof, "X-Placement-Review": "campaign", ...(csrf && {"X-CSRF-Token": csrf}),
-        ...(body && {"Content-Type": "application/json"}), ...(body && this.storage.getItem("campaign-planner:store") && {"X-Campaign-Store": this.storage.getItem("campaign-planner:store")!}), ...(credential && this.#key && {"X-OpenRouter-Key": this.#key})},
+        ...(body && {"Content-Type": "application/json"}), ...(body && this.storage.getItem("campaign-planner:store") && {"X-Campaign-Store": this.storage.getItem("campaign-planner:store")!}),
+        ...(credential && this.#handle && path !== "/api/openrouter/connect" ? {"X-OpenRouter-Handle":this.#handle} : credential && this.#key ? {"X-OpenRouter-Key": this.#key} : {})},
       body: body ? JSON.stringify(body) : undefined});}
     catch {throw new RequestError("The request outcome is unavailable. No automatic retry was made; open saved history before continuing.", 503, "request_outcome_unavailable");}
     if (credential) {this.assertCurrent(epoch); this.#assertCredentialMetadata();}
@@ -226,7 +231,7 @@ export class OpenRouterSession {
     if (credential) {this.assertCurrent(epoch); this.#assertCredentialMetadata();}
     if (!response.ok) {
       const code = typeof result.code === "string" ? result.code : "";
-      if ([401, 403].includes(response.status) || ["credential_mismatch", "connection_expired", "sign_in_required", "access_denied"].includes(code)) {
+      if ([401, 403].includes(response.status) || ["credential_mismatch", "connection_expired", "sign_in_required", "access_denied", "waiting_for_credentials"].includes(code)) {
         this.#invalidate(code === "connection_expired" ? "expired" : this.#snapshot.connectionId ? "reconnect" : "disconnected");
       }
       throw new RequestError(messages[code] ?? ((credential || code || (path.startsWith("/api/openrouter/") || path.startsWith("/api/agent/"))) ? "The foreground request failed. No automatic retry was made." : result.error ?? "Request failed."), response.status, code, result.retryable === true);
@@ -251,17 +256,54 @@ export class OpenRouterSession {
         this.#keySession = Object.freeze({csrf: this.#csrf, scope: this.#nativeScope});
       }
       if (replace && old) {await this.request("/api/openrouter/disconnect", {connection_id: old, tab_id: this.tabId}); this.assertCurrent(epoch);}
-      const result = await this.request<{connection_id: string; expires_at: number}>("/api/openrouter/connect",
-        {operation_id: id(), tab_id: this.tabId, ...(!replace && old && {resume_connection_id: old})}, true);
+      const result = await this.request<{connection_id: string; expires_at: number; credential_transport?:string; credential_handle?:string}>("/api/openrouter/connect",
+        {operation_id: id(), tab_id: this.tabId, credential_transport:'handle-v1', ...(!replace && old && {resume_connection_id: old})}, true);
       this.assertCurrent(epoch);
       if (!/^[a-f0-9]{64}$/.test(result.connection_id) || !Number.isFinite(result.expires_at) || result.expires_at * 1000 <= Date.now()) throw new RequestError("The connection response is unavailable. Enter the key again to retry.", 503);
       this.storage.setItem(this.namespace + "connection_id", result.connection_id);
+      if (result.credential_transport === 'handle-v1') {
+        if (!/^[a-f0-9]{64}$/.test(result.credential_handle??'')) throw new RequestError('The server connection handle is unavailable. Reconnect explicitly.',503);
+        this.#handle=result.credential_handle!;this.#key=null;
+        this.storage.setItem(this.namespace+'server_credential',JSON.stringify({handle:this.#handle,connectionId:result.connection_id,
+          expiresAt:result.expires_at,scope:this.#scope,native:this.#nativeScope,csrf:this.#keySession?.csrf??null}));
+      }
       this.#publish({state: "connected", connectionId: result.connection_id, expiresAt: result.expires_at});
       this.#timer = setTimeout(() => this.#invalidate("expired"), Math.max(0, result.expires_at * 1000 - Date.now()));
     } catch (error) {
       if (epoch === this.#snapshot.epoch) this.#invalidate(old && !replace ? "reconnect" : "disconnected");
       throw error instanceof RequestError ? error : new RequestError("Could not connect OpenRouter. The key was cleared; enter it again to retry.", 503);
     }
+  }
+  hasServerConnection=()=>this.storage.getItem(this.namespace+'server_credential')!==null;
+  restore():Promise<void> {
+    if(this.#restoring)return this.#restoring;
+    if(this.#snapshot.state==='connected'||this.#snapshot.state==='connecting')return Promise.resolve();
+    let saved:any;
+    try{saved=JSON.parse(this.storage.getItem(this.namespace+'server_credential')??'null');}catch{return Promise.resolve();}
+    if(!saved)return Promise.resolve();
+    if(!/^[a-f0-9]{64}$/.test(saved.handle??'')||saved.connectionId!==this.#snapshot.connectionId||!Number.isFinite(saved.expiresAt)
+      ||saved.expiresAt*1000<=Date.now()||saved.scope!==this.#scope||saved.native!==this.#nativeScope
+      ||this.#hosted&&saved.csrf!==this.#csrf){
+      this.#invalidate(saved.expiresAt*1000<=Date.now()?'expired':'reconnect');return Promise.resolve();
+    }
+    const epoch=this.#snapshot.epoch;this.#handle=saved.handle;
+    if(this.#hosted&&this.#csrf&&this.#nativeScope)this.#keySession=Object.freeze({csrf:this.#csrf,scope:this.#nativeScope});
+    this.#publish({state:'connecting'});
+    this.#restoring=(async()=>{
+      try{
+        const result=await this.request<{connection_id:string;expires_at:number;selection:Selection|null}>('/api/openrouter/status',
+          {connection_id:saved.connectionId,tab_id:this.tabId},true);
+        this.assertCurrent(epoch);
+        if(result.connection_id!==saved.connectionId||!Number.isFinite(result.expires_at)||result.expires_at*1000<=Date.now()
+          ||result.expires_at>saved.expiresAt)throw new RequestError('The original server connection changed. Reconnect explicitly.',409);
+        this.#publish({state:'connected',expiresAt:result.expires_at,selection:result.selection});
+        this.#timer=setTimeout(()=>this.#invalidate('expired'),Math.max(0,result.expires_at*1000-Date.now()));
+      }catch(failure){
+        if(epoch===this.#snapshot.epoch)this.#invalidate('reconnect',false,failure instanceof RequestError&&failure.status>=500);
+        throw failure;
+      }finally{this.#restoring=null;}
+    })();
+    return this.#restoring;
   }
   async disconnect() {
     const connection = this.#snapshot.connectionId;
@@ -307,7 +349,7 @@ export class OpenRouterSession {
     return this.select(model, catalogue.catalogue_revision, chosen.max_run_cost_usd, "structured_review");
   }
   canUse(settings?: Partial<Selection>) {
-    return this.#snapshot.state === "connected" && !!this.#key && !!settings?.connection_id && settings.connection_id === this.#snapshot.connectionId;
+    return this.#snapshot.state === "connected" && !!(this.#key||this.#handle) && !!settings?.connection_id && settings.connection_id === this.#snapshot.connectionId;
   }
 }
 export const openrouter = new OpenRouterSession(sessionStorage);

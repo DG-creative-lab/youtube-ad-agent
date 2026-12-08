@@ -391,3 +391,102 @@ with patch.object(Path, 'write_bytes', interrupt), patch.object(CampaignScenes, 
         transport.assert_not_called()
         self.assertFalse(any(x.get('kind')=='scene_assessment' for x in withdrawn['draft']['preparation_drafts']))
         with self.assertRaises(LookupError):other.scene_store.media(runtime.scenes.scope(),source)
+
+    def visual_source(self):
+        value, _ = self.app.scene_example()
+        value['cues'] = [dict(id='visual-1', start_ms=4000, end_ms=16000, text='', kind='visual_window',
+            operator_description='PRIVATE_VISUAL_NOTE Silent editing application recording; speech is unknown.')]
+        return self.attach(value)[1]['id']
+
+    def test_visual_inspection_reopen_review_export_and_withdrawal(self):
+        source = self.visual_source()
+        _, inspected = self.command('inspect', evidence_id=source, cue_ids=['visual-1'])
+        frames = self.app.scene_frames(self.campaign, inspected['id'])
+        self.assertEqual([f['at_ms'] for f in frames], [4000, 15750])
+        self.assertTrue(all(f['image_url'].startswith('data:image/jpeg;base64,') for f in frames))
+        self.assertNotIn(b'data:image/jpeg', self.path.read_bytes())
+        self.assertNotIn(b'PRIVATE_VISUAL_NOTE', self.path.read_bytes())
+        runtime, _ = self.app.runtime(self.campaign)
+        with self.assertRaises(ValueError): runtime.scenes.pin(source, model=True)
+        proposal = dict(self.proposal(), cue_ids=['visual-1'], frame_ids=['frame-1','frame-2'])
+        with self.assertRaises(ValueError):
+            self.command('propose_visual', evidence_id=source, inspection_id=inspected['id'], proposal=proposal|{'frame_ids':['invented']})
+        _, assessed = self.command('propose_visual', evidence_id=source, inspection_id=inspected['id'], proposal=proposal)
+        self.assertEqual(assessed['result']['grounding'], 'sampled_frames_and_timed_windows')
+        _, reviewed = self.command('review', assessment_id=assessed['id'], decision='select', previewed=True)
+        _, handoff = self.command('export', review_id=reviewed['id'])
+        self.assertEqual(handoff['handoff']['scene']['frame_ids'], ['frame-1','frame-2'])
+        reopened = LocalCampaignIntake(create_runtime(self.path, media_dir=DEMO_MEDIA_DIR))
+        self.assertEqual(reopened.scene_frames(self.campaign, inspected['id']), frames)
+        self.command('forget', evidence_id=source)
+        with self.assertRaises(PackageConflict): reopened.scene_frames(self.campaign, inspected['id'])
+
+    def test_visual_model_decodes_outside_sql_transaction_and_sanitizes_received_proposal(self):
+        source = self.visual_source()
+        _, inspected = self.command('inspect', evidence_id=source, cue_ids=['visual-1'])
+        runtime, _ = self.app.runtime(self.campaign)
+        binding = runtime.scenes.pin(source, model=True, inspection_id=inspected['id'])
+        from campaign_agent.adapters.openrouter_reviews import OpenRouterBriefPlanner
+        from campaign_agent.agent.brief_models import brief_request_body
+        calls = []
+        def transport(request, **kwargs):
+            body = json.loads(request.data);calls.append(body)
+            self.assertEqual(len([p for p in body['messages'][1]['content'] if p['type']=='image_url']), 2)
+            proposal = dict(self.proposal(), cue_ids=['visual-1'], frame_ids=['frame-1','frame-2'])
+            return io.BytesIO(json.dumps({'model':'example/scene:free','usage':{'cost':0},
+                'choices':[{'finish_reason':'tool_calls','message':{'content':'PRIVATE_VISUAL_NOTE',
+                'tool_calls':[{'id':'opaque','type':'function','function':{'name':'save_scene_assessment',
+                'arguments':json.dumps({'proposal':proposal})}}]}}]}).encode())
+        remote = OpenRouterBriefPlanner(('example/scene:free',), request_body=lambda c,h,s:brief_request_body(c,h,s,scene_loader=runtime.scenes.model_evidence), transport=transport)
+        remote.scene_service=runtime.scenes;runtime.planner.remote=remote
+        decode = runtime.scenes.store.frames
+        def unlocked_decode(*args):
+            with sqlite3.connect(self.path, timeout=0.25) as db:
+                db.execute('BEGIN IMMEDIATE');db.rollback()
+            return decode(*args)
+        with patch.dict('os.environ', {'OPENROUTER_API_KEY':'authored-test-key'}),patch.object(runtime.scenes.store,'frames',unlocked_decode):
+            run = runtime.planner.start('Assess this visual scene.','example/scene:free',uuid4().hex,uuid4().hex,uuid4().hex,
+                draft_permission='brief',scene_binding=binding,expected_revision=self.view['draft']['revision'])
+            self.assertEqual(runtime.planner.resume(run,max_steps=1)['status'],'ready_for_review')
+            self.assertEqual(runtime.planner.resume(run,max_steps=1)['status'],'ready_for_review')
+        self.assertEqual(len(calls),1)
+        self.assertNotIn(b'PRIVATE_VISUAL_NOTE',self.path.read_bytes())
+        self.assertNotIn(b'data:image/jpeg',self.path.read_bytes())
+
+    def test_production_references_supersede_handoffs_and_expiry_blocks_export(self):
+        _, assessed, reviewed = self.selected()
+        expiry = int(__import__('time').time()) + 60
+        spec = dict(cta='Generate and play a line for your clip.',destination_url='https://example.test/play',
+            restrictions='Only this approved asset version; no source-media redistribution.', asset_refs=[dict(
+                id='approved-product-cut',sha256=hashlib.sha256(self.app.scene_example()[1]).hexdigest(),
+                approval_reference='Brand reviewer approved this exact authored demonstration.',
+                rights_reference='Owned authored demonstration; reference only.',expires_at=expiry)])
+        _, prepared = self.command('configure_handoff',review_id=reviewed['id'],specification=spec)
+        original, handoff = self.command('export',review_id=reviewed['id'])
+        self.assertEqual(handoff['handoff']['schema'],'creative-scene-handoff/v2')
+        self.assertEqual(handoff['handoff']['destination']['task'],self.view['draft']['brief']['task'])
+        self.assertEqual(handoff['handoff']['approved_production_assets'],spec['asset_refs'])
+        self.assertIn('reference',handoff['handoff']['asset_authority'])
+        self.assertIn('source_permissions',handoff['handoff'])
+        changed=deepcopy(spec);changed['asset_refs'][0]['sha256']='1'*64
+        self.command('configure_handoff',review_id=reviewed['id'],specification=changed)
+        replayed=self.app.scene(self.campaign,original)
+        self.assertFalse(next(a for a in replayed['draft']['preparation_drafts'] if a['id']==original['operation_id']).get('handoff'))
+        self.command('export',review_id=reviewed['id'])
+        with patch('campaign_agent.bootstrap.intake.time',return_value=expiry+1):
+            with self.assertRaises(ValueError):self.command('export',review_id=reviewed['id'])
+            expired=self.app.read(self.campaign)
+            self.assertFalse(any(a.get('handoff') for a in expired['draft']['preparation_drafts']))
+
+    def test_image_route_capability_and_full_wire_token_allowance(self):
+        from campaign_agent.application.catalogue_policy import scene_image_settings, scene_input_allowance
+        from campaign_agent.ports.inference import ProviderError
+        raw={'id':'openai/gpt-4.1-mini','architecture':{'input_modalities':['text','image']}}
+        base={'profile':'planner','prices':{'image':'0'}}
+        selected=scene_image_settings(raw,base)
+        images={'messages':[{'content':[{'type':'image_url','image_url':{'url':'data:image/jpeg;base64,AAAA','detail':'low'}}]*2}]}
+        self.assertEqual(scene_input_allowance(selected,images,100),1124)
+        self.assertEqual(scene_image_settings(raw,base,previous=base),base)
+        for unqualified in (base,scene_image_settings(raw,{**base,'prices':{'image':'0.1'}})):
+            with self.assertRaises(ProviderError):scene_input_allowance(unqualified,images,100)
+        with self.assertRaises(ProviderError):scene_image_settings({'id':raw['id'],'architecture':{'input_modalities':['text']}},base,previous=selected)

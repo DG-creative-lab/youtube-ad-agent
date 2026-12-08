@@ -1,4 +1,4 @@
-export type Cue = {id:string;start_ms:number;end_ms:number;text:string};
+export type Cue = {id:string;start_ms:number;end_ms:number;text:string;kind?:'visual_window';operator_description?:string};
 export function rightsExpiry(value:string):number|null {
   if(!value)return null;
   const epoch=Math.floor(new Date(value).getTime()/1000);
@@ -32,5 +32,5 @@ export function parseSceneVtt(text:string):Cue[] {
 }
 export function cueVtt(cues:Cue[]):string {
   const time=(n:number)=>new Date(n).toISOString().slice(11,23);
-  return 'WEBVTT\n\n'+cues.map(c=>`${time(c.start_ms)} --> ${time(c.end_ms)}\n${c.text.replaceAll('-->','→').replaceAll('<','‹')}\n`).join('\n');
+  return 'WEBVTT\n\n'+cues.filter(c=>!c.kind).map(c=>`${time(c.start_ms)} --> ${time(c.end_ms)}\n${c.text.replaceAll('-->','→').replaceAll('<','‹')}\n`).join('\n');
 }

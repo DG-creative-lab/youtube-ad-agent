@@ -304,16 +304,26 @@ class OpenRouterBriefPlanner(OpenRouterPlanner):
     """A separate prompt pin; existing campaign planner prompts stay unchanged."""
     prompt_version = BRIEF_MODEL_PROMPT
 
+    def validate_turn(self, context, history, settings):
+        if context.get('scene_binding', {}).get('contract') == 'scene-assessment/v2':
+            # Called under the runner's preflight transaction. Validate the
+            # pinned manifest/permissions here; decode only after it releases.
+            self.scene_service.model_evidence(context['scene_binding'], images=False)
+            if settings.get('foreground') and not settings.get('scene_images'):
+                raise ProviderError('route_unqualified')
+            return
+        return super().validate_turn(context, history, settings)
+
     def next_turn(self, context, history, settings):
         if context.get('scene_binding'):
             if not hasattr(self, 'scene_service'):
                 raise ValueError('Scene assessment is unavailable in this composition.')
-            self.scene_service.model_evidence(context['scene_binding'])
+            self.scene_service.model_evidence(context['scene_binding'], images=False)
             return super().next_turn(context, history, settings)
         return super().next_turn(context, history, settings)
 
     def _chat_wire(self, context, settings, encoded, credential):
-        scene_source = self.scene_service.model_evidence(context['scene_binding']) if context.get('scene_binding') else None
+        scene_source = self.scene_service.model_evidence(context['scene_binding'], images=False) if context.get('scene_binding') else None
         receipt = super()._chat_wire(context, settings, encoded, credential)
         if not context.get('scene_binding'):
             return receipt
