@@ -39,7 +39,9 @@ class LiveMetadataFixture:
         resource=url.path.rsplit('/',1)[1]
         self.calls.append((resource,parameters))
         if self.hook:self.hook(resource)
-        if resource=='channels':
+        if resource=='search':
+            body={'items':[{'id':{'videoId':DISCOVERED}},{'id':{'videoId':'secondApi01'}}]}
+        elif resource=='channels':
             body={'items':[{'id':CHANNEL,'contentDetails':{'relatedPlaylists':{'uploads':'UU'+'B'*22}}}]}
         elif resource=='playlistItems':
             body={'items':[{'contentDetails':{'videoId':DISCOVERED}}]}

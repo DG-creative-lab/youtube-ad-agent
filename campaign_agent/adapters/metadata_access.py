@@ -61,7 +61,7 @@ DDL = (
     '''CREATE TABLE metadata_operations (scope TEXT, operation TEXT, digest TEXT NOT NULL,
        authorization TEXT NOT NULL, capture TEXT NOT NULL, generation INTEGER NOT NULL,
        state TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY(scope,operation))''',
-    'CREATE TABLE metadata_reservations (project TEXT, scope TEXT, operation TEXT, created REAL)',
+    "CREATE TABLE metadata_reservations (project TEXT, scope TEXT, operation TEXT, created REAL, bucket TEXT NOT NULL DEFAULT 'metadata')",
     '''CREATE TABLE metadata_forget_commands (scope TEXT, operation TEXT, digest TEXT NOT NULL,
        generation INTEGER NOT NULL, PRIMARY KEY(scope,operation))''',
 )
@@ -74,7 +74,10 @@ class SQLiteMetadataLedger:
         if not re.fullmatch('[0-9a-f]{32}', identity):
             raise MetadataAccessError('quota_unavailable')
         if path.exists():
-            cls(path, identity)
+            ledger=cls(path,identity)
+            with ledger.unit(True) as db:
+                if 'bucket' not in {x[1] for x in db.execute('PRAGMA table_info(metadata_reservations)')}:
+                    db.execute("ALTER TABLE metadata_reservations ADD COLUMN bucket TEXT NOT NULL DEFAULT 'metadata'")
             return
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -141,7 +144,7 @@ class SQLiteMetadataLedger:
         with self.unit() as db:
             return self._row(db,capture)[3]
 
-    def reserve(self, capture, project, total, per_operation, now):
+    def reserve(self, capture, project, total, per_operation, now, *, bucket='metadata', search_total=0):
         with self.unit(True) as db:
             if self._row(db,capture)[3] != 'pending':
                 raise MetadataAccessError('operation_conflict')
@@ -149,7 +152,16 @@ class SQLiteMetadataLedger:
             operation_used = db.execute('SELECT COUNT(*) FROM metadata_reservations WHERE scope=? AND operation=?',(capture.scope,capture.operation)).fetchone()[0]
             if used >= total or operation_used >= per_operation:
                 raise MetadataAccessError('quota_exhausted')
-            db.execute('INSERT INTO metadata_reservations VALUES(?,?,?,?)',(project,capture.scope,capture.operation,now))
+            modern='bucket' in {x[1] for x in db.execute('PRAGMA table_info(metadata_reservations)')}
+            if bucket=='search':
+                if not modern:raise MetadataAccessError('quota_unavailable')
+                searches=db.execute("SELECT COUNT(*) FROM metadata_reservations WHERE project=? AND created>=? AND bucket='search'",(project,now-86400)).fetchone()[0]
+                if searches>=search_total:raise MetadataAccessError('quota_exhausted')
+            elif bucket!='metadata':raise MetadataAccessError('configuration_unavailable')
+            if modern:
+                db.execute('INSERT INTO metadata_reservations(project,scope,operation,created,bucket) VALUES(?,?,?,?,?)',(project,capture.scope,capture.operation,now,bucket))
+            else:
+                db.execute('INSERT INTO metadata_reservations(project,scope,operation,created) VALUES(?,?,?,?)',(project,capture.scope,capture.operation,now))
 
     def reserved(self, capture):
         with self.unit() as db:
@@ -159,6 +171,13 @@ class SQLiteMetadataLedger:
     def remaining(self, project, total, now):
         with self.unit() as db:
             used = db.execute('SELECT COUNT(*) FROM metadata_reservations WHERE project=? AND created>=?',(project,now-86400)).fetchone()[0]
+            return max(0,total-used)
+
+    def remaining_searches(self, project, total, now):
+        with self.unit() as db:
+            if 'bucket' not in {x[1] for x in db.execute('PRAGMA table_info(metadata_reservations)')}:
+                raise MetadataAccessError('quota_unavailable')
+            used=db.execute("SELECT COUNT(*) FROM metadata_reservations WHERE project=? AND created>=? AND bucket='search'",(project,now-86400)).fetchone()[0]
             return max(0,total-used)
 
     def state(self, capture, state):

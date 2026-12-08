@@ -2,6 +2,7 @@
 from collections import OrderedDict
 from copy import deepcopy
 import json
+import re
 from threading import Lock
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -11,7 +12,8 @@ from campaign_agent.ports.video_metadata import CachedMetadata, MetadataUnavaila
 from campaign_agent.domain.video_sources import VIDEO, CHANNEL, HANDLE
 
 PARAMETERS = {'videos': {'part', 'id'}, 'channels': {'part', 'id', 'forHandle'},
-              'playlistItems': {'part', 'playlistId', 'maxResults', 'pageToken'}}
+              'playlistItems': {'part', 'playlistId', 'maxResults', 'pageToken'},
+              'search': {'part','q','type','order','maxResults','regionCode','relevanceLanguage'}}
 
 
 class _NoMetadataRedirects(HTTPRedirectHandler):
@@ -36,7 +38,15 @@ class YouTubeMetadata:
         allowed_parts = {'snippet','contentDetails','status'} if resource == 'videos' else {'snippet','contentDetails'}
         if not isinstance(parts, str) or not parts or not set(parts.split(',')) <= allowed_parts:
             raise ValueError('Use bounded public metadata parts.')
-        if resource in {'videos','channels'}:
+        if resource=='search':
+            if (parts!='snippet' or parameters.get('type')!='video' or parameters.get('order')!='relevance'
+                    or type(parameters.get('maxResults')) is not int or not 1<=parameters['maxResults']<=10
+                    or not isinstance(parameters.get('q'),str) or not 1<=len(parameters['q'])<=200
+                    or any(ord(c)<32 for c in parameters['q'])
+                    or 'regionCode' in parameters and not re.fullmatch('[A-Z]{2}',str(parameters['regionCode']))
+                    or 'relevanceLanguage' in parameters and not re.fullmatch(r'[a-z]{2}(?:-[A-Za-z]{2,4})?',str(parameters['relevanceLanguage']))):
+                raise ValueError('Use a bounded video search and explicit country/language codes.')
+        elif resource in {'videos','channels'}:
             ids = parameters.get('id')
             handle = parameters.get('forHandle')
             pattern = VIDEO if resource == 'videos' else CHANNEL

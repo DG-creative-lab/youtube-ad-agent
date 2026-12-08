@@ -28,8 +28,8 @@ class VideoDiscovery:
     def __init__(self, metadata: VideoMetadata, cache: MetadataCache, *, clock: Callable[[], float], timer: Callable[[], float]):
         self.metadata, self.cache, self.clock, self.timer = metadata, cache, clock, timer
 
-    def collect(self, request, task, scope, *, limits=DiscoveryLimits()):
-        sources = requested_sources(request)
+    def collect(self, request, task, scope, *, limits=DiscoveryLimits(), discovery_plan=None):
+        sources = requested_sources(request) if discovery_plan is None else []
         task_terms = ' '.join(word for word in re.findall(r'[a-z0-9]+', task.casefold())
                               if word not in {'a','an','and','the','to','for','of','in','on','with','our','we','let','viewers','can','use','it','this'})
         started = self.timer()
@@ -63,7 +63,7 @@ class VideoDiscovery:
             try:
                 value = self.metadata.fetch(resource, parameters, timeout=remaining)
                 if (not isinstance(value, dict) or not isinstance(value.get('items'), list)
-                        or len(value['items']) > 50 or any(not isinstance(row, dict) for row in value['items'])
+                        or len(value['items']) > (parameters['maxResults'] if resource=='search' else 50) or any(not isinstance(row, dict) for row in value['items'])
                         or ('nextPageToken' in value and (not isinstance(value['nextPageToken'], str) or len(value['nextPageToken']) > 500))):
                     raise MetadataUnavailable('invalid_response')
                 if self.timer() - started >= limits.seconds:
@@ -90,6 +90,17 @@ class VideoDiscovery:
             if reference not in origins[video]:
                 origins[video].append(reference)
 
+        if discovery_plan is not None:
+            parameters=dict(part='snippet',type='video',order='relevance',q=discovery_plan['query'],maxResults=discovery_plan['max_results'])
+            if discovery_plan['country']:parameters['regionCode']=discovery_plan['country']
+            if discovery_plan['language']:parameters['relevanceLanguage']=discovery_plan['language']
+            found=fetch('search',parameters,'Search: '+discovery_plan['query'])
+            if found:
+                for row in found.value['items']:
+                    ident=row.get('id',{})
+                    add_video(ident.get('videoId') if isinstance(ident,dict) else None,'Search: '+discovery_plan['query'])
+                if not found.value['items']:omit('Search: '+discovery_plan['query'],'no_search_results')
+                if found.value.get('nextPageToken'):omit('Search: '+discovery_plan['query'],'search_page_limit')
         for source in sources:
             kind, ident = source['kind'], source['id']
             if kind == 'video':
@@ -181,8 +192,9 @@ class VideoDiscovery:
         else:
             order = {video:index for index,video in enumerate(origins)}
             candidates.sort(key=lambda row: order[row['video_id']])
-        partial = any(row['status'] not in {'empty_channel', 'no_description_overlap'} for row in excluded)
+        partial = any(row['status'] not in {'empty_channel', 'no_description_overlap','no_search_results'} for row in excluded)
         return {'schema': 'video-shortlist/v1', 'source': self.metadata.source_kind,
+                **({'discovery_plan':discovery_plan} if discovery_plan is not None else {}),
                 'source_reference': self.metadata.source_reference, 'inputs': sources,
                 'candidates': candidates, 'excluded': excluded, 'coverage': 'partial' if partial else 'complete_for_bounded_inputs',
                 'limits': vars(limits), 'usage': stats, 'fetched_at': self.clock(), 'metadata_times': times,

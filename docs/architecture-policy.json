@@ -179,6 +179,8 @@
     "campaign_agent/application/live_shortlists.py": "application",
     "campaign_agent/bootstrap/live_metadata.py": "bootstrap",
     "campaign_agent/domain/metadata_authorization.py": "domain",
-    "campaign_agent/ports/live_metadata.py": "port"
+    "campaign_agent/ports/live_metadata.py": "port",
+    "campaign_agent/domain/discovery_plans.py": "domain",
+    "campaign_agent/domain/plain_text.py": "domain"
   }
 }

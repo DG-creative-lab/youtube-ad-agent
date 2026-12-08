@@ -270,6 +270,13 @@ at most one hour in memory; saved references support explicit refresh/forget and
 show unavailable metadata after expiry/restart. The keyless authored example
 remains the default. This path does not use `--live-youtube` search mode.
 
+The [Stage 2 completion](docs/stage-two-completion.md) also supports
+`Find videos for this brief` without seed links. Add explicit brief directives such
+as `Country: GB; Language: en`, or edit the query/scope in Discovery settings.
+Live search requires v2 private metadata configuration with `max_searches_24h` and
+an explicitly initialized/upgraded quota ledger. The query starts as a labelled,
+editable task-based baseline; provider search order is not a verified task-fit score.
+
 Without a frontend build, this opens standalone placement review. **New request** and **Campaign** appear after installing the planner dependencies and running `pnpm --dir web/planner build`; reopen the placement page after building. Search results and imported proposals stay on the current page. Leaving or reloading warns while that session work or unsaved selections remain, including after selected placements have been saved.
 
 **Save to campaign** records both placement groups against the local seed brief. Reopen the workspace to load the latest saved revision. If another tab saves first, review the merged draft and choose how to resolve overlapping edits before saving again. The placement and request limits apply across both groups.

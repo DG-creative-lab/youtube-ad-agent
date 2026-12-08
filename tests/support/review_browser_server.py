@@ -98,6 +98,9 @@ with TemporaryDirectory(prefix='campaign-review-browser-') as temp:
                         campaign=parse_qs(urlsplit(self.path).query)['campaign'][0]
                         root=Path(temp)/f'metadata-{server.sequence}';root.mkdir()
                         server.metadata_fixture=LiveMetadataFixture(root,drafts,[campaign],lambda:time()+server.metadata_offset)
+                        if parse_qs(urlsplit(self.path).query).get('search')==['1']:
+                            server.metadata_fixture.config.update(schema='youtube-metadata-access/v2',max_searches_24h=2)
+                            server.metadata_fixture.write()
                         select_store(False)
                     elif self.path=='/__test/restart-metadata':select_store(False)
                     elif self.path=='/__test/refresh-metadata':server.metadata_fixture.title='API_REFRESHED_TITLE'

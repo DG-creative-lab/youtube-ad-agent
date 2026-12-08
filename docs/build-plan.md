@@ -2,6 +2,16 @@
 
 ## Stage 2 sourced shortlist · #154
 
+PR #161 was human-merged at `bf4ab29c38f1951474d0fd753eabfcd10f4da457`.
+The [completion increment](stage-two-completion.md) adds brief-led search without
+seed links: an editable query baseline from the saved task, explicit country/language
+scope, one bounded search page and hydrated metadata. Search requires v2 private
+configuration and its own durable rolling allowance. V1 supplied-source commands,
+the keyless example, immutable API references and approval gates remain intact.
+Query planning is labelled separately from provider relevance order and scene fit.
+Real qualification uses a separately authorized project and bounded read allowance;
+authored tests alone never establish real access or suitability.
+
 Stage 1 PR #159 was human-merged at `30523dedc3e571aaa1a88f074f81716d686bd8c2`.
 The [first shortlist increment](sourced-video-shortlist.md) reuses the saved brief
 and native versioned preparation artifacts. Ask `Shortlist these sources:` with

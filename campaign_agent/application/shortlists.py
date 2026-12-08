@@ -8,6 +8,7 @@ from campaign_agent.domain.briefs import SCHEMA, request_text
 from campaign_agent.domain.errors import PackageConflict
 from campaign_agent.domain.fingerprints import package_fingerprint
 from campaign_agent.ports.live_metadata import MetadataAccessError
+from campaign_agent.domain.discovery_plans import plan as discovery_plan, request_options
 
 
 class CampaignShortlists:
@@ -40,13 +41,13 @@ class CampaignShortlists:
     def command(self, command):
         fields = {'request', 'operation_id', 'revision', 'store_id'}
         live_fields = fields | {'source','metadata_authorization','refresh'}
-        if (not isinstance(command, dict) or set(command) not in (fields,live_fields)
+        if (not isinstance(command, dict) or set(command) not in (fields,live_fields,fields|{'discovery'},live_fields|{'discovery'})
                 or type(command['revision']) is not int or command['revision'] < 1
                 or not isinstance(command['store_id'], str)
                 or not isinstance(command['operation_id'], str) or not re.fullmatch('[0-9a-f]{32}', command['operation_id'])):
             raise ValueError('Supply the exact shortlist request and current campaign/store references.')
         request_text(command['request'])
-        live = set(command) == live_fields
+        live = 'source' in command
         if live and (command['source'] != 'youtube_api' or type(command['refresh']) is not bool
                 or not isinstance(command['metadata_authorization'], str) or not re.fullmatch('[0-9a-f]{64}', command['metadata_authorization'])):
             raise ValueError('Bind this read to the visible metadata configuration and source.')
@@ -62,6 +63,7 @@ class CampaignShortlists:
             if current['revision'] != command['revision']:
                 raise PackageConflict('The campaign changed. Reopen the brief before preparing a shortlist.')
         lookup = None
+        plan=discovery_plan(current['brief'],request_options(command['request'],command['discovery'])) if 'discovery' in command else None
         if live:
             if self.live is None:
                 raise MetadataAccessError('configuration_unavailable')
@@ -71,15 +73,16 @@ class CampaignShortlists:
                     self._sources(latest)
                     if package_fingerprint(latest) != package_fingerprint(current):
                         raise PackageConflict('The campaign changed during discovery. Prepare again from its latest revision.')
-            result,lookup = self.live.prepare(command,self.drafts.campaign_id,current['brief']['task'],check)
+            result,lookup = self.live.prepare(command,self.drafts.campaign_id,current['brief']['task'],check,discovery_plan=plan)
         else:
-            result = self.discovery.collect(command['request'], current['brief']['task'], command['store_id'])
+            result = self.discovery.collect(command['request'], current['brief']['task'], command['store_id'],discovery_plan=plan)
             if result['source'] != 'authored_fixture' or any(x['source'] != 'authored_fixture' for x in result['candidates']):
                 raise PermissionError('This source is unavailable for permanent shortlist artifacts.')
         artifact = {'id': command['operation_id'], 'kind': 'video_shortlist', 'title': 'Sourced video shortlist',
             'status': 'current', 'input_hash': digest, 'request': command['request'],
             'brief_revision': current['brief']['revision'], 'brief_fingerprint': package_fingerprint(current['brief']),
             'result': result}
+        if plan is not None:artifact.update(discovery_plan=plan,discovery_options=command['discovery'])
         with self.drafts._storage.write() as unit:
             latest = self._current(unit.drafts, command)
             original = self._replay(latest, command['operation_id'], digest)

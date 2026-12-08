@@ -1,5 +1,9 @@
 # Live shortlist metadata · Stage 2 continuation
 
+This records the supplied-source increment merged in PR #161. The subsequent
+[Stage 2 completion contract](stage-two-completion.md) adds brief-led bounded search
+with v2 authorization and a separate search allowance. V1 keeps its original scope.
+
 Owner: #154. Base: PR #160 human-merged at
 `fc4b81f9ed8ed8b9ac0fdf9c8291dfc589871634`.
 

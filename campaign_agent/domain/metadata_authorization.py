@@ -6,7 +6,7 @@ class MetadataAccessError(RuntimeError):
     def __init__(self, code):
         self.code = code if code in {'configuration_unavailable','authorization_changed','authorization_expired',
             'campaign_not_authorized','quota_unavailable','quota_exhausted','operation_conflict',
-            'operation_running','recovery_unavailable','metadata_forgotten','metadata_expired'} else 'configuration_unavailable'
+            'operation_running','recovery_unavailable','metadata_forgotten','metadata_expired','search_not_authorized'} else 'configuration_unavailable'
         super().__init__(self.code)
 
 SCHEMA = 'youtube-metadata-access/v1'
@@ -15,7 +15,10 @@ FIELDS = {'schema','project_reference','source_store_id','campaign_ids','issued_
 
 
 def configuration(value):
-    if not isinstance(value, dict) or set(value) != FIELDS or value['schema'] != SCHEMA:
+    if not isinstance(value, dict) or not (set(value)==FIELDS and value['schema']==SCHEMA or
+            set(value)==FIELDS|{'max_searches_24h'} and value['schema']=='youtube-metadata-access/v2'):
+        raise MetadataAccessError('configuration_unavailable')
+    if 'max_searches_24h' in value and (type(value['max_searches_24h']) is not int or not 0<=value['max_searches_24h']<=20):
         raise MetadataAccessError('configuration_unavailable')
     if (not isinstance(value['project_reference'], str) or not re.fullmatch('[a-z][a-z0-9-]{5,62}', value['project_reference'])
             or not isinstance(value['source_store_id'], str) or not re.fullmatch('[0-9a-f]{64}', value['source_store_id'])
