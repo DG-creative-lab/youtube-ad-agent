@@ -1,5 +1,9 @@
 """Frozen corpus and real command rehearsal never self-certify model quality."""
 from copy import deepcopy
+from contextlib import redirect_stdout
+from io import StringIO
+import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -10,6 +14,24 @@ from tests.support.brief_provider import BriefProvider
 
 
 class SceneEvaluationTests(unittest.TestCase):
+    def test_top_level_rehearsal_completes_all_heldout_cases_for_both_supported_models(self):
+        (evaluation.ROOT/'.local').mkdir(exist_ok=True)
+        executable_path=os.environ.get('PATH',os.defpath)
+        for model in ('google/gemini-2.5-flash','openai/gpt-4.1-mini'):
+            with self.subTest(model=model), TemporaryDirectory(dir=evaluation.ROOT/'.local') as folder:
+                output=Path(folder)/'run'
+                with evaluation.offline_guard() as attempts, patch.dict(os.environ,{'PATH':executable_path}), redirect_stdout(StringIO()):
+                    code=evaluation.main(['rehearse','--model',model,'--output-dir',str(output)])
+                report=json.loads((output/'report.json').read_text())
+                self.assertEqual(code,0,[(r['case_id'],r['error_code']) for r in report['trials']])
+                self.assertEqual(report['status'],'workflow_complete_quality_pending')
+                self.assertEqual([r['case_id'] for r in report['trials']],['SCN-003','SCN-004','SCN-005','SCN-006'])
+                self.assertTrue(all(r['result'] and r['error_code'] is None for r in report['trials']))
+                self.assertTrue(all(r['selection']['model']==model for r in report['trials']))
+                self.assertEqual(report['summary']['actual_cost_usd'],'0')
+                self.assertEqual(report['summary']['winner'],'withheld')
+                self.assertFalse(any(attempts.values()))
+
     def test_plan_is_keyless_bounded_and_frozen_media_cannot_be_substituted(self):
         corpus=evaluation.load_corpus()
         self.assertEqual(evaluation.plan(corpus)['cases'],['SCN-003','SCN-004','SCN-005','SCN-006'])

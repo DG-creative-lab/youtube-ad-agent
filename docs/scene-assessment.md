@@ -18,6 +18,9 @@ is introduced. The first image routes are explicitly bounded; old text selection
 do not silently gain image-processing capability. Ineligible routes abstain before
 reservation. Handoff references are operator attestations unless another authority
 actually verifies them, and no export grants production or delivery approval.
+Unsaved production edits block preparation/download until saved or explicitly
+discarded. Failed-save recovery retains the local edits while hiding the editor
+until current source authority returns.
 
 Image admission is initially limited to `google/gemini-2.5-flash` and
 `openai/gpt-4.1-mini`, current image-input metadata, and token-only image pricing.

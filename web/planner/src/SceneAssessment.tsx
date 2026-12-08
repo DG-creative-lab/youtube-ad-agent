@@ -16,14 +16,18 @@ export function SceneAssessment({campaign,artifacts,candidate,busy,model,claims,
 }) {
   const id=useId();const video=useRef<HTMLVideoElement>(null);
   const heading=useRef<HTMLHeadingElement>(null);const attachmentEpoch=useRef(0);
-  const sources=artifacts.filter(a=>a.kind==='scene_evidence'&&(!candidate||a.shortlist_id===candidate.shortlist_id&&a.source?.video_id===candidate.video_id));
   const [chosen,setChosen]=useState('');
+  const sources=artifacts.filter(a=>a.kind==='scene_evidence'&&(!candidate||a.shortlist_id===candidate.shortlist_id&&(a.source?.video_id===candidate.video_id||a.id===chosen&&a.availability!=='available')));
   const source=sources.find(s=>s.id===(chosen||sources.at(-1)?.id));
   const assessment=artifacts.filter(a=>a.kind==='scene_assessment'&&a.evidence_id===source?.id).at(-1);
   const inspection=artifacts.filter(a=>a.kind==='scene_inspection'&&a.evidence_id===source?.id&&a.status==='current'&&a.availability==='available').at(-1);
   const reviewed=artifacts.filter(a=>a.kind==='scene_review'&&a.assessment_id===assessment?.id&&a.status==='current').at(-1);
+  const reviewRecord=artifacts.filter(a=>a.kind==='scene_review'&&a.assessment_id===assessment?.id).at(-1);
   const handoff=artifacts.filter(a=>a.kind==='creative_handoff'&&a.assessment_id===assessment?.id&&a.status==='current').at(-1);
-  const specification=artifacts.filter(a=>a.kind==='creative_spec'&&a.review_id===reviewed?.id).at(-1);
+  const specification=artifacts.filter(a=>a.kind==='creative_spec'&&a.review_id===reviewRecord?.id).at(-1);
+  const productionKey=JSON.stringify([reviewRecord?.id,specification?.id]);
+  const [productionChanges,setProductionChanges]=useState<{key:string;dirty:boolean}|null>(null);
+  const productionDirty=productionChanges?.key===productionKey&&productionChanges.dirty;
   const [frames,setFrames]=useState<{id:string;at_ms:number;image_url:string}[]>([]);
   const [media,setMedia]=useState('');const [captions,setCaptions]=useState('');const [previewed,setPreviewed]=useState(false);
   const [title,setTitle]=useState('');const [reference,setReference]=useState('');const [basis,setBasis]=useState('owned');
@@ -36,6 +40,7 @@ export function SceneAssessment({campaign,artifacts,candidate,busy,model,claims,
   const specificationLive=specification?.specification?.asset_refs.every(a=>a.expires_at==null||a.expires_at*1000>now)??true;
   const [cueStart,setCueStart]=useState('');const [cueEnd,setCueEnd]=useState('');
   const [claimIndices,setClaimIndices]=useState<number[]>([]);
+  useEffect(()=>{if(!chosen&&source)setChosen(source.id);},[chosen,source?.id]);
   useEffect(()=>{attachmentEpoch.current++;heading.current?.focus();return ()=>{attachmentEpoch.current++;};},[candidate?.shortlist_id,candidate?.video_id]);
   useEffect(()=>{setPreviewed(false);setClaimIndices([]);},[source?.id,assessment?.id]);
   useEffect(()=>{const times=[source?.source?.rights.expires_at,...(specification?.specification?.asset_refs.map(a=>a.expires_at)??[])];
@@ -159,12 +164,14 @@ export function SceneAssessment({campaign,artifacts,candidate,busy,model,claims,
       </>}
     </article>}
     {reviewed&&<p role="status">Current review: {reviewed.decision==='select'?'selected for creative preparation':'rejected'}.</p>}
-    {reviewed?.decision==='select'&&available&&<SceneProduction key={specification?.id??reviewed.id} reviewId={reviewed.id} saved={specification?.specification} busy={disabled} onCommand={onCommand} onError={onError} />}
+    {/* Keep unsaved local fields through a denied-command refresh, hidden until current authority returns. */}
+    {reviewRecord?.decision==='select'&&<div hidden={!available||reviewed?.id!==reviewRecord.id}><SceneProduction key={productionKey} reviewId={reviewRecord.id} saved={specification?.specification} busy={disabled||!available||reviewed?.id!==reviewRecord.id} dirty={Boolean(productionDirty)} onDirtyChange={dirty=>setProductionChanges({key:productionKey,dirty})} onCommand={onCommand} onError={onError} /></div>}
+    {productionDirty&&available&&reviewed?.decision==='select'&&<p role="status">Save or discard unsaved production references before preparing or downloading a handoff.</p>}
     {!specificationLive&&<p role="status">An asset reference has expired. Update production references before exporting.</p>}
-    {reviewed?.decision==='select'&&available&&<button disabled={disabled||!source?.source?.rights.handoff||!specificationLive} onClick={()=>onCommand({action:'export',review_id:reviewed.id})}>Prepare reviewed creative handoff</button>}
+    {reviewed?.decision==='select'&&available&&<button disabled={disabled||Boolean(productionDirty)||!source?.source?.rights.handoff||!specificationLive} onClick={()=>{if(!productionDirty)onCommand({action:'export',review_id:reviewed.id});}}>Prepare reviewed creative handoff</button>}
     {handoff?.handoff&&handoff.availability==='available'&&available&&specificationLive&&<article aria-label="Reviewed creative handoff"><h3>Reviewed creative handoff</h3>
       <p>{String(handoff.handoff.product_task)}</p><p>Unapproved production brief. Live product generation, package approval and delivery remain separate.</p>
       <details><summary>Inspect production and test details</summary><pre>{JSON.stringify(handoff.handoff,null,2)}</pre></details>
-      <button disabled={disabled} onClick={()=>onCommand({action:'export',review_id:reviewed!.id},true)}>Download creative brief</button></article>}
+      <button disabled={disabled||Boolean(productionDirty)} onClick={()=>{if(!productionDirty)onCommand({action:'export',review_id:reviewed!.id},true);}}>Download creative brief</button></article>}
   </section>;
 }
