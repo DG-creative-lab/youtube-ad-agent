@@ -215,12 +215,12 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     setPending(command);void execute(command);
   }
 
-  function sceneCommand(fields:Record<string,unknown>, download=false) {
+  function sceneCommand(fields:Record<string,unknown>, download=false, preserveText=true) {
     if(!view||!campaign||pending||busy)return;
     try {
       const body={...fields,operation_id:crypto.randomUUID().replaceAll('-',''),store_id:view.store_id,revision:view.draft.revision};
       openrouter.assertSafe(body);session?.assertSafe(body);serializeIntakeCommand(body);
-      const command:Pending={sourceStore,campaign,kind:'scene',preserveText:true,body,download};
+      const command:Pending={sourceStore,campaign,kind:'scene',preserveText,body,download};
       // Only a locator survives reload. Media and transcript remain transient.
       const locator={...command,body:{action:'recover',operation_id:body.operation_id,store_id:body.store_id,revision:body.revision}};
       sessionStorage.setItem(pendingKey,serializeIntakeCommand(locator));setPending(locator);
@@ -228,7 +228,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     } catch(failure){setError(failure instanceof Error?failure.message:'Could not prepare the scene command.');}
   }
 
-  function sceneModel(evidenceId:string) {
+  function sceneModel(evidenceId:string, preserveText=true) {
     if(!view||!campaign||pending||busy)return;
     try {
       const selected=session?.snapshot().selection;
@@ -239,7 +239,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
         model:selected.model,provider_selection_id:selected.selection_id,
         ...((freshConversation||view.conversation?.id)&&{conversation_id:freshConversation??view.conversation!.id}),
         ...(freshConversation&&freshNonce&&{conversation_nonce:freshNonce})};
-      retain({sourceStore,campaign,body,provider:true});setSceneOpen(true);
+      retain({sourceStore,campaign,body,provider:true,preserveText});setSceneOpen(true);
     }catch(failure){setError(failure instanceof Error?failure.message:'Could not prepare model assessment.');}
   }
 
@@ -288,7 +288,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
       if(campaign&&/^assess (?:this )?scene[.!?]*$/i.test(text.trim())){
         const source=view?.draft.preparation_drafts.filter(x=>'kind' in x&&x.kind==='scene_evidence').at(-1);
         if(!source)throw new Error('Choose a shortlist candidate and attach permitted scene evidence first.');
-        if(view?.model==='provider')sceneModel(source.id);else sceneCommand({action:'assess',evidence_id:source.id});
+        if(view?.model==='provider')sceneModel(source.id,false);else sceneCommand({action:'assess',evidence_id:source.id},false,false);
         return;
       }
       if (campaign && /^forget(?: this campaign's)? live metadata[.!?]*$/i.test(text.trim())) {forgetMetadata();return;}

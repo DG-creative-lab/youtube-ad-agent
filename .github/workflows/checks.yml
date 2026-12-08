@@ -39,6 +39,11 @@ jobs:
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("architecture:",d["status"],"reviewed debt:",d["active_debt"],"report:",sys.argv[1])' "$architecture_report"
       - run: python3 -m venv .venv
       - run: .venv/bin/python -m pip install -r requirements-test.txt
+      - name: Install scene media verifier
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ffmpeg
+          ffprobe -version
       - run: .venv/bin/python -m unittest discover -s tests -v
       - name: Evaluate deterministic demo release gate
         id: demo-evals
@@ -88,6 +93,9 @@ jobs:
         run: |
           python3 -m venv .venv
           .venv/bin/python -m pip install -r requirements-test.txt
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ffmpeg
+          ffprobe -version
           pnpm --dir web/planner exec playwright install --with-deps chromium
       - name: Check campaign review and original command recovery in Chromium
         run: pnpm --dir web/planner test:browser

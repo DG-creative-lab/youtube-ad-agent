@@ -33,7 +33,7 @@ async function preview(page:any){
 test.beforeEach(async({page,request})=>{await request.post('/__test/reset',{headers});await page.goto('/brief#operator=authored-browser-operator');});
 test('saved shortlist → original scene → reject/select → download → reopen and stale correction',async({page,request},info)=>{
   await create(page);await original(page);
-  await page.getByRole('button',{name:'Prepare keyless scene assessment',exact:true}).click();
+  await send(page,'Assess scene.');
   await expect(page.getByRole('article',{name:'Saved scene assessment'})).toContainText('authored example');
   await page.getByRole('button',{name:'Reject this moment',exact:true}).click();
   await expect(page.getByText('Current review: rejected.',{exact:true})).toBeVisible();
@@ -139,6 +139,11 @@ test('campaign-scoped model scene assessment recovers a lost response without an
   await expect(page.getByRole('article',{name:'Saved scene assessment'})).toContainText('model proposal');
   expect((await state(request)).provider_calls).toBe(before.provider_calls+1);
   await preview(page);
+  await page.getByLabel('Refine this campaign',{exact:true}).fill('An unsent follow-up to keep.');
+  await page.getByRole('button',{name:'Assess with campaign model',exact:true}).click();
+  await expect.poll(async()=>(await state(request)).provider_calls).toBe(before.provider_calls+2);
+  await expect(page.getByRole('button',{name:'Assess with campaign model',exact:true})).toBeEnabled();
+  await expect(page.getByLabel('Refine this campaign',{exact:true})).toHaveValue('An unsent follow-up to keep.');
 });
 
 test('download checks current server state after a source is withdrawn elsewhere',async({page,request})=>{
