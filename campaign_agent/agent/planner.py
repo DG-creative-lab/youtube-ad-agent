@@ -261,7 +261,9 @@ class PlacementAgent:
     def resume(self, run_id, max_steps=1):
         self.owner.require("youtube:agent.run")
         for _ in range(max_steps):
-            with closing(sqlite3.connect(self.path)) as db, db:
+            # Scene input validation can read private files. Match source writers'
+            # file-before-SQLite order, then release both before model inference.
+            with (self.owner.scenes.store.guard() if hasattr(self.owner, 'scenes') else nullcontext()), closing(sqlite3.connect(self.path)) as db, db:
                 db.execute('BEGIN IMMEDIATE')
                 _, status = self.owner._owned_run(db, run_id)
                 self.owner.require("youtube:campaign.read")

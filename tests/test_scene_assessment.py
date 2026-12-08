@@ -1,11 +1,14 @@
 """Scene source, model receipt, review and export authority through real commands."""
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from copy import deepcopy
 import io
 import json
 from pathlib import Path
+import sqlite3
 from tempfile import TemporaryDirectory
+from threading import Event
 import unittest
 from unittest.mock import Mock, patch
 from uuid import uuid4
@@ -290,3 +293,35 @@ class SceneTests(unittest.TestCase):
             self.assertEqual(runtime.planner.resume(run,max_steps=1)['status'],'needs_input')
         self.assertEqual(len(calls),1)
         self.assertFalse(any(x.get('kind')=='scene_assessment' for x in runtime.drafts.read()['preparation_drafts']))
+
+    def test_withdrawal_overlapping_scene_preflight_erases_source_without_lock_timeout(self):
+        source=self.example();runtime,_=self.app.runtime(self.campaign)
+        binding=runtime.scenes.pin(source,model=True)
+        other=LocalCampaignIntake(create_runtime(self.path,media_dir=DEMO_MEDIA_DIR))
+        from campaign_agent.adapters.openrouter_reviews import OpenRouterBriefPlanner
+        from campaign_agent.agent.brief_models import brief_request_body
+        transport=Mock(side_effect=AssertionError('Withdrawn evidence must not reach inference.'))
+        remote=OpenRouterBriefPlanner(('example/scene:free',),request_body=lambda c,h,s:brief_request_body(c,h,s,scene_loader=runtime.scenes.model_evidence),transport=transport)
+        remote.scene_service=runtime.scenes;runtime.planner.remote=remote
+        attempted=Event();guard=runtime.scenes.store.guard;connect=sqlite3.connect
+        @contextmanager
+        def waiting_guard():
+            attempted.set()
+            with guard():yield
+        def bounded_connect(*args,**kwargs):
+            return connect(*args,**{**kwargs,'timeout':0.25})
+        pool=self.enterContext(ThreadPoolExecutor(max_workers=1))
+        with patch.dict('os.environ',{'OPENROUTER_API_KEY':'authored-test-key'}):
+            run=runtime.planner.start('Assess the supplied scene.','example/scene:free',uuid4().hex,uuid4().hex,uuid4().hex,
+                draft_permission='brief',scene_binding=binding,expected_revision=self.view['draft']['revision'])
+            with other.scene_store.guard(),patch.object(runtime.scenes.store,'guard',waiting_guard):
+                future=pool.submit(runtime.planner.resume,run,max_steps=1)
+                self.assertTrue(attempted.wait(timeout=2),'Scene preflight never reached its source guard.')
+                # The source writer owns the file lock before requesting SQLite.
+                # A shorter real SQLite wait bounds the broken lock inversion.
+                with patch('sqlite3.connect',bounded_connect):
+                    withdrawn=other.scene(self.campaign,dict(action='forget',evidence_id=source,**self.common()))
+            with self.assertRaises(PackageConflict):future.result(timeout=2)
+        transport.assert_not_called()
+        self.assertFalse(any(x.get('kind')=='scene_assessment' for x in withdrawn['draft']['preparation_drafts']))
+        with self.assertRaises(LookupError):other.scene_store.media(runtime.scenes.scope(),source)
