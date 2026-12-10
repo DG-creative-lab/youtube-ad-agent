@@ -114,6 +114,7 @@ class YoutubeURLTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT COUNT(*) FROM provider_selections').fetchone()[0],0)
             self.assertEqual(db.execute('SELECT COUNT(*) FROM inference_ledger').fetchone()[0],0)
         selection=self.selection()
+        self.assertEqual(selection['prices']['prompt'],'0.00000075')
         self.assertEqual(selection['prices']['input_cache_write'],'0.000000041666666667')
         self.assertEqual(Decimal(selection['prices']['discount']),Decimal('0.5'))
         command,_=self.scan(source,selection)
@@ -126,6 +127,10 @@ class YoutubeURLTests(unittest.TestCase):
 
     def test_precise_endpoint_rates_round_up_and_raw_price_drift_is_not_hidden(self):
         endpoint=deepcopy(self.provider.metadata.endpoint)
+        legacy=endpoint|{'pricing':{'prompt':'0','completion':'0','discount':0}}
+        selected=select_video_endpoint(MODEL,[legacy],100)
+        self.assertEqual(selected['prices'],{'prompt':'0','completion':'0','discount':'0'})
+        self.assertEqual(select_video_endpoint(MODEL,[legacy],100,previous=selected),selected)
         for raw in ('0.0000000416666666666667','0.000000041666666666666667',
                     '0.000000041666666667','0.0000000000000000001'):
             with self.subTest(raw=raw):

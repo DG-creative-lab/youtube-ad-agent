@@ -21,7 +21,9 @@ def endpoint_price(value, *, discount=False):
         amount=Decimal(value)
         if discount and amount>1:
             raise ProviderError('route_unqualified')
-        rounded=amount.quantize(Decimal('0.000000000000000001'),rounding=ROUND_CEILING)
+        # Preserve existing admitted settings when the old grammar already fits.
+        rounded=(amount if amount.as_tuple().exponent>=-18 else
+                 amount.quantize(Decimal('0.000000000000000001'),rounding=ROUND_CEILING))
     # Billable fields remain decimal strings. Discount is validated metadata;
     # maximum_cost deliberately gives it no credit in the full-context reserve.
     return decimal_text(price(decimal_text(rounded)))
