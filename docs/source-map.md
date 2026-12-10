@@ -1,5 +1,13 @@
 # Source-code map
 
+[Scene-provider qualification](scene-provider-qualification.md) is a separate
+developer checkpoint in `scripts/qualify_scene_providers.py`, tested by
+`test_scene_provider_qualification.py`. It reuses the frozen corpus and private
+frame decoder, samples the whole owned source without supplying authored scene
+windows, and supports a bounded direct OpenAI probe. The existing app never imports
+it. Gemini video route/accounting and production provider selection remain separate
+qualification/adoption work; neither is delivered by a passing rehearsal.
+
 [Scene assessment](scene-assessment.md) uses `application/scenes.py` for shared scoped
 attachment/assessment/review/handoff commands and `domain/scenes.py` for exact source
 and judgment contracts. `ports/scene_evidence.py` separates the erasable payload from

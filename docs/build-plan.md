@@ -1,5 +1,15 @@
 # Campaign agent build plan
 
+## Scene-provider qualification checkpoint · #155
+
+PR #164 is human-merged at `695910dcf8817741974633427ef596e1bebbc09f`.
+The [next bounded checkpoint](scene-provider-qualification.md) investigates direct
+OpenAI frame analysis and Gemini/OpenRouter video capabilities before adopting a
+new browser provider path. Owned whole-source frame sampling and strict proposed
+timestamps are distinct from manual supplied windows. Offline rehearsal, real
+model output and independent quality remain separate evidence. No API-metadata
+scoring, production provider switch, scheduler or new runtime is introduced.
+
 ## Stage 3 completion candidate · #155
 
 PR #163 was human-merged at `9a92144c2e963f8af9835db67b55c5277e38ddb0`.
