@@ -31,6 +31,48 @@ function rig(handler) {
   return {session,storage,calls};
 }
 const connect = async session => {const input={value:sentinel}; const pending=session.connect(input); assert.equal(input.value,''); await pending;};
+test('server handle transport consumes the key once and restores scoped account metadata after reload',async()=>{
+  const storage=new MemoryStorage(),calls=[],handle='e'.repeat(64);
+  const connected=connectResult();
+  let selected=null;
+  const wire=async(path,init)=>{
+    calls.push({path,...init});const body=init.body&&JSON.parse(init.body);
+    if(path.endsWith('/connect'))return result({...connected,credential_transport:'handle-v1',credential_handle:handle});
+    if(path.endsWith('/status'))return result({...connected,selection:selected});
+    if(path.endsWith('/select')){selected=selection(body);return result(selected);}
+    return result(path.endsWith('/models')?modelRows():{disconnected:true});
+  };
+  const first=new OpenRouterSession(storage,wire);first.bindScope('authored-scope');await connect(first);
+  await first.models('fixture');await first.select('fixture/model',revision,'0.25');
+  assert.throws(()=>first.assertSafe({handle}),/account field/);
+  assert.equal(calls[0].headers['X-OpenRouter-Key'],sentinel);
+  for(const call of calls.slice(1)){assert.equal(call.headers['X-OpenRouter-Key'],undefined);assert.equal(call.headers['X-OpenRouter-Handle'],handle);}
+  first.clear();const reloaded=new OpenRouterSession(storage,wire);reloaded.bindScope('authored-scope');await reloaded.restore();
+  assert.equal(reloaded.snapshot().state,'connected');assert.equal(reloaded.canUse(selected),true);
+  assert.equal(calls.at(-1).path,'/api/openrouter/status');assert.equal(calls.at(-1).headers['X-OpenRouter-Key'],undefined);
+  assert.equal(JSON.stringify([...storage.values]).includes(sentinel),false);
+  await reloaded.disconnect();assert.equal(storage.getItem('campaign-openrouter:server_credential'),null);
+});
+test('scope substitution and expired or unavailable server handles never resend a key',async()=>{
+  for(const scenario of ['scope','expired','restarted','outage']){
+    const storage=new MemoryStorage(),handle='f'.repeat(64),calls=[];
+    let phase='connect';const wire=async(path,init)=>{
+      calls.push({path,...init});
+      if(phase==='connect')return result({...connectResult(),credential_transport:'handle-v1',credential_handle:handle});
+      return new Response(JSON.stringify({code:scenario==='outage'?'authority_unavailable':'waiting_for_credentials'}),{status:scenario==='outage'?503:409});
+    };
+    const first=new OpenRouterSession(storage,wire);first.bindScope('first');await connect(first);first.clear();phase='restore';
+    if(scenario==='expired'){const stored=JSON.parse(storage.getItem('campaign-openrouter:server_credential'));stored.expiresAt=Date.now()/1000-1;storage.setItem('campaign-openrouter:server_credential',JSON.stringify(stored));}
+    const restored=new OpenRouterSession(storage,wire);restored.bindScope(scenario==='scope'?'other':'first');
+    const before=calls.length;
+    if(scenario==='scope'||scenario==='expired'){await restored.restore();assert.equal(calls.length,before);}
+    else await assert.rejects(restored.restore());
+    assert.equal(restored.canUse({connection_id:connection}),false);
+    assert.equal(calls.filter(c=>c.headers['X-OpenRouter-Key']).length,1);
+    assert.equal(restored.hasServerConnection(),scenario==='outage');
+    restored.logout();
+  }
+});
 test('independent campaign namespaces retain no key and cannot overwrite another connection metadata',async()=>{
   const storage=new MemoryStorage();
   const wire=async()=>result(connectResult());

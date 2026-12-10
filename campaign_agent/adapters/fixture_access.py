@@ -50,7 +50,7 @@ class AuthoredProviderMetadata:
 
     def endpoints(self, credential, model):
         self.requests.append('endpoints')
-        return [self.endpoint] if model=='fixture/tool-model' else []
+        return [self.endpoint] if model==self.endpoint['model_id'] else []
 
 
 class _AuthoritySet(set):

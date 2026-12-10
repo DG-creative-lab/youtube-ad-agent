@@ -2,8 +2,10 @@
 import io
 import json
 import re
+from dataclasses import replace
 
 from campaign_agent.adapters.fixture_access import AuthoredProviderMetadata
+from campaign_agent.application.catalogue_policy import endpoint_fingerprint
 
 
 class BriefProvider:
@@ -11,17 +13,30 @@ class BriefProvider:
         self.metadata = AuthoredProviderMetadata()
         self.calls = []
 
+    def enable_vision(self):
+        model='google/gemini-2.5-flash'
+        self.metadata.rows[0].update(id=model,name='Authored vision model',architecture={'input_modalities':['text','image'],'output_modalities':['text']})
+        self.metadata.endpoint['model_id']=model
+        self.metadata.endpoints=lambda credential,selected:[self.metadata.endpoint] if selected==model else []
+        self.metadata.profiles=tuple(replace(p,model=model,endpoint_hash=endpoint_fingerprint(self.metadata.endpoint),
+            evidence='Authored image fixture; not real model qualification.') for p in self.metadata.profiles)
+
     def transport(self, request, *, timeout):
         body = json.loads(request.data)
         self.calls.append(body)
-        context = json.loads(body['messages'][1]['content'])
+        content=body['messages'][1]['content']
+        context = json.loads(content if isinstance(content,str) else next(p['text'] for p in content if p['type']=='text'))
         current = None
         for message in body['messages']:
             if message['role'] == 'tool':
                 result = json.loads(message['content'])
                 if 'brief' in result:
                     current = result['brief']
-        if context.get('contract') == 'scene-assessment/v1':
+        if context.get('contract') == 'scene-assessment/v2':
+            tool,arguments='save_scene_assessment',{'proposal':{'task_fit':'match','interruption':'proposed_break',
+                'currency':'unknown','reason':'task_demonstrated','cue_ids':[c['id'] for c in context['windows']],
+                'frame_ids':[f['id'] for f in context['frames']]}}
+        elif context.get('contract') == 'scene-assessment/v1':
             tool, arguments = 'save_scene_assessment', {'proposal': {
                 'task_fit':'match','interruption':'proposed_break','currency':'unknown','reason':'task_demonstrated','cue_ids':['task','break']}}
         elif current is None:

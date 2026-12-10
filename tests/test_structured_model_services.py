@@ -215,7 +215,7 @@ class StructuredModelTests(unittest.TestCase):
                 self.assertEqual(self.inference(fixture, run)[0], 'pending')
                 context = ProviderContext(runtime.operator.id, runtime.drafts.context, runtime.drafts.campaign_id,
                     'authored-session', time()+3600, {}, lambda: None)
-                providers = SimpleNamespace(path=fixture.path, clock=time)
+                providers = SimpleNamespace(path=fixture.path, clock=time, resolve_credential=lambda keys, ctx, handles: (None, ctx))
                 foreground = ForegroundInference(providers, context, runtime.drafts.access, [])
                 foreground.policy.refresh = Mock()
                 model.foreground_compatible = True

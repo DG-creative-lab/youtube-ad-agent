@@ -36,6 +36,7 @@ from campaign_agent.application.campaigns import BRIEF, POLICY, DEFAULT_DRAFT_PA
 from campaign_agent.ports.drafts import ApprovalAuthority
 from campaign_agent.application.contextual_ranking import ContextualRecommendations
 from campaign_agent.assets import AssetStore
+from campaign_agent.adapters.memory_credentials import MemoryProviderCredentials
 from campaign_agent.bootstrap.evidence import create_experiments, create_performance as create_performance
 from campaign_agent.campaign_setup import CampaignSetup
 from campaign_agent.creatives import EXAMPLES
@@ -240,6 +241,10 @@ def create_provider_sessions(path, *, initialize=True, **options) -> ProviderSes
     if initialize:
         migrate_path(path)
     return ProviderSessions(path, cache=CatalogueCache(), access_reader=SQLiteCampaignAccessReader, **options)
+
+
+def create_provider_credentials(*, clock):
+    return MemoryProviderCredentials(clock=clock)
 
 
 def create_viewer(path, examples=EXAMPLES, *, campaign_id='tts-sample', initialize=True):

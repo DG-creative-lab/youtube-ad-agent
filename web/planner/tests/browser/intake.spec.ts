@@ -195,6 +195,7 @@ async function reviewedProduct(request: any) {
 async function connectBrief(page: any, reconnect = false) {
   await page.locator('.intake-page').getByRole('button',{name:/^OpenRouter /}).click();
   const dialog = page.locator('.intake-page dialog');
+  if(reconnect && await dialog.getByText('Connected in this tab',{exact:true}).isVisible()){await dialog.getByRole('button',{name:'Close OpenRouter account',exact:true}).click();return;}
   await dialog.getByLabel(reconnect ? 'Original OpenRouter key' : 'OpenRouter key',{exact:true}).fill('fixture-openrouter-a-key-not-a-real-secret');
   await dialog.getByRole('button',{name:reconnect ? 'Reconnect original key' : 'Connect OpenRouter',exact:true}).click();
   if (!reconnect) await dialog.getByRole('button',{name:'Use Authored tool model',exact:true}).click();
@@ -323,11 +324,12 @@ for (const committedResponse of [true,false]) test('lost first response in a fre
     await expect(page.getByLabel('Saved conversations in this campaign',{exact:true})).toHaveValue(original.conversation.id);
   }
   await page.evaluate(value=>sessionStorage.setItem('campaign-intake:pending-v1',JSON.stringify(value)),pending);
+  const restored=page.waitForRequest(r=>r.url().endsWith('/openrouter/status') && r.method()==='POST');
   await page.reload();
   if (committedResponse) await expect(page.getByLabel('Saved conversations in this campaign',{exact:true})).toHaveValue(pending.body.conversation_id);
-  const reconnect = page.waitForRequest(r=>r.url().endsWith('/openrouter/connect') && r.method()==='POST');
   await connectBrief(page,true);
-  expect((await reconnect).postDataJSON().resume_connection_id).toBe(connection);
+  expect((await restored).postDataJSON().connection_id).toBe(connection);
+  expect((await restored).headers()['x-openrouter-key']).toBeUndefined();
   await page.getByRole('button',{name:'Recover original brief request',exact:true}).click();
   await expect(page).toHaveURL(new RegExp('conversation='+pending.body.conversation_id));
   await expect(page.getByRole('textbox')).toBeEnabled();

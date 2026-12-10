@@ -8,30 +8,33 @@ import sqlite3
 
 from .access import CommandAccess
 from .inference_ledger import InferenceLedger, actual_cost
-from .application.catalogue_policy import compatible_model, fingerprint
+from .application.catalogue_policy import compatible_model, fingerprint, scene_image_settings, scene_input_allowance
 from .ports.inference import ForegroundCredential, ProviderError
 
 class ForegroundInference:
-    def __init__(self,providers,context,access,key_values,*,completion_transport=None):
+    def __init__(self,providers,context,access,key_values,*,completion_transport=None,handle_values=()):
         self.providers,self.path,self.context,self.access=providers,providers.path,context,access
-        self.credential=ForegroundCredential.from_values(key_values,required=False)
-        self.policy = CommandAccess(self.path, context, access, read_scope=self._read_access)
+        self.credential,self.context=providers.resolve_credential(key_values,context,handle_values)
+        self.handle_credentials=tuple(ForegroundCredential(handle) for handle in handle_values)
+        self.policy = CommandAccess(self.path, self.context, access, read_scope=self._read_access)
         self.ledger=InferenceLedger(clock=providers.clock)
         self.run_id=None;self.runtime=None;self.settings_bound=None
         self.completion_transport=completion_transport
         self.guard_data(context.command.get('body',{}))
 
     def guard_data(self,value):
-        if self.credential is not None:
-            try: self.providers._safe(value,self.credential)
-            except ProviderError:
-                raise ProviderError('invalid_request') from None
+        try:
+            for secret in ((self.credential,) if self.credential is not None else ()) + self.handle_credentials:
+                self.providers._safe(value,secret)
+        except ProviderError:
+            raise ProviderError('invalid_request') from None
 
     def guard_receipt(self,value):
-        if self.credential is not None:
-            try: self.providers._safe(value,self.credential)
-            except ProviderError:
-                raise ProviderError('inference_outcome_unknown') from None
+        try:
+            for secret in ((self.credential,) if self.credential is not None else ()) + self.handle_credentials:
+                self.providers._safe(value,secret)
+        except ProviderError:
+            raise ProviderError('inference_outcome_unknown') from None
 
     def qualified_for_dispatch(self,settings):
         # Local-only original deadline fence. Historical receipt recovery does
@@ -56,6 +59,7 @@ class ForegroundInference:
 
     def close(self):
         self.credential=None
+        self.handle_credentials=()
         self.settings_bound = None
         if self.runtime is not None:
             self.runtime.drafts.access=self.access
@@ -143,6 +147,7 @@ class ForegroundInference:
         if raw is None or not compatible_model(raw,settings['profile']):
             self.providers.cache.invalidate(settings['connection_id']);raise ProviderError('route_unqualified')
         selected=self.providers.select_route(credential,settings['model'],settings['profile'],previous=settings)
+        selected=scene_image_settings(raw, selected, previous=settings)
         if any(settings.get(k)!=v for k,v in selected.items()):
             self.providers.cache.invalidate(settings['connection_id']);raise ProviderError('selection_stale')
         self.before_commit(settings)
@@ -151,7 +156,7 @@ class ForegroundInference:
         if self.run_id is None: raise ProviderError('invalid_request')
         # Preparation and exact full-wire bounds happen before any reservation.
         encoded=adapter.encode_request(settings,body)
-        if len(encoded)>settings['max_input_tokens']:
+        if scene_input_allowance(settings,body,len(encoded))>settings['max_input_tokens']:
             raise ProviderError('route_unqualified')
         request_hash=hashlib.sha256(encoded).hexdigest()
         with closing(sqlite3.connect(self.path)) as db:
@@ -168,7 +173,7 @@ class ForegroundInference:
                 raise ProviderError('inference_outcome_unknown')
         if self.completion_transport is None: raise ProviderError('route_unqualified')
         self.preflight(settings)
-        self.providers._safe(json.loads(encoded),self.credential)
+        self.guard_data(json.loads(encoded))
         n=self.context.native
         binding={'actor_id':self.context.actor_id,'client_id':n.scope.client_id,'brand_id':n.scope.brand_id,
                  'workspace_id':n.workspace_id,'installation_id':n.installation_id,'campaign_id':self.context.campaign_id,
@@ -195,10 +200,10 @@ class ForegroundInference:
         try:
             receipt=adapter._chat_wire(context,settings,encoded,self.credential)
             echoed=False
-            try: self.providers._safe(receipt,self.credential)
+            try: self.guard_receipt(receipt)
             except ProviderError:
                 safe={'message':None,'finish_reason':None,'inference':receipt.get('inference',{})}
-                self.providers._safe(safe,self.credential)
+                self.guard_receipt(safe)
                 receipt=safe;echoed=True
         except BaseException as error:
             with closing(sqlite3.connect(self.path)) as db,db: self.ledger.unknown(db,self.run_id,position)

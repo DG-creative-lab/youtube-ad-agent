@@ -196,7 +196,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
           // A denied refresh/download may reveal revoked source authority.
           // Hide cached private projections before attempting a fresh read.
           setView(previous=>previous?{...previous,draft:{...previous.draft,preparation_drafts:previous.draft.preparation_drafts.map(item=>{
-            if(!('kind' in item)||!['scene_evidence','scene_assessment','scene_review','creative_handoff'].includes(String(item.kind)))return item;
+            if(!('kind' in item)||!['scene_evidence','scene_inspection','scene_assessment','scene_review','creative_spec','creative_handoff'].includes(String(item.kind)))return item;
             const redacted={...item,status:'stale',availability:'unavailable'} as Record<string,unknown>;
             delete redacted.source;delete redacted.handoff;return redacted as typeof item;
           })}}:previous);
@@ -225,15 +225,17 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
       const locator={...command,body:{action:'recover',operation_id:body.operation_id,store_id:body.store_id,revision:body.revision}};
       sessionStorage.setItem(pendingKey,serializeIntakeCommand(locator));setPending(locator);
       setSceneOpen(true);void execute(command);
+      return body.operation_id;
     } catch(failure){setError(failure instanceof Error?failure.message:'Could not prepare the scene command.');}
   }
 
-  function sceneModel(evidenceId:string, preserveText=true) {
+  function sceneModel(evidenceId:string, preserveText=true, inspectionId?:string) {
     if(!view||!campaign||pending||busy)return;
     try {
       const selected=session?.snapshot().selection;
       if(!selected||!session?.canUse(selected))throw new Error('Reconnect this campaign and choose a qualified model before assessing the scene.');
       const body={request:'Assess this scene for verified opt-in product first use.',scene_id:evidenceId,
+        ...(inspectionId&&{scene_inspection_id:inspectionId}),
         operation_id:crypto.randomUUID().replaceAll('-',''),revision:view.draft.revision,
         after_message:view.conversation?.latest_message??0,store_id:view.store_id,
         model:selected.model,provider_selection_id:selected.selection_id,
@@ -288,7 +290,8 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
       if(campaign&&/^assess (?:this )?scene[.!?]*$/i.test(text.trim())){
         const source=view?.draft.preparation_drafts.filter(x=>'kind' in x&&x.kind==='scene_evidence').at(-1);
         if(!source)throw new Error('Choose a shortlist candidate and attach permitted scene evidence first.');
-        if(view?.model==='provider')sceneModel(source.id,false);else sceneCommand({action:'assess',evidence_id:source.id},false,false);
+        const inspected=view?.draft.preparation_drafts.filter(x=>'kind' in x&&x.kind==='scene_inspection'&&'evidence_id' in x&&x.evidence_id===source.id&&x.status==='current').at(-1);
+        if(view?.model==='provider')sceneModel(source.id,false,inspected?.id);else sceneCommand({action:'assess',evidence_id:source.id},false,false);
         return;
       }
       if (campaign && /^forget(?: this campaign's)? live metadata[.!?]*$/i.test(text.trim())) {forgetMetadata();return;}
@@ -366,8 +369,8 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
         onForget={() => forgetMetadata(true)}
         onScene={videoId=>{setSceneCandidate({shortlist_id:shortlists.at(-1)!.id,video_id:videoId,authored:shortlists.at(-1)!.result.source==='authored_fixture'});setSceneOpen(true);}} />}
       {sceneOpen&&view&&<SceneAssessment key={sourceStore+campaign+conversationId+(freshConversation??'')+(sceneCandidate?.shortlist_id??'')+(sceneCandidate?.video_id??'')} campaign={campaign}
-        artifacts={view.draft.preparation_drafts.filter(x=>'kind' in x&&['scene_evidence','scene_assessment','scene_review','creative_handoff'].includes(String(x.kind))) as SceneArtifact[]}
-        candidate={sceneCandidate} busy={busy||Boolean(pending)} model={view.model==='provider'} claims={'approved_claims' in view.draft.brief ? view.draft.brief.approved_claims as string[] : []} onCommand={sceneCommand} onModel={sceneModel} onError={setError} />}
+        artifacts={view.draft.preparation_drafts.filter(x=>'kind' in x&&['scene_evidence','scene_inspection','scene_assessment','scene_review','creative_spec','creative_handoff'].includes(String(x.kind))) as SceneArtifact[]}
+        candidate={sceneCandidate} busy={busy||Boolean(pending)} model={view.model==='provider'} claims={'approved_claims' in view.draft.brief ? view.draft.brief.approved_claims as string[] : []} onCommand={sceneCommand} onModel={(id,inspection)=>sceneModel(id,true,inspection)} onError={setError} />}
       {!campaign && <><p>Paste the brief, even if it is rough. Reviewed workspace Knowledge will be linked to the request. Attachments and URL fetching are unavailable.</p>
         <button type="button" disabled={busy || Boolean(pending)} onClick={() => {setPreparation("simulated"); setText("Promote a voice tool: let viewers generate and play narration for an 8 second clip.");}}>Use keyless narration example</button></>}
       {view?.context_changed && <p role="status">Reviewed source material changed. Its dependent handoff is stale; revise the brief before preparing it again.</p>}

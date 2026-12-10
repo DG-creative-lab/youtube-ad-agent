@@ -102,6 +102,34 @@ class FileSceneEvidence:
             path.with_suffix('.json').write_text('{"withdrawn":true}')
             path.with_suffix('.mp4').unlink(missing_ok=True)
 
+    def frames(self, scope, key, times_ms):
+        if (type(times_ms) is not list or not 1 <= len(times_ms) <= 2
+                or any(type(t) is not int or not 0 <= t < 600_000 for t in times_ms)):
+            raise ValueError('Use at most two bounded source-frame positions.')
+        media = self.media(scope, key)
+        result = []
+        for index, at in enumerate(times_ms):
+            try:
+                decoded = subprocess.run(['ffmpeg', '-v', 'info', '-protocol_whitelist', 'pipe',
+                    '-threads', '1', '-i', 'pipe:0', '-an', '-sn', '-dn',
+                    '-frames:v', '1', '-vf', 'setpts=PTS-STARTPTS,select=gte(t\\,' + str(at / 1000) + '),showinfo,scale=320:180:force_original_aspect_ratio=decrease,setsar=1',
+                    '-threads', '1', '-q:v', '7', '-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1'],
+                    input=media, capture_output=True, timeout=3, check=True)
+                frame = decoded.stdout
+            except (subprocess.SubprocessError, FileNotFoundError):
+                raise ValueError('Frame inspection is unavailable; use a current playable source and local FFmpeg.') from None
+            if not frame.startswith(b'\xff\xd8') or not frame.endswith(b'\xff\xd9') or len(frame) > 12_000:
+                raise ValueError('This frame cannot fit the bounded inspection. Preview the source manually.')
+            timing = re.search(rb'pts_time:([0-9]+(?:\.[0-9]+)?)', decoded.stderr)
+            if timing is None:
+                raise ValueError('The decoded frame has no supported presentation time.')
+            actual = round(float(timing[1]) * 1000)
+            if not at <= actual < 600_000:
+                raise ValueError('The decoded frame time is unsupported.')
+            result.append({'id': 'frame-' + str(index + 1), 'requested_ms':at, 'at_ms': actual, 'sha256': hashlib.sha256(frame).hexdigest(),
+                'bytes': len(frame), 'image_url': 'data:image/jpeg;base64,' + base64.b64encode(frame).decode()})
+        return result
+
     def discard_unreferenced(self, scope, key):
         with self.guard():
             path = self._file(scope, key)

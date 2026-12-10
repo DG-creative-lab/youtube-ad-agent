@@ -1,5 +1,19 @@
 # Campaign agent build plan
 
+## Stage 3 completion candidate · #155
+
+PR #163 was human-merged at `9a92144c2e963f8af9835db67b55c5277e38ddb0`.
+The next [scene completion contract](scene-assessment.md) adds independently supplied
+visual windows, two bounded private frame samples, qualified image proposals and
+explicit production/destination references. Existing transcript runs and approval
+boundaries stay intact. A frozen owned-media evaluation separates metadata-only
+scores, authored labels, real model replies and independent human judgments.
+Workflow completion does not establish contextual advantage or first-use lift.
+The selected connect-once provider path keeps each user's account/cost ownership:
+the server holds a temporary scoped key and the browser uses opaque handles after
+connection, including reload. Expiry/restart may require reconnect; no durable key
+vault, shared service-funded account or deployment is included.
+
 ## Stage 3 first scene assessment increment · #155
 
 The [scene assessment contract](scene-assessment.md) follows human-merged #162 at

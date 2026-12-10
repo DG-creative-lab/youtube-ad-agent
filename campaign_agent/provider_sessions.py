@@ -1,6 +1,6 @@
 """Foreground connection/catalogue commands; stores verifiers, never provider credentials."""
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import hashlib
 import hmac
 import json
@@ -11,14 +11,16 @@ import sqlite3
 from time import time
 
 from campaign_agent.domain.scope import WorkspaceContext
-from .application.catalogue_policy import fingerprint, normalize, select_endpoint, compatible_model, model_id, price, maximum_cost
+from .application.catalogue_policy import fingerprint, normalize, select_endpoint, compatible_model, model_id, price, maximum_cost, scene_image_settings
 from .ports.access import AccessRequest, AccessUnavailable
 from .ports.inference import CatalogueState, ForegroundCredential, ProviderError
+from .ports.provider_credentials import CredentialLease, CredentialScope, ProviderCredentialStore
 
 SHORT_ID=re.compile(r'[0-9a-f]{32}')
 LONG_ID=re.compile(r'[0-9a-f]{64}')
 FIELDS={
-    'connect':({'operation_id','tab_id'},{'resume_connection_id'}),
+    'connect':({'operation_id','tab_id'},{'resume_connection_id','credential_transport'}),
+    'status':({'connection_id','tab_id'},set()),
     'models':({'connection_id','tab_id','search','cursor'},{'tools_only','max_input_price','max_output_price','sort'}),
     'select':({'operation_id','connection_id','tab_id','model_id','catalogue_revision','profile','max_run_cost_usd'},set()),
     'disconnect':({'connection_id','tab_id'},set()),
@@ -35,6 +37,7 @@ class ProviderContext:
     expires_at: float
     command: dict
     local_validate: object = field(repr=False,compare=False)
+    credential_connection_id: str | None = None
 
 
 def validate_fields(action, data):
@@ -72,6 +75,8 @@ def validate_fields(action, data):
         model_id(data['model_id'])
         if data['profile'] not in ('planner','structured_review') or data['max_run_cost_usd'] not in ('0','0.25','1.00'):
             raise ProviderError('invalid_request')
+    if action=='connect' and data.get('credential_transport') not in (None,'handle-v1'):
+        raise ProviderError('invalid_request')
 
 
 def parse_command(raw):
@@ -92,11 +97,13 @@ def parse_command(raw):
 
 
 class ProviderSessions:
-    def __init__(self,path,*,metadata=None,profiles=(),clock=time, cache: CatalogueState, access_reader, route_selector=None):
+    def __init__(self,path,*,metadata=None,profiles=(),clock=time, cache: CatalogueState, access_reader, route_selector=None,
+                 credential_store: ProviderCredentialStore | None = None):
         self.path=Path(path);self.metadata=metadata;self.profiles=tuple(profiles);self.clock=clock
         self.route_selector = route_selector
         self.cache = cache
         self.access_reader = access_reader
+        self.credential_store = credential_store
 
     def _requests(self, context):
         c=context.native
@@ -134,6 +141,8 @@ class ProviderSessions:
     def _owned(self,db,ident,tab,context,credential=None,*,active=True):
         row=self._row(db,ident)
         if row is None or tuple(row[1:8])!=self._identity(context) or row[8]!=tab:
+            raise ProviderError('credential_mismatch')
+        if active and context.credential_connection_id is not None and ident != context.credential_connection_id:
             raise ProviderError('credential_mismatch')
         if credential is not None:
             verifier=hashlib.sha256(bytes.fromhex(row[10])+credential.key.encode()).hexdigest()
@@ -176,23 +185,49 @@ class ProviderSessions:
                 pending.extend((item,depth+1,decodings) for item in current)
         return value
 
-    def command(self,action,data,key_values,context,access):
+    def credential_scope(self, context):
+        return CredentialScope(*self._identity(context))
+
+    def resolve_credential(self, key_values, context, handle_values=()):
+        if handle_values:
+            if key_values or len(handle_values) != 1:
+                raise ProviderError('invalid_request')
+            if self.credential_store is None:
+                raise ProviderError('waiting_for_credentials')
+            lease = self.credential_store.get(self.credential_scope(context), handle_values[0])
+            return lease.credential, replace(context, credential_connection_id=lease.connection_id)
+        return ForegroundCredential.from_values(key_values, required=False), context
+
+    def command(self,action,data,key_values,context,access,*,handle_values=()):
         validate_fields(action,data)
-        credential=ForegroundCredential.from_values(key_values,required=action!='disconnect')
+        if action=='disconnect' and (key_values or handle_values):
+            raise ProviderError('invalid_request')
+        credential,context=self.resolve_credential(key_values,context,handle_values)
         if action=='disconnect' and credential is not None:
             raise ProviderError('invalid_request')
+        if action!='disconnect' and credential is None:
+            raise ProviderError('waiting_for_credentials')
+        if action=='connect' and handle_values:
+            raise ProviderError('invalid_request')
+        if data.get('credential_transport') == 'handle-v1' and self.credential_store is None:
+            raise ProviderError('route_unqualified')
         try:
             if action=='disconnect':
                 return self.disconnect(data,context)
             if action=='reconcile':
                 from .foreground_inference import ForegroundInference
-                foreground=ForegroundInference(self,context,access,key_values)
+                foreground=ForegroundInference(self,context,access,key_values,handle_values=handle_values)
                 try: return foreground.reconcile(data)
                 finally: foreground.close()
             permits=self._authorize(context,access)
-            if self.metadata is None:
+            if self.metadata is None and action!='status':
                 raise ProviderError('catalogue_unavailable')
-            return getattr(self,action)(data,credential,context,access,permits)
+            result=getattr(self,action)(data,credential,context,access,permits)
+            if action=='connect' and data.get('credential_transport')=='handle-v1':
+                handle=self.credential_store.put(self.credential_scope(context),
+                    CredentialLease(credential,result['connection_id'],result['expires_at']))
+                result={**result,'credential_transport':'handle-v1','credential_handle':handle}
+            return self._safe(result,credential)
         except AccessUnavailable:
             raise ProviderError('authority_unavailable') from None
         except PermissionError:
@@ -234,6 +269,14 @@ class ProviderSessions:
             db.execute('INSERT INTO provider_connection_operations VALUES(?,?,?,?)',
                        (context.session_digest,data['operation_id'],ident,request_hash))
         return {'schema_version':1,'connection_id':ident,'expires_at':expiry,'state':'connected'}
+
+    def status(self,data,credential,context,access,permits):
+        with closing(sqlite3.connect(self.path)) as db:
+            self._check(db,context,access,permits)
+            row=self._owned(db,data['connection_id'],data['tab_id'],context,credential)
+            selected=db.execute("SELECT snapshot FROM provider_selections WHERE connection_id=? AND json_extract(snapshot,'$.profile')='planner' ORDER BY rowid DESC LIMIT 1",(row[0],)).fetchone()
+        return {'schema_version':1,'connection_id':row[0],'expires_at':row[13],'state':'connected',
+            'selection':json.loads(selected[0]) if selected else None}
 
     def models(self,data,credential,context,access,permits):
         ident=data['connection_id']
@@ -313,6 +356,7 @@ class ProviderSessions:
             self.cache.finish(ident)
         try:
             selected=self.select_route(credential,data['model_id'],data['profile'],previous=json.loads(existing[1]) if existing else None)
+            selected=scene_image_settings(raw, selected, previous=json.loads(existing[1]) if existing else None)
         except ProviderError as error:
             if error.code=='route_unqualified':self.cache.invalidate(ident)
             raise
@@ -363,4 +407,6 @@ class ProviderSessions:
             context.local_validate()
             db.execute('UPDATE provider_connections SET revoked_at=COALESCE(revoked_at,?) WHERE id=?',(self.clock(),row[0]))
         self.cache.invalidate(data['connection_id'])
+        if self.credential_store:
+            self.credential_store.revoke(CredentialScope(*row[1:8]),data['connection_id'])
         return {'disconnected':True}

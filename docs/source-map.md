@@ -8,8 +8,11 @@ and bounded MP4 probing. `bootstrap/intake.py` composes it only in the local int
 `agent/scene_models.py` renders the gated scene contract on the existing qualified
 brief runner. The brief provider sanitizes scene output before receipt persistence.
 `SceneAssessment.tsx` exposes on-demand media/evidence/review and `scene-input.ts`
-parses bounded WebVTT. `test_scene_assessment.py` and `scenes.spec.ts` cover the shared
-commands and browser path. Original source material lives in `examples/scene-tutorial`.
+parses bounded WebVTT and explicit visual-only windows. `SceneProduction.tsx` owns
+optional CTA/destination and locally fingerprinted approved-asset references. `test_scene_assessment.py` and `scenes.spec.ts` cover the shared
+commands and browser path. Original source material lives in `examples/scene-tutorial`. The frozen six-family
+corpus in `examples/scene-evaluation` is checked by `scripts/evaluate_scene_assessment.py`;
+its held-out labels await independent review.
 
 [Brief-led discovery](stage-two-completion.md) adds `domain/discovery_plans.py`
 for own query/scope values and explicit constraint directives. `domain/plain_text.py`
@@ -328,7 +331,7 @@ migration inventory and #87/#88 boundaries. #86 is closed; its broader residual 
 | [campaign_agent/adapters/google_ads_sandbox.py](../campaign_agent/adapters/google_ads_sandbox.py) | Test account verification, Demand Gen request construction, validation and read-back. [scripts/google_ads_sandbox.py](../scripts/google_ads_sandbox.py) is the opt-in entry point. |
 | [campaign_agent/delivery.py](../campaign_agent/delivery.py) | Resolves the verified setup for the current approved package and saves read-only report snapshots. [Google Ads reporting](../campaign_agent/adapters/google_ads_reporting.py) queries ad-group totals and video placement details. |
 | [campaign_agent/measurement.py](../campaign_agent/measurement.py) | Scoped viewer activity and completion attributed to exact comparison content. |
-| [web/planner/src/openrouter-session.ts](../web/planner/src/openrouter-session.ts) | Private active-tab credential memory, strict foreground header transport, metadata-only connection persistence, current-key content checks and stale connection/catalogue/selection guards. Server-owned historical selections hydrate only in memory. |
+| [web/planner/src/openrouter-session.ts](../web/planner/src/openrouter-session.ts) | Transient connect-only key transport, temporary scoped server handles, reload/status restoration, current-secret content checks and stale connection/catalogue/selection guards. Server-owned historical selections hydrate only in memory. |
 | [web/planner/src/OpenRouterAccount.tsx](../web/planner/src/OpenRouterAccount.tsx) and [OpenRouterModels.tsx](../web/planner/src/OpenRouterModels.tsx) | Native account dialog, immediate password-field clearing, explicit reconnect/replace/disconnect, searchable priced catalogue and exact local budget choices. These controls never request a completion. |
 | [web/planner/src/main.tsx](../web/planner/src/main.tsx) | Existing shared planner/structured start and resume path, receipt-first recovery, original-operation retention, profile-specific selection and independent draft-grant resets. |
 | [web/planner/tests/openrouter-session.test.mjs](../web/planner/tests/openrouter-session.test.mjs) | Dependency-free Node boundary regressions using the locked TypeScript transpiler and authored request interleavings; enforced by the existing planner CI job. |
@@ -420,3 +423,10 @@ transactional product effects; `adapters/openrouter_reviews.py` remains the sole
 completion transport. `CommandAccess` in `access.py` consumes command-bound permit
 sets without network I/O at nested commit checks. See the
 [foreground contract and checkpoints](openrouter-session-contract.md).
+
+
+The provider credential port `ports/provider_credentials.py` is implemented by
+`adapters/memory_credentials.py`: bounded process memory, fixed expiry, exact native
+scope and session revocation. Composition owns the store; `provider_sessions.py`
+resolves handles to request-local proof. Native verifiers and foreground accounting
+remain unchanged. No key or handle is stored in native campaign history.
