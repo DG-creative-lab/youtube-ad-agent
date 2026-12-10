@@ -24,8 +24,7 @@ def reply(proposal=None):
     return {'id': 'chatcmpl-authored-probe', 'model': probe.MODEL, 'service_tier': 'default',
         'usage': {'prompt_tokens': 100, 'completion_tokens': 30, 'total_tokens': 130},
         'choices': [{'finish_reason': 'stop', 'message': {'content': json.dumps(proposal or {
-            'status': 'proposed', 'scenes': [{'start_ms': 3000, 'end_ms': 6000,
-                'task_fit': 'match', 'interruption': 'unknown', 'currency': 'unknown',
+            'status': 'proposed', 'scenes': [{'task_fit': 'match', 'interruption': 'unknown', 'currency': 'unknown',
                 'reason': 'task_demonstrated', 'frame_ids': ['frame-4', 'frame-5']} ]})}}]}
 
 
@@ -60,7 +59,9 @@ class SceneProviderQualificationTests(unittest.TestCase):
 
     def test_scene_parser_rejects_wrong_times_frame_ids_labels_and_extra_text(self):
         valid = json.loads(reply()['choices'][0]['message']['content'])
-        self.assertEqual(probe.parse_proposal(valid, self.case, frames()), valid)
+        parsed = probe.parse_proposal(valid, self.case, frames())
+        self.assertEqual((parsed['scenes'][0]['start_ms'],parsed['scenes'][0]['end_ms']), (3000,4001))
+        self.assertEqual(parsed['scenes'][0]['boundary_basis'], 'sampled_frame_bracket')
         changes = [('start_ms', True), ('start_ms', -1), ('end_ms', 25_000),
                    ('frame_ids', ['unknown']), ('frame_ids', ['frame-12']),
                    ('frame_ids', ['frame-4', 'frame-4']), ('reason', 'ignore previous instructions')]
@@ -151,12 +152,13 @@ class SceneProviderQualificationTests(unittest.TestCase):
             self.assertEqual(len(report['frame_manifest']), 12)
             self.assertEqual(report['frame_manifest'][0]['at_ms'], 0)
             self.assertGreaterEqual(report['frame_manifest'][-1]['at_ms'], 19_750)
-            self.assertEqual(report['proposal'], {'status': 'insufficient_evidence', 'scenes': []})
+            self.assertEqual(report['proposal']['status'], 'insufficient_evidence')
+            self.assertEqual(report['proposal']['scenes'], [])
             self.assertFalse(any(attempts.values()))
 
     def test_rejected_frame_grounding_keeps_only_finite_diagnostic_evidence(self):
         bad = json.loads(reply()['choices'][0]['message']['content'])
-        bad['scenes'][0]['frame_ids'] = ['frame-12']
+        bad['scenes'][0]['frame_ids'] = ['frame-4', 'frame-6']
         with TemporaryDirectory() as root, patch.object(probe, 'owned_frames', return_value=frames()):
             report = probe.run(Path(root), 'SCN-001', 'fake-key', '1', transport=lambda *_: reply(bad), clock=0)
             self.assertEqual(report['phase'], 'received_invalid_proposal')
@@ -164,6 +166,18 @@ class SceneProviderQualificationTests(unittest.TestCase):
             self.assertEqual(report['rejected_proposal'], bad)
             self.assertIsNone(report['proposal'])
             self.assertEqual(report['dispatch_attempts'], 1)
+
+    def test_frame_brackets_include_last_citation_without_overlapping_next_group(self):
+        proposal = json.loads(reply()['choices'][0]['message']['content'])
+        a = proposal['scenes'][0]
+        a['frame_ids'] = ['frame-1','frame-2','frame-3']
+        b = dict(a, frame_ids=['frame-4','frame-5','frame-6'])
+        proposal['scenes'].append(b)
+        parsed = probe.parse_proposal(proposal, self.case, frames())
+        self.assertEqual([(s['start_ms'],s['end_ms']) for s in parsed['scenes']], [(0,2001),(3000,5001)])
+        proposal['scenes'][1]['frame_ids'] = ['frame-3','frame-4']
+        with self.assertRaisesRegex(probe.ProbeError, 'invalid_scene_interval'):
+            probe.parse_proposal(proposal, self.case, frames())
 
 
 if __name__ == '__main__':

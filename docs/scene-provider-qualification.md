@@ -55,6 +55,16 @@ Descriptions, expected labels and manually selected cue intervals never enter
 the request. Sample the whole source at a fixed grid, including the start and near
 the end, so an authored answer is not handed to the model as a candidate window.
 
+`owned-frame-scene-scan/v2` asks for contiguous frame IDs, not model-invented
+timestamps. The server derives an inclusive-start/exclusive-end bracket from the
+first cited frame through one millisecond after the last. This includes every
+cited instant without treating a sampled frame as a verified semantic boundary.
+Brackets must be ordered, non-overlapping and 1–30 seconds; singleton/too-sparse
+support is insufficient. Long clips may need a later separately bounded refinement
+pass; this checkpoint uses the frozen short owned examples. Keep the first v1
+probe reports unchanged: changing representation does not retroactively accept a
+rejected result or turn those probes into independent held-out quality evidence.
+
 The initial direct OpenAI route is explicitly pinned and priced. A bounded input,
 output ceiling and conservative reservation precede dispatch. The provider's token
 usage gives a priced usage estimate, not an independent invoice or credit-balance
