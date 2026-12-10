@@ -179,6 +179,14 @@ class SceneProviderQualificationTests(unittest.TestCase):
         with self.assertRaisesRegex(probe.ProbeError, 'invalid_scene_interval'):
             probe.parse_proposal(proposal, self.case, frames())
 
+    def test_keyless_rehearsal_survives_live_pricing_expiry_without_a_provider_call(self):
+        with TemporaryDirectory() as root, patch.object(probe, 'owned_frames', return_value=frames()), \
+                patch.object(probe, 'isolated_send', side_effect=AssertionError):
+            report = probe.run(Path(root), 'SCN-001', 'authored-no-key', '1',
+                               rehearsal=True, clock=probe.PROFILE_EXPIRY+1)
+            self.assertEqual(report['phase'], 'authored_complete')
+            self.assertEqual(report['dispatch_attempts'], 0)
+
 
 if __name__ == '__main__':
     unittest.main()

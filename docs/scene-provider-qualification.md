@@ -39,7 +39,8 @@ Sources checked 10 December 2026:
 The first probe pins `gpt-5.4-mini-2026-03-17` at standard-tier input/output rates
 of $0.75/$4.50 per million tokens, checked against the
 [model page](https://developers.openai.com/api/docs/models/gpt-5.4-mini).
-The profile expires on 17 December 2026 and must be rechecked before reuse. It sends
+The live profile expires on 17 December 2026 and must be rechecked before live reuse.
+Keyless authored rehearsal remains available after that date and makes no provider call. It sends
 at most twelve 320×180 JPEGs, reserves every encoded wire byte plus 512 input tokens
 per frame, caps completion at 1,024 tokens and disables stored completions. The
 [image token rules](https://developers.openai.com/api/docs/guides/images-vision)

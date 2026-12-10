@@ -249,7 +249,8 @@ def run(directory, case_id, key, ceiling, *, rehearsal=False, transport=None, cl
         raise ProbeError('unknown_case')
     frames = owned_frames(case, corpus)
     encoded, manifest = request_body(case, frames)
-    reserved = reservation(encoded, frames, ceiling, clock=clock)
+    # Recorded rehearsal has no external dispatch; live profile expiry still fences every real call.
+    reserved = reservation(encoded, frames, ceiling, clock=0 if rehearsal else clock)
     report = {'schema': 'scene-provider-probe/v1', 'code': source_identity(), 'plan': plan(),
         'execution': 'authored_rehearsal' if rehearsal else 'live_model',
         'dispatch_attempts': 0,
