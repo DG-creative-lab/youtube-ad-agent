@@ -1,5 +1,5 @@
 """Request-local connection proof and one shared foreground inference admission path."""
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import replace
 import hashlib
 import json
@@ -42,6 +42,9 @@ class ForegroundInference:
         # not call this new-effect check and cannot extend the qualification.
         if settings['charging_profile_expires_at']<=self.providers.clock():
             raise ProviderError('route_unqualified')
+
+    def scene_dispatch_guard(self,settings):
+        return self.runtime.scenes.store.guard() if settings.get('profile')=='youtube_video' else nullcontext()
 
     def attach(self,runtime):
         if not runtime.planner.foreground_compatible or not runtime.structured_foreground_compatible:
@@ -186,7 +189,7 @@ class ForegroundInference:
         binding={'actor_id':self.context.actor_id,'client_id':n.scope.client_id,'brand_id':n.scope.brand_id,
                  'workspace_id':n.workspace_id,'installation_id':n.installation_id,'campaign_id':self.context.campaign_id,
                  'connection_id':settings['connection_id'],'selection_id':settings['selection_id']}
-        with closing(sqlite3.connect(self.path)) as db,db:
+        with self.scene_dispatch_guard(settings), closing(sqlite3.connect(self.path)) as db,db:
             db.execute('BEGIN IMMEDIATE')
             self.policy.check(self.providers.access_reader(db))
             self.check_connection(db, settings, key=True)
@@ -195,7 +198,7 @@ class ForegroundInference:
             self.qualified_for_dispatch(settings)
         # Separate committed marker; any crash after this point is possibly sent.
         try:
-            with closing(sqlite3.connect(self.path)) as db,db:
+            with self.scene_dispatch_guard(settings), closing(sqlite3.connect(self.path)) as db,db:
                 db.execute('BEGIN IMMEDIATE')
                 self.policy.check(self.providers.access_reader(db))
                 self.check_connection(db, settings, key=True)
@@ -236,7 +239,11 @@ class ForegroundInference:
         if status != 'running':
             raise ProviderError('operation_conflict')
         if self.runtime.planner.owns(self.run_id):
-            self.runtime.planner._context(db, self.run_id)
+            source=self.runtime.planner._context(db, self.run_id)
+            if source['settings'].get('profile')=='youtube_video':
+                binding=source.get('scene_binding')
+                if not binding or self.runtime.scenes.pin(binding['evidence_id'],model=True)!=binding:
+                    raise ProviderError('route_unqualified')
         else:
             source = self.runtime._structured_source(unit.runs, self.run_id)
             self.runtime._inference_context_from(unit.evidence, request, source)

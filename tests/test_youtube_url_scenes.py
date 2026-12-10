@@ -134,6 +134,22 @@ class YoutubeURLTests(unittest.TestCase):
         with self.assertRaises(TrialFailure):self.scan(source,selection)
         self.assertEqual(self.provider.calls,[])
 
+    def test_source_expiry_during_route_preflight_prevents_paid_dispatch(self):
+        clock=[1000000000]
+        with patch('campaign_agent.bootstrap.intake.time',lambda:clock[0]):
+            command=dict(action='attach_url',shortlist_id=self.shortlist,video_id='demoEdit001',
+                permission_reference='Permitted until this fixed deadline.',expires_at=clock[0]+1,**self.common())
+            self.view=self.app.scene(self.campaign,command);selection=self.selection()
+            original=self.provider.metadata.models
+            def expire(*args,**kwargs):
+                result=original(*args,**kwargs);clock[0]+=2;return result
+            self.provider.metadata.models=expire
+            try:self.scan(command['operation_id'],selection)
+            except TrialFailure:pass
+        self.assertEqual(self.provider.calls,[])
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM inference_ledger WHERE state!='released_unsent'").fetchone()[0],0)
+
     def test_lost_provider_reply_keeps_unknown_reservation_and_does_not_retry(self):
         source=self.source();selection=self.selection();calls=[]
         def lost(*args,**kwargs):calls.append(1);raise URLError('Authored lost response')
