@@ -112,13 +112,13 @@ class YoutubeURLTests(unittest.TestCase):
         for status in ('no_match','insufficient_evidence'):
             self.assertFalse(youtube_scenes.results(dict(status=status,scenes=[]),source)[0]['selectable'])
 
-    def test_only_one_scan_operation_per_reference_and_text_profiles_cannot_substitute(self):
+    def test_only_one_scan_operation_per_reference_and_chat_unchanged(self):
         source=self.source();selection=self.selection();self.scan(source,selection)
         with self.assertRaises(TrialFailure):self.scan(source,selection)
         self.assertEqual(len(self.provider.calls),1)
         self.assertEqual(len(self.app.read(self.campaign)['conversations']),1)  # Dedicated scans do not retarget chat.
 
-    def test_price_drift_and_expired_connection_fail_before_dispatch(self):
+    def test_price_drift_fails_before_dispatch(self):
         source=self.source();selection=self.selection()
         self.provider.metadata.endpoint['pricing']['prompt']='0.001'
         try:self.scan(source,selection)
@@ -126,6 +126,13 @@ class YoutubeURLTests(unittest.TestCase):
         self.assertEqual(self.provider.calls,[])
         with sqlite3.connect(self.path) as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM inference_ledger').fetchone()[0],0)
+
+    def test_expired_connection_fails_before_dispatch(self):
+        source=self.source();selection=self.selection()
+        with sqlite3.connect(self.path) as db:
+            db.execute('UPDATE provider_connections SET expires_at=0 WHERE id=?',(selection['connection_id'],))
+        with self.assertRaises(TrialFailure):self.scan(source,selection)
+        self.assertEqual(self.provider.calls,[])
 
     def test_lost_provider_reply_keeps_unknown_reservation_and_does_not_retry(self):
         source=self.source();selection=self.selection();calls=[]

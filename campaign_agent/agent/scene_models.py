@@ -64,4 +64,4 @@ def youtube_request_body(context,evidence):
         {'role':'user','content':[{'type':'text','text':json.dumps(data)},
             {'type':'video_url','video_url':{'url':evidence['url'],'processing':'static'}}]}],
         'tools':[tool('save_scene_assessment','Save bounded YouTube video proposals for operator playback review.',
-            {'proposal':SCAN_SCHEMA},['proposal'])],'tool_choice':'required','parallel_tool_calls':False}
+            {'proposal':SCAN_SCHEMA},['proposal'])],'tool_choice':'required'}
