@@ -13,6 +13,7 @@ import sys
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import Request
+from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).resolve().parents[1]
 if not __package__:
@@ -37,6 +38,10 @@ PROFILE_EXPIRY = 1797465600  # 17 December 2026, 00:00 UTC; recheck published pr
 LIMITATIONS = ['Sampled stills only; unsampled motion and audio are unverified.',
               'Proposed timestamps and natural breaks require independent playback review.',
               'Owned illustrations are not representative YouTube tutorials or outcome evidence.']
+SAFE_ERRORS = {'invalid_scene_scan', 'invalid_scene_fields', 'invalid_scene_interval',
+    'invalid_scene_label', 'invalid_scene_frame_reference', 'unsupported_match',
+    'billing_unknown', 'response_unknown', 'dispatch_unknown', 'provider_rejected',
+    'route_or_receipt_mismatch', 'incomplete_response', 'refusal_or_invalid_output'}
 
 SCENE_SCHEMA = {'type': 'object', 'additionalProperties': False, 'properties': {
     'start_ms': {'type': 'integer'}, 'end_ms': {'type': 'integer'},
@@ -238,7 +243,7 @@ def run(directory, case_id, key, ceiling, *, rehearsal=False, transport=None, cl
     reserved = reservation(encoded, frames, ceiling, clock=clock)
     report = {'schema': 'scene-provider-probe/v1', 'code': source_identity(), 'plan': plan(),
         'execution': 'authored_rehearsal' if rehearsal else 'live_model',
-        'provider_calls': 0 if rehearsal else 1,
+        'dispatch_attempts': 0,
         'request_sha256': sha256(encoded).hexdigest(),
         'case_id': case_id, 'source_sha256': case['media_sha256'], 'frame_manifest': manifest,
         'reservation': reserved, 'phase': 'reserved', 'proposal': None, 'usage': None,
@@ -246,7 +251,9 @@ def run(directory, case_id, key, ceiling, *, rehearsal=False, transport=None, cl
     # Exclusive initial receipt prevents an accidental second submission here.
     write_new(directory / 'report.json', report)
     report['phase'] = 'dispatch_unknown'
+    report['dispatch_attempts'] = 0 if rehearsal else 1
     checkpoint(directory, report, key)
+    candidate = None
     try:
         if rehearsal:
             raw = {'id': 'authored-not-a-provider-receipt', 'model': MODEL, 'service_tier': 'default',
@@ -275,11 +282,18 @@ def run(directory, case_id, key, ceiling, *, rehearsal=False, transport=None, cl
         message = choices[0].get('message', {})
         if message.get('refusal') or message.get('tool_calls') or not isinstance(message.get('content'), str):
             raise ProbeError('refusal_or_invalid_output')
-        report['proposal'] = parse_proposal(parse_json(message['content']), case, manifest)
+        candidate = parse_json(message['content'])
+        report['proposal'] = parse_proposal(candidate, case, manifest)
         report['phase'] = 'authored_complete' if rehearsal else 'model_replied_quality_pending'
-    except Exception:
+    except Exception as error:
         # Keep all model/provider text out of durable receipts and terminal output.
-        report['error'] = 'probe_incomplete'
+        code = error.args[0] if isinstance(error, ProbeError) and error.args else None
+        report['error'] = code if type(code) is str and code in SAFE_ERRORS else 'invalid_response_contract'
+        # Retain only schema-valid finite labels/IDs and bounded positions for review.
+        # Unknown fields, raw prose and invalid JSON are never retained.
+        if (candidate is not None and Draft202012Validator(SCAN_SCHEMA).is_valid(candidate)
+                and all(abs(s[k]) <= 600_000 for s in candidate['scenes'] for k in ('start_ms', 'end_ms'))):
+            report['rejected_proposal'] = candidate
         if report['usage'] is not None:
             report['phase'] = 'received_invalid_proposal'
     checkpoint(directory, report, key)
@@ -287,7 +301,7 @@ def run(directory, case_id, key, ceiling, *, rehearsal=False, transport=None, cl
 
 
 def summary(report):
-    return {k: report.get(k) for k in ('schema', 'execution', 'provider_calls', 'case_id', 'phase', 'http_status', 'error', 'usage', 'quality', 'winner')}
+    return {k: report.get(k) for k in ('schema', 'execution', 'dispatch_attempts', 'case_id', 'phase', 'http_status', 'error', 'usage', 'quality', 'winner')}
 
 
 def load_key(env_file=None):

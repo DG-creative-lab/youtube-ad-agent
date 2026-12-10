@@ -16,7 +16,11 @@ reviewed before adopting a provider in the shared application command path.
 The operator requested reuse of the existing OpenAI setup and credits. Credentials
 are read transiently; no new key, copied credential file or billing change is needed.
 Credits are account-specific and not verified by this tool. They do not make
-unbounded requests safe, and OpenAI credits do not fund OpenRouter requests.
+unbounded requests safe. Ordinary OpenRouter-credit requests use separate billing.
+OpenRouter also offers [provider BYOK](https://openrouter.ai/docs/guides/overview/auth/byok),
+which can bill the upstream provider account; credit eligibility, routing/fallback
+and combined provider/router costs would need separate qualification. This probe
+does not change OpenRouter account settings or install a provider key there.
 
 The current OpenAI general-purpose models document text/image, not native video,
 input. Analyse timestamped sampled frames from permitted local footage. Supplying
@@ -57,6 +61,10 @@ usage gives a priced usage estimate, not an independent invoice or credit-balanc
 attestation. Any missing/contradictory usage or ambiguous dispatch stops the probe
 with cost unknown; no automatic retry or fallback occurs. A fresh output directory
 is exclusive; inspection reads the saved report without calling a model.
+An invalid proposal retains a finite rejection code and, only when its shape is
+safe, bounded timestamps and declared labels/IDs for diagnosis. Raw prose, unknown
+fields and malformed JSON are discarded. Dispatch attempts are not confirmation
+of an external effect. A completed reply with invalid grounding stays rejected.
 
 The Gemini route is a visible planned capability, not silently simulated as live.
 It remains unavailable until its exact supported route and conservative video

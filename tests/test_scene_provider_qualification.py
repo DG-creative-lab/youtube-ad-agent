@@ -124,7 +124,7 @@ class SceneProviderQualificationTests(unittest.TestCase):
                     return value
                 report = probe.run(Path(root), 'SCN-001', 'fake-key', '1', transport=send, clock=0)
                 self.assertEqual(report['phase'], phase)
-                self.assertEqual(report['error'], 'probe_incomplete')
+                self.assertIsInstance(report['error'], str)
                 self.assertEqual(len(calls), 1)
                 if phase != 'received_invalid_proposal':
                     self.assertIsNone(report['usage'])
@@ -146,13 +146,24 @@ class SceneProviderQualificationTests(unittest.TestCase):
                 patch.object(probe, 'isolated_send', side_effect=AssertionError):
             report = probe.run(Path(root), 'SCN-001', 'authored-no-key', '1', rehearsal=True, clock=0)
             self.assertEqual(report['phase'], 'authored_complete')
-            self.assertEqual(report['provider_calls'], 0)
+            self.assertEqual(report['dispatch_attempts'], 0)
             self.assertEqual(report['usage']['actual_provider_spend_usd'], '0')
             self.assertEqual(len(report['frame_manifest']), 12)
             self.assertEqual(report['frame_manifest'][0]['at_ms'], 0)
             self.assertGreaterEqual(report['frame_manifest'][-1]['at_ms'], 19_750)
             self.assertEqual(report['proposal'], {'status': 'insufficient_evidence', 'scenes': []})
             self.assertFalse(any(attempts.values()))
+
+    def test_rejected_frame_grounding_keeps_only_finite_diagnostic_evidence(self):
+        bad = json.loads(reply()['choices'][0]['message']['content'])
+        bad['scenes'][0]['frame_ids'] = ['frame-12']
+        with TemporaryDirectory() as root, patch.object(probe, 'owned_frames', return_value=frames()):
+            report = probe.run(Path(root), 'SCN-001', 'fake-key', '1', transport=lambda *_: reply(bad), clock=0)
+            self.assertEqual(report['phase'], 'received_invalid_proposal')
+            self.assertEqual(report['error'], 'invalid_scene_frame_reference')
+            self.assertEqual(report['rejected_proposal'], bad)
+            self.assertIsNone(report['proposal'])
+            self.assertEqual(report['dispatch_attempts'], 1)
 
 
 if __name__ == '__main__':
