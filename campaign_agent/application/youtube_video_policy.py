@@ -1,10 +1,30 @@
 """Separate, full-context reservation for one Gemini AI Studio public-URL scan."""
+from decimal import Decimal, ROUND_CEILING, localcontext
+import re
+
 from .catalogue_policy import price, decimal_text, endpoint_fingerprint
 from campaign_agent.ports.inference import ProviderError
 
 MODEL = 'google/gemini-3.7-flash'
 PROFILE = 'youtube-video/full-context-v1'
 ROUTE = 'google-ai-studio'
+
+
+def endpoint_price(value, *, discount=False):
+    """Round bounded external decimals upward into the existing ledger grammar."""
+    if discount and type(value) in (int,float):
+        value=str(value)
+    if not isinstance(value,str) or not re.fullmatch(r'[0-9]{1,12}(?:\.[0-9]{1,64})?',value):
+        raise ProviderError('route_unqualified')
+    with localcontext() as context:
+        context.prec=80
+        amount=Decimal(value)
+        if discount and amount>1:
+            raise ProviderError('route_unqualified')
+        rounded=amount.quantize(Decimal('0.000000000000000001'),rounding=ROUND_CEILING)
+    # Billable fields remain decimal strings. Discount is validated metadata;
+    # maximum_cost deliberately gives it no credit in the full-context reserve.
+    return decimal_text(price(decimal_text(rounded)))
 
 
 def select_video_endpoint(model, endpoints, now, *, previous=None):
@@ -31,7 +51,7 @@ def select_video_endpoint(model, endpoints, now, *, previous=None):
         if not isinstance(rates,dict) or not {'prompt','completion'}<=rates.keys() or set(rates)-allowed:
             continue
         try:
-            normalized={k:decimal_text(price(str(v) if k=='discount' and type(v) is int else v)) for k,v in rates.items()}
+            normalized={k:endpoint_price(v,discount=k=='discount') for k,v in rates.items()}
             if (any(price(normalized.get(k,'0'))>price(normalized['prompt']) for k in ('image','audio','input_audio_cache'))
                     or price(normalized.get('internal_reasoning','0'))>price(normalized['completion'])):
                 continue

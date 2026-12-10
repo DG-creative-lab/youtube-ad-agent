@@ -25,7 +25,13 @@ class BriefProvider:
         model='google/gemini-3.7-flash'
         self.metadata.rows[0].update(id=model,name='Authored Gemini video model',architecture={'input_modalities':['text','video'],'output_modalities':['text']})
         self.metadata.endpoint.update(model_id=model,tag='google-ai-studio',provider_name='Google AI Studio',
-            context_length=1048576,service_tier=None,status=0)
+            context_length=1048576,max_completion_tokens=65536,max_prompt_tokens=None,service_tier=None,status=0)
+        # Authored reconstruction of the public AI Studio rates, checked 10 Dec 2026.
+        # https://openrouter.ai/api/v1/models/google/gemini-3.7-flash/endpoints
+        self.metadata.endpoint['pricing']={'prompt':'0.00000075','completion':'0.00000375',
+            'image':'0.00000075','audio':'0.00000075','input_audio_cache':'0.000000075',
+            'web_search':'0.014','internal_reasoning':'0.00000375','input_cache_read':'0.000000075',
+            'input_cache_write':'0.0000000416666666666667','discount':0.5}
         self.metadata.endpoint['supported_parameters'].append('max_tokens')
         self.metadata.endpoints=lambda credential,selected:[self.metadata.endpoint] if selected==model else []
 

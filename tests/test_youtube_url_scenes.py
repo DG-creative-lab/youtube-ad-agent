@@ -1,5 +1,6 @@
 """Public URL scan through real campaign commands and foreground accounting; no providers."""
 from copy import deepcopy
+from decimal import Decimal
 from pathlib import Path
 import io
 import json
@@ -41,13 +42,13 @@ class YoutubeURLTests(unittest.TestCase):
         self.view=self.app.scene(self.campaign,command)
         return command['operation_id']
 
-    def selection(self):
+    def selection(self,max_run_cost_usd='1.00'):
         tab=uuid4().hex
         connection=self.driver.request(self.prefix+'/openrouter/connect',dict(operation_id=uuid4().hex,tab_id=tab))['connection_id']
         base=dict(connection_id=connection,tab_id=tab)
         catalog=self.driver.request(self.prefix+'/openrouter/models',dict(**base,search=MODEL,cursor=None))
         return self.driver.request(self.prefix+'/openrouter/select',dict(**base,operation_id=uuid4().hex,
-            model_id=MODEL,catalogue_revision=catalog['catalogue_revision'],profile='youtube_video',max_run_cost_usd='1.00'))
+            model_id=MODEL,catalogue_revision=catalog['catalogue_revision'],profile='youtube_video',max_run_cost_usd=max_run_cost_usd))
 
     def scan(self,source,selection):
         command=dict(request='Analyse this public video for the saved task.',scene_id=source,
@@ -102,6 +103,51 @@ class YoutubeURLTests(unittest.TestCase):
             with self.subTest(changes=changes),self.assertRaises(ProviderError):
                 select_video_endpoint(MODEL,[endpoint|changes],100)
         with self.assertRaises(ProviderError):select_video_endpoint(MODEL,[endpoint],3700,previous=selected)
+
+    def test_current_endpoint_pricing_selects_and_reserves_without_discount_credit(self):
+        source=self.source()
+        # The existing quarter-dollar allowance cannot cover the full-context scan.
+        with self.assertRaises(TrialFailure) as denied:self.selection('0.25')
+        self.assertEqual(str(denied.exception),'budget_exhausted')
+        self.assertEqual(self.provider.calls,[])
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM provider_selections').fetchone()[0],0)
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM inference_ledger').fetchone()[0],0)
+        selection=self.selection()
+        self.assertEqual(selection['prices']['input_cache_write'],'0.000000041666666667')
+        self.assertEqual(Decimal(selection['prices']['discount']),Decimal('0.5'))
+        command,_=self.scan(source,selection)
+        with sqlite3.connect(self.path) as db:
+            reserved=db.execute('SELECT reserved_nanos FROM inference_ledger WHERE run_id=?',(command['operation_id'],)).fetchone()[0]
+        # ceil(1,048,064 * (0.00000075 + 0.000000041666666667)
+        #      + 512 * 0.00000375), in nanodollars, with no discount credit.
+        self.assertEqual(reserved,831637334)
+        self.assertEqual(len(self.provider.calls),1)
+
+    def test_precise_endpoint_rates_round_up_and_raw_price_drift_is_not_hidden(self):
+        endpoint=deepcopy(self.provider.metadata.endpoint)
+        for raw in ('0.0000000416666666666667','0.000000041666666666666667',
+                    '0.000000041666666667','0.0000000000000000001'):
+            with self.subTest(raw=raw):
+                endpoint['pricing']['input_cache_write']=raw
+                selected=select_video_endpoint(MODEL,[endpoint],100)
+                normalized=Decimal(selected['prices']['input_cache_write'])
+                self.assertGreaterEqual(normalized,Decimal(raw))
+                self.assertLess(normalized-Decimal(raw),Decimal('0.000000000000000001'))
+        endpoint['pricing']['input_cache_write']='0.0000000416666666666667'
+        selected=select_video_endpoint(MODEL,[endpoint],100)
+        endpoint['pricing']['input_cache_write']='0.000000041666666666666667'
+        # Both round to the same ceiling; the exact endpoint fingerprint still changes.
+        with self.assertRaises(ProviderError):select_video_endpoint(MODEL,[endpoint],100,previous=selected)
+
+    def test_invalid_endpoint_rates_remain_unqualified(self):
+        endpoint=deepcopy(self.provider.metadata.endpoint)
+        for key,value in (('discount',True),('discount',-0.5),('discount',1.5),('discount',float('nan')),
+                          ('discount',float('inf')),('prompt',0.00000075),('input_cache_write','-0.1'),
+                          ('input_cache_write','NaN'),('input_cache_write','1e-7'),
+                          ('input_cache_write','0.'+'1'*65)):
+            with self.subTest(key=key,value=value),self.assertRaises(ProviderError):
+                select_video_endpoint(MODEL,[endpoint|{'pricing':endpoint['pricing']|{key:value}}],100)
 
     def test_intervals_no_match_unknown_and_invalid_model_prose(self):
         source=youtube_scenes.source('demoEdit001',200000,'Permitted public source.',None,0)
