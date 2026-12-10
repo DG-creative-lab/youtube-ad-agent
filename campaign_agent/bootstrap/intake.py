@@ -58,7 +58,8 @@ class LocalCampaignIntake:
             result=artifact['result']
             if result.get('schema')=='video-shortlist-reference/v1':
                 if self.live_metadata is None:return {}
-                projection=self.live_metadata.read(runtime.drafts.command_store(),runtime.drafts.campaign_id,result)
+                try:projection=self.live_metadata.read(runtime.drafts.command_store(),runtime.drafts.campaign_id,result)
+                except MetadataAccessError:return {}
                 if projection['availability']!='available':return {}
                 result=projection['result']
             return {x['video_id']:x for x in result.get('candidates', [])}
