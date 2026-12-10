@@ -1,5 +1,19 @@
 # Source-code map
 
+[Public YouTube URL analysis](gemini-youtube-url.md) adds `domain/youtube_scenes.py`
+for canonical publisher references and finite bounded interval proposals, and
+`application/youtube_video_policy.py` for the separate one-scan, full-context
+Gemini AI Studio charging profile. `application/scenes.py` retains the existing
+source/review/handoff authority. References use the erasable scene store without
+downloading publisher media; metadata duration is read transiently for admission
+and output bounds, never copied into model input or the reference payload.
+`bootstrap/intake.py` creates a dedicated existing-runner conversation for each
+scan, leaving the buyer's chat model unchanged. `foreground_inference.py` and the
+existing ledger still own dispatch, cost, unknown outcomes and receipt recovery.
+`SceneAssessment.tsx` provides deliberate publisher playback and proposal selection.
+Native companions are `test_youtube_url_scenes.py`; browser acceptance is
+`youtube-url.spec.ts`. `serve --openrouter` explicitly enables foreground accounts.
+
 [Scene assessment](scene-assessment.md) uses `application/scenes.py` for shared scoped
 attachment/assessment/review/handoff commands and `domain/scenes.py` for exact source
 and judgment contracts. `ports/scene_evidence.py` separates the erasable payload from

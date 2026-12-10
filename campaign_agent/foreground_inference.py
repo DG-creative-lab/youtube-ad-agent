@@ -9,6 +9,7 @@ import sqlite3
 from .access import CommandAccess
 from .inference_ledger import InferenceLedger, actual_cost
 from .application.catalogue_policy import compatible_model, fingerprint, scene_image_settings, scene_input_allowance
+from .application.youtube_video_policy import video_input_allowance
 from .ports.inference import ForegroundCredential, ProviderError
 
 class ForegroundInference:
@@ -156,7 +157,14 @@ class ForegroundInference:
         if self.run_id is None: raise ProviderError('invalid_request')
         # Preparation and exact full-wire bounds happen before any reservation.
         encoded=adapter.encode_request(settings,body)
-        if scene_input_allowance(settings,body,len(encoded))>settings['max_input_tokens']:
+        video_allowance=video_input_allowance(settings,body,len(encoded))
+        if video_allowance is not None:
+            binding=context.get('scene_binding',{})
+            if binding.get('contract')!='youtube-url-scene-assessment/v1': raise ProviderError('route_unqualified')
+            evidence=self.runtime.scenes.model_evidence(binding,images=False)
+            urls=[p['video_url']['url'] for m in body['messages'] if isinstance(m.get('content'),list) for p in m['content'] if p.get('type')=='video_url']
+            if urls!=[evidence['url']]: raise ProviderError('route_unqualified')
+        if (video_allowance if video_allowance is not None else scene_input_allowance(settings,body,len(encoded)))>settings['max_input_tokens']:
             raise ProviderError('route_unqualified')
         request_hash=hashlib.sha256(encoded).hexdigest()
         with closing(sqlite3.connect(self.path)) as db:

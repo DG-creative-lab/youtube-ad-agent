@@ -119,7 +119,8 @@ class PlacementAgent:
             raise ValueError('Choose a valid draft permission for this request.')
         if provider_selection_id is not None:
             if model in SIMULATED or self.owner.foreground is None: raise ValueError('Use a provider selection only for OpenRouter.')
-            settings=self.owner.foreground.settings(provider_selection_id,model,'planner',self.remote.prompt_version)
+            task='youtube_video' if scene_binding and scene_binding.get('contract')=='youtube-url-scene-assessment/v1' else 'planner'
+            settings=self.owner.foreground.settings(provider_selection_id,model,task,self.remote.prompt_version)
         else:
             settings = ({'mode': 'simulated', 'model': model} if model in SIMULATED else self.remote.settings(model))
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -148,6 +149,10 @@ class PlacementAgent:
                 self.catalogs.read(SQLitePlannerStore(db).catalogs, catalog_id)
             if expected_revision is not None and (type(expected_revision) is not int or current['revision'] != expected_revision):
                 raise PackageConflict('The campaign changed. Reload before sending the request.')
+            if scene_binding and scene_binding.get('contract')=='youtube-url-scene-assessment/v1':
+                previous_scan=SQLitePlannerStore(db).video_source_run(self.drafts.campaign_id,scene_binding['evidence_id'])
+                if previous_scan:
+                    raise PackageConflict('This source already has a scan operation. Recover its original run '+previous_scan[0]+'. Reattach the source deliberately before a new scan.')
             previous, truncated = self.conversations.begin(SQLitePlannerStore(db).conversations, session_id, settings, run_id, request,
                                                           catalog_id, current['revision'], after_message)
             context = {'request': request, 'session_id': session_id, 'catalog_id': catalog_id,

@@ -96,6 +96,8 @@ with TemporaryDirectory(prefix='campaign-review-browser-') as temp:
                     elif self.path=='/__test/expire-provider':server.provider_offset+=3601
                     elif self.path=='/__test/scene-vision':
                         server.provider.enable_vision();select_store(False)
+                    elif self.path=='/__test/scene-video':
+                        server.provider.enable_video();select_store(False)
                     elif self.path.startswith('/__test/configure-metadata?'):
                         campaign=parse_qs(urlsplit(self.path).query)['campaign'][0]
                         root=Path(temp)/f'metadata-{server.sequence}';root.mkdir()

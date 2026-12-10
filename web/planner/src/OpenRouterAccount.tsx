@@ -12,10 +12,12 @@ type Props = {
   session?: OpenRouterSession;
   defaultBudget?: Budget;
   settingsDescription?: string;
+  showModelPicker?: boolean;
+  connectionPurpose?: string;
 };
 
 export function OpenRouterAccount({onChange, ready, selectionBusy, onModelSettings, onModelSelect,
-  session: openrouter = defaultSession, defaultBudget, settingsDescription}: Props) {
+  session: openrouter = defaultSession, defaultBudget, settingsDescription,showModelPicker=true,connectionPurpose}: Props) {
   const id = useId();
   const account = useSyncExternalStore(openrouter.subscribe, openrouter.snapshot);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -44,7 +46,7 @@ export function OpenRouterAccount({onChange, ready, selectionBusy, onModelSettin
     <dialog ref={dialog} className="openrouter-account" aria-labelledby={id+"-account-title"} onClose={() => {setOpened(false); if (input.current) input.current.value = "";}}>
       <div className="account-heading"><h2 id={id+"-account-title"}>OpenRouter account</h2>
         <button type="button" autoFocus aria-label="Close OpenRouter account" onClick={() => dialog.current?.close()}>×</button></div>
-      <p>Connect your OpenRouter key to choose a model and talk to the campaign agent.</p>
+      <p>{connectionPurpose??'Connect your OpenRouter key to choose a model and talk to the campaign agent.'}</p>
       <p className="revision">The selected campaign context is sent to OpenRouter and the inference provider. No-training routing; safety retention may apply. This is not a zero-retention or residency promise.</p>
       <p role="status">{account.state === "connected" ? "Connected in this tab" : pending ? "Checking connection…" : account.state === "expired" ? "Connection expired" : account.connectionId ? "Reconnect to resume the original operation" : "Disconnected"}</p>
       {account.state!=='connected'&&!pending&&openrouter.hasServerConnection()&&<button onClick={()=>{setError('');void openrouter.restore().catch(failure=>setError(failure.message));}}>Retry server connection</button>}
@@ -71,7 +73,7 @@ export function OpenRouterAccount({onChange, ready, selectionBusy, onModelSettin
         void openrouter.disconnect().catch(() => setError("The key was cleared in this tab. Server disconnect could not be confirmed; sign out to revoke the session."));
       }}>Disconnect</button>}
       {error && <p className="error" role="alert">{error}</p>}
-      {opened && account.state === "connected" && !replace && <OpenRouterModels disabled={selectionBusy}
+      {showModelPicker && opened && account.state === "connected" && !replace && <OpenRouterModels disabled={selectionBusy}
         session={openrouter} defaultBudget={defaultBudget} settingsDescription={settingsDescription}
         onSettingsChange={onModelSettings} onSelect={onModelSelect} />}
       <p className="revision">Disconnect, replacement, expiry, sign-out or a workspace change clears the active key. Already sent requests may still complete; saved usage and history remain available.</p>

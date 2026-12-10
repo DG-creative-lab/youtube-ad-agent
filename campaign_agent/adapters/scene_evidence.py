@@ -85,6 +85,19 @@ class FileSceneEvidence:
                 raise LookupError('Scene evidence was withdrawn.')
             return value
 
+    def put_reference(self, scope, key, value):
+        """Erasable URL/consent reference, without downloading publisher media."""
+        with self.guard():
+            path=self._file(scope,key).with_suffix('.json')
+            encoded=json.dumps(value,ensure_ascii=False).encode()
+            if len(encoded)>32000: raise ValueError('Keep the video reference bounded.')
+            if path.exists():
+                if self.read(scope,key)!=value: raise ValueError('This source operation already has different content.')
+                return
+            if len(list(path.parent.glob('*.json')))>=100: raise ValueError('This campaign has reached its source allowance.')
+            pending=path.with_suffix('.json.pending')
+            pending.write_bytes(encoded);pending.chmod(0o600);pending.replace(path)
+
     def media(self, scope, key):
         with self.guard():
             value = self.read(scope, key)

@@ -111,11 +111,11 @@ class CampaignConversations:
                     'messages': messages, 'latest_message': messages[-1]['id'] if messages else 0,
                     'latest_run_id': messages[-1]['run_id'] if messages else None}
 
-    def list(self):
+    def list(self, *, include_video=True):
         self.planner.drafts.require("youtube:campaign.read")
         with self.storage.read() as store:
             return [{'id': key, 'model': json.loads(settings)['model'], 'title': title[:80]}
                     for key, settings, title in store.list_rows(
                         self.planner.drafts.scope.client_id, self.planner.drafts.scope.brand_id,
                         self.operator.id, self.planner.drafts.campaign_id)
-                    if title]
+                    if title and (include_video or json.loads(settings).get('profile')!='youtube_video')]

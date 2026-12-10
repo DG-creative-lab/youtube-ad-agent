@@ -51,11 +51,17 @@ class LocalCampaignIntake:
 
     def scene_service(self, runtime):
         def candidates(key):
-            view = self.read(runtime.drafts.campaign_id)
-            artifact = next((x for x in view['draft']['preparation_drafts'] if x['id'] == key), None)
-            if not artifact or artifact.get('availability', 'available') != 'available':
+            draft=runtime.drafts.read()
+            artifact=next((x for x in draft['preparation_drafts'] if x['id']==key),None)
+            if not artifact or artifact['status']!='current':
                 return set()
-            return {x['video_id'] for x in artifact['result'].get('candidates', [])}
+            result=artifact['result']
+            if result.get('schema')=='video-shortlist-reference/v1':
+                if self.live_metadata is None:return {}
+                projection=self.live_metadata.read(runtime.drafts.command_store(),runtime.drafts.campaign_id,result)
+                if projection['availability']!='available':return {}
+                result=projection['result']
+            return {x['video_id']:x for x in result.get('candidates', [])}
         return CampaignScenes(runtime.drafts, self.scene_store,
             lambda: {(r['id'], r['version']) for r in knowledge_context(runtime.knowledge.read()['records'])['sources']},
             candidates, self.scene_example, time)
@@ -140,7 +146,7 @@ class LocalCampaignIntake:
 
     def read(self, campaign, conversation_id=None):
         runtime, item = self.runtime(campaign)
-        conversations = runtime.planner.conversations.list()
+        conversations = runtime.planner.conversations.list(include_video=False)
         if conversation_id is not None and (not isinstance(conversation_id, str) or not re.fullmatch('[0-9a-f]{32}', conversation_id)):
             raise ValueError('Choose a valid saved conversation.')
         selected = conversation_id or (conversations[0]['id'] if conversations else item['session_id'])
@@ -237,17 +243,22 @@ class LocalCampaignIntake:
         runtime = bind(runtime)
         scene_binding = None
         if scene_fields:
-            if (not isinstance(data['scene_id'], str) or not re.fullmatch('[0-9a-f]{32}', data['scene_id'])
-                    or item.get('model') != 'provider'):
+            if (not isinstance(data.get('scene_id'), str) or not re.fullmatch('[0-9a-f]{32}', data['scene_id'])):
                 raise ValueError('Use a qualified campaign model for this scene assessment.')
             inspection_id = data.get('scene_inspection_id')
             if inspection_id is not None and (not isinstance(inspection_id, str) or not re.fullmatch('[0-9a-f]{32}', inspection_id)):
                 raise ValueError('Choose a current scene inspection.')
             scene_binding = runtime.scenes.pin(data['scene_id'], model=True, inspection_id=inspection_id)
+            if item.get('model')!='provider' and scene_binding.get('contract')!='youtube-url-scene-assessment/v1':
+                raise ValueError('Use a qualified campaign model for this scene assessment.')
+        video=scene_binding is not None and scene_binding.get('contract')=='youtube-url-scene-assessment/v1'
+        if video and (inspection_id is not None or 'conversation_id' in data or 'conversation_nonce' in data or data['after_message']!=0):
+            raise ValueError('A YouTube scan has its own original operation, without a chat conversation override.')
         if runtime.drafts.command_store() != data['store_id']:
             raise PackageConflict('This request belongs to a different store. Reload before continuing.')
         existing = runtime.planner.read(data['operation_id']) if runtime.planner.owns(data['operation_id']) else None
-        session_id = existing['planner']['session_id'] if existing else data.get('conversation_id', item['session_id'])
+        session_id = (existing['planner']['session_id'] if existing else
+            package_fingerprint({'youtube_scan':data['operation_id'],'campaign':campaign})[:32] if video else data.get('conversation_id', item['session_id']))
         if existing and 'conversation_id' in data and data['conversation_id'] != session_id:
             raise PackageConflict('Recover this operation in its original conversation.')
         if 'conversation_nonce' in data:
@@ -262,7 +273,7 @@ class LocalCampaignIntake:
             conversation = runtime.planner.conversations.read(session_id)
         except LookupError:
             conversation = None
-        if conversation is None and session_id != item['session_id'] and 'conversation_nonce' not in data:
+        if conversation is None and session_id != item['session_id'] and 'conversation_nonce' not in data and not video:
             raise ValueError('A new conversation requires its campaign-bound identity.')
         if conversation:
             original = next((m for m in conversation['messages']
@@ -271,7 +282,7 @@ class LocalCampaignIntake:
                 catalog = original['catalog_id']  # Recover pre-upgrade admitted jobs unchanged.
         permission = (existing['planner']['draft_permission'] if existing else
                       'knowledge' if request_text(data['request']).casefold().startswith('remember ') else 'brief')
-        provider = item.get('model') == 'provider'
+        provider = item.get('model') == 'provider' or video
         if provider and (foreground is None or set(data) - scene_fields not in (
                 provider_fields, provider_fields | {'conversation_id'}, provider_fields | {'conversation_id', 'conversation_nonce'})):
             raise ProviderError('waiting_for_credentials')
@@ -284,4 +295,4 @@ class LocalCampaignIntake:
         if provider:
             foreground.use_run(run)
         outcome = self.advance(runtime, run)
-        return {**self.read(campaign, session_id), 'run': outcome}
+        return {**self.read(campaign, item['session_id'] if video else session_id), 'run': outcome}
