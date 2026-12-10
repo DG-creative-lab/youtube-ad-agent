@@ -24,7 +24,9 @@ test('publisher URL → Gemini scan → deliberate playback review → handoff a
   await dialog.getByRole('button',{name:'Close OpenRouter account',exact:true}).click();
   const before=(await (await request.get('/__test/state',{headers})).json()).provider_calls;
   await page.route('**/api/campaign/intake/*/run',async route=>{const response=await route.fetch();expect(response.status()).toBe(200);await route.abort();},{times:1});
+  const lostReply=page.waitForEvent('requestfailed',request=>request.url().endsWith('/run'));
   await page.getByRole('button',{name:'Analyse YouTube URL with Gemini',exact:true}).click();
+  await lostReply;
   await expect(page.getByRole('button',{name:'Recover original brief request',exact:true})).toBeEnabled();
   expect((await (await request.get('/__test/state',{headers})).json()).provider_calls).toBe(before+1);
   const pending=await page.evaluate(()=>sessionStorage.getItem('campaign-intake:pending-v1'));
