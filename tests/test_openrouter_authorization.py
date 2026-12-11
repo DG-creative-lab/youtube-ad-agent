@@ -40,7 +40,7 @@ class AuthorizationTests(unittest.TestCase):
 
     def counts(self):
         with closing(sqlite3.connect(self.c.path)) as db:
-            return {t:(db.execute('SELECT COUNT(*) FROM '+t).fetchone()[0] if db.execute("SELECT 1 FROM sqlite_master WHERE name=?",(t,)).fetchone() else 0) for t in ('provider_connections','provider_selections','model_inference_records','agent_runs','campaign_revisions')}
+            return {t:db.execute('SELECT COUNT(*) FROM '+t).fetchone()[0] for t in ('provider_connections','provider_selections','inference_ledger','agent_runs','campaign_revisions')}
 
     def test_authorize_exchange_handle_reload_expiry_and_no_implicit_inference(self):
         before=self.counts();a=self.begin();u=urlsplit(a['authorization_url']);q=parse_qs(u.query)
