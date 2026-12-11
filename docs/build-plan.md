@@ -1,5 +1,21 @@
 # Campaign agent build plan
 
+## Public YouTube URL analysis · #155 · MVP priority
+
+Start from accepted main / PR #164 at `695910dcf8817741974633427ef596e1bebbc09f`.
+The owner deferred direct OpenAI scene research and closed PR #165 unmerged;
+preserve its branch, but do not make it a release dependency. The next product
+slice is [Gemini public YouTube URL analysis](gemini-youtube-url.md): attach the
+selected publisher identity and source-use attestation, qualify the AI Studio
+route through the existing account, scan once, inspect proposed intervals,
+deliberately load publisher playback and export the existing reviewed handoff.
+No video ownership, download, upload or supplied transcript is required.
+
+The first route is `google/gemini-3.7-flash` on `google-ai-studio`. Reserve the
+entire advertised input ceiling and one bounded completion; never assume a URL,
+requested processing mode or prompt duration bounds upstream cost. Live access,
+actual processing coverage and independent scene quality remain separate evidence.
+
 ## Stage 3 completion candidate · #155
 
 PR #163 was human-merged at `9a92144c2e963f8af9835db67b55c5277e38ddb0`.

@@ -21,6 +21,20 @@ class BriefProvider:
         self.metadata.profiles=tuple(replace(p,model=model,endpoint_hash=endpoint_fingerprint(self.metadata.endpoint),
             evidence='Authored image fixture; not real model qualification.') for p in self.metadata.profiles)
 
+    def enable_video(self):
+        model='google/gemini-3.7-flash'
+        self.metadata.rows[0].update(id=model,name='Authored Gemini video model',architecture={'input_modalities':['text','video'],'output_modalities':['text']})
+        self.metadata.endpoint.update(model_id=model,tag='google-ai-studio',provider_name='Google AI Studio',
+            context_length=1048576,max_completion_tokens=65536,max_prompt_tokens=None,service_tier=None,status=0)
+        # Authored reconstruction of the public AI Studio rates, checked 10 Dec 2026.
+        # https://openrouter.ai/api/v1/models/google/gemini-3.7-flash/endpoints
+        self.metadata.endpoint['pricing']={'prompt':'0.00000075','completion':'0.00000375',
+            'image':'0.00000075','audio':'0.00000075','input_audio_cache':'0.000000075',
+            'web_search':'0.014','internal_reasoning':'0.00000375','input_cache_read':'0.000000075',
+            'input_cache_write':'0.0000000416666666666667','discount':0.5}
+        self.metadata.endpoint['supported_parameters'].append('max_tokens')
+        self.metadata.endpoints=lambda credential,selected:[self.metadata.endpoint] if selected==model else []
+
     def transport(self, request, *, timeout):
         body = json.loads(request.data)
         self.calls.append(body)
@@ -32,7 +46,11 @@ class BriefProvider:
                 result = json.loads(message['content'])
                 if 'brief' in result:
                     current = result['brief']
-        if context.get('contract') == 'scene-assessment/v2':
+        if context.get('contract') == 'youtube-url-scene-assessment/v1':
+            tool,arguments='save_scene_assessment',{'proposal':{'status':'proposed','scenes':[
+                {'task_fit':'match','interruption':'proposed_break','currency':'unknown','reason':'task_demonstrated','start_ms':4000,'end_ms':16000},
+                {'task_fit':'partial','interruption':'unknown','currency':'unknown','reason':'insufficient_evidence','start_ms':20000,'end_ms':25000}]}}
+        elif context.get('contract') == 'scene-assessment/v2':
             tool,arguments='save_scene_assessment',{'proposal':{'task_fit':'match','interruption':'proposed_break',
                 'currency':'unknown','reason':'task_demonstrated','cue_ids':[c['id'] for c in context['windows']],
                 'frame_ids':[f['id'] for f in context['frames']]}}
@@ -58,7 +76,7 @@ class BriefProvider:
                     'title': 'Try narration', 'task': current.get('task') or 'Generate and play one narration line for the clip.',
                     'clip_seconds': seconds, 'evidence': [evidence],
                     'assumptions': ['Authored example; no genuine model quality or participant outcome is demonstrated.']}}
-        data = {'id': 'gen-authored-brief-' + str(len(self.calls)), 'model': body['model'],
+        data = {'id': 'gen-authored-brief-' + str(len(self.calls)), 'model': body['model'], 'provider':'Google AI Studio',
                 'usage': {'cost': 0, 'prompt_tokens': 100, 'completion_tokens': 100},
                 'choices': [{'finish_reason': 'tool_calls', 'message': {'tool_calls': [{
                     'id': 'call-authored-' + str(len(self.calls)), 'type': 'function',

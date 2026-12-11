@@ -16,7 +16,7 @@ type MetadataCapability = {state: string; preferred: "authored_fixture" | "youtu
   project_reference?: string; remaining_units?: number; max_units_24h?: number; max_requests?: number; expires_at?: number; search_enabled?: boolean; remaining_searches?: number};
 type DiscoveryOptions = {query: string | null; country: string | null; language: string | null};
 type View = {discovery_defaults?: {query: string; country: string | null; language: string | null}; initial_session_id: string; metadata_capability?: MetadataCapability; conversations: {id: string; title: string; model: string}[]; mode?: string; model?: string; context_changed?: boolean; draft: {campaign_id: string; revision: number; brief: {title: string; task: string; constraints: Record<string,unknown>}; preparation_drafts: {id: string; title: string; status: string}[]}; conversation: Conversation | null; campaigns: Summary[]; store_id: string; run?: {run_id: string; status: string} | null; initial_request?: {request: string; run_id: string} | null};
-type Pending = {sourceStore: string; campaign: string; body: Record<string,unknown>; provider?: boolean; kind?: "shortlist" | "forget_metadata" | "scene"; preserveText?: boolean; download?:boolean};
+type Pending = {sourceStore: string; campaign: string; body: Record<string,unknown>; provider?: boolean; kind?: "shortlist" | "forget_metadata" | "scene" | "video"; preserveText?: boolean; download?:boolean};
 const pendingKey = "campaign-intake:pending-v1";
 const discoveryIntent = /^(?:(?:please|can you|could you|would you|help me)\s+)*(?:find|discover|search(?: for)?)\s+(?:(?:some|relevant|suitable|appropriate)\s+)*videos?\b/i;
 const path = (id: string) => "/api/campaign/intake" + (id ? "/" + encodeURIComponent(id) : "");
@@ -35,7 +35,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
   const [pending, setPending] = useState<Pending | null>(() => readRetainedIntakeCommand<Pending>(sessionStorage,pendingKey));
   const [inspect, setInspect] = useState(false);
   const [shortlistOpen, setShortlistOpen] = useState<string | null>(null);
-  const [sceneOpen,setSceneOpen]=useState(false);
+  const [sceneOpen,setSceneOpen]=useState(()=>pending?.kind==='video'||pending?.kind==='scene');
   const [sceneCandidate,setSceneCandidate]=useState<{shortlist_id:string;video_id:string;authored:boolean}|null>(null);
   const [metadataSource, setMetadataSource] = useState<"authored_fixture" | "youtube_api" | null>(null);
   const [discoveryQuery,setDiscoveryQuery]=useState("");
@@ -149,7 +149,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
         ? await session!.request<View>("/api/agent/run", command.body, true)
         : await request<View>(path(command.campaign) + (command.kind === "shortlist" ? "/shortlist" : command.kind === "forget_metadata" ? "/shortlist/forget" : command.kind === "scene" ? "/scene" : ""), command.body);
       if (epoch.current !== current) return;
-      if (command.kind === "forget_metadata" || command.kind === "scene") {
+      if (command.kind === "forget_metadata" || command.kind === "scene" || command.kind === 'video') {
         // Acknowledged deletion cannot depend on a later history read succeeding.
         // Keep the selected conversation while replacing its metadata projection.
         const forgotten = result;
@@ -192,7 +192,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     } catch (failure) {
       if (epoch.current === current) {
         setError(failure instanceof Error ? failure.message : "The response was interrupted. Recover the original request.");
-        if(command.kind==='scene'){
+        if(command.kind==='scene'||command.kind==='video'){
           // A denied refresh/download may reveal revoked source authority.
           // Hide cached private projections before attempting a fresh read.
           setView(previous=>previous?{...previous,draft:{...previous.draft,preparation_drafts:previous.draft.preparation_drafts.map(item=>{
@@ -243,6 +243,27 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
         ...(freshConversation&&freshNonce&&{conversation_nonce:freshNonce})};
       retain({sourceStore,campaign,body,provider:true,preserveText});setSceneOpen(true);
     }catch(failure){setError(failure instanceof Error?failure.message:'Could not prepare model assessment.');}
+  }
+
+  async function youtubeScan(evidenceId:string){
+    if(!view||!campaign||pending||busy||!session)return;
+    const current=epoch.current;setBusy(true);let dispatched=false;
+    try{
+      if(session.snapshot().state!=='connected')throw new Error('Connect this campaign’s OpenRouter account before a Gemini video scan.');
+      const model='google/gemini-3.7-flash';
+      const catalogue=await session.models(model);
+      const selected=await session.select(model,catalogue.catalogue_revision,'1.00','youtube_video');
+      if(epoch.current!==current)return;
+      const body={request:'Analyse this public YouTube video for the saved product task.',scene_id:evidenceId,
+        operation_id:crypto.randomUUID().replaceAll('-',''),revision:view.draft.revision,after_message:0,
+        store_id:view.store_id,model:selected.model,provider_selection_id:selected.selection_id};
+      openrouter.assertSafe(body);session.assertSafe(body);
+      const command:Pending={sourceStore,campaign,kind:'video',provider:true,preserveText:true,body};
+      const locator:Pending={...command,body:{run_id:body.operation_id,store_id:body.store_id}};
+      sessionStorage.setItem(pendingKey,serializeIntakeCommand(locator));setPending(locator);setSceneOpen(true);
+      dispatched=true;void execute(command);
+    }catch(failure){if(epoch.current===current)setError(failure instanceof Error?failure.message:'The Gemini video route is unavailable.');}
+    finally{if(!dispatched&&epoch.current===current)setBusy(false);}
   }
 
   function metadataCommand(requestText: string, source: "authored_fixture" | "youtube_api", refresh: boolean, preserveText=false, discovery?: DiscoveryOptions) {
@@ -333,8 +354,9 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
         <select id={id+"-preparation"} value={preparation} disabled={busy || Boolean(pending)} onChange={event => setPreparation(event.target.value)}>
           <option value="simulated">Keyless text baseline</option><option value="provider">Campaign-scoped model</option>
         </select><p>The model path first saves this campaign, then requires its own qualified account, model and budget.</p></details>}
-      {view?.model === "provider" && session && <OpenRouterAccount key={campaign+sourceStore+(credentialConversation ?? "original")} session={session}
-        ready={!busy} selectionBusy={busy || Boolean(view.conversation) && !freshConversation} defaultBudget="0"
+      {(view?.model === "provider" || sceneOpen) && session && <OpenRouterAccount key={campaign+sourceStore+(credentialConversation ?? "original")} session={session}
+        showModelPicker={view?.model==='provider'} connectionPurpose={view?.model!=='provider'?'Connect your OpenRouter account for Gemini public YouTube URL analysis. Your brief stays on its current preparation path.':undefined}
+        ready={!busy} selectionBusy={busy || Boolean(view?.conversation) && !freshConversation} defaultBudget="0"
         settingsDescription="Model and budget bind this conversation. Start a new conversation in the same campaign to qualify a fresh connection or model."
         onChange={() => setError("")} onModelSettings={() => setError("")}
         onModelSelect={() => setError("")} />}
@@ -370,7 +392,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
         onScene={videoId=>{setSceneCandidate({shortlist_id:shortlists.at(-1)!.id,video_id:videoId,authored:shortlists.at(-1)!.result.source==='authored_fixture'});setSceneOpen(true);}} />}
       {sceneOpen&&view&&<SceneAssessment key={sourceStore+campaign+conversationId+(freshConversation??'')+(sceneCandidate?.shortlist_id??'')+(sceneCandidate?.video_id??'')} campaign={campaign}
         artifacts={view.draft.preparation_drafts.filter(x=>'kind' in x&&['scene_evidence','scene_inspection','scene_assessment','scene_review','creative_spec','creative_handoff'].includes(String(x.kind))) as SceneArtifact[]}
-        candidate={sceneCandidate} busy={busy||Boolean(pending)} model={view.model==='provider'} claims={'approved_claims' in view.draft.brief ? view.draft.brief.approved_claims as string[] : []} onCommand={sceneCommand} onModel={(id,inspection)=>sceneModel(id,true,inspection)} onError={setError} />}
+        candidate={sceneCandidate} busy={busy||Boolean(pending)} model={view.model==='provider'} claims={'approved_claims' in view.draft.brief ? view.draft.brief.approved_claims as string[] : []} onCommand={sceneCommand} onModel={(id,inspection)=>sceneModel(id,true,inspection)} onYoutube={id=>void youtubeScan(id)} onError={setError} />}
       {!campaign && <><p>Paste the brief, even if it is rough. Reviewed workspace Knowledge will be linked to the request. Attachments and URL fetching are unavailable.</p>
         <button type="button" disabled={busy || Boolean(pending)} onClick={() => {setPreparation("simulated"); setText("Promote a voice tool: let viewers generate and play narration for an 8 second clip.");}}>Use keyless narration example</button></>}
       {view?.context_changed && <p role="status">Reviewed source material changed. Its dependent handoff is stale; revise the brief before preparing it again.</p>}

@@ -5,6 +5,7 @@ import json
 import re
 
 from campaign_agent.domain import scenes
+from campaign_agent.domain import youtube_scenes
 from campaign_agent.domain.briefs import SCHEMA
 from campaign_agent.domain.errors import PackageConflict
 from campaign_agent.domain.fingerprints import package_fingerprint as digest
@@ -46,10 +47,17 @@ class CampaignScenes:
                 or item['brief_revision'] != current['brief']['revision']):
             raise PackageConflict('Scene evidence is stale. Attach it against the current brief and shortlist.')
         value = self.store.read(self.scope(), key)
-        scenes.evidence({k: value[k] for k in ('title', 'duration_ms', 'cues', 'rights')})
+        public = value.get('source_kind') == 'youtube_url'
+        if public:
+            youtube_scenes.validate_source(value,self.clock())
+            candidate=self.shortlist(shortlist['id']).get(value['video_id'])
+            if candidate is None:raise LookupError('The current public source metadata is unavailable. Refresh the shortlist and reattach.')
+            youtube_scenes.duration_ms(candidate.get('duration'))
+        else:
+            scenes.evidence({k: value[k] for k in ('title', 'duration_ms', 'cues', 'rights')})
         if value['rights']['expires_at'] is not None and value['rights']['expires_at'] <= self.clock():
             raise PackageConflict('The source rights have expired.')
-        self.store.media(self.scope(), key)
+        if not public: self.store.media(self.scope(), key)
         if model and not value['rights']['model_processing']:
             raise PermissionError('External model processing is not permitted for this source.')
         if export and not value['rights']['handoff']:
@@ -63,7 +71,9 @@ class CampaignScenes:
             if (inspected['status'] != 'current' or inspected['evidence_id'] != item['id']
                     or inspected['binding'] != scenes.binding(item, value)):
                 raise PackageConflict('Inspect the current scene evidence before using sampled frames.')
-        return scenes.binding(item, value, inspected)
+        result=scenes.binding(item, value, inspected)
+        if value.get('source_kind')=='youtube_url': result['contract']=youtube_scenes.CONTRACT
+        return result
 
     def pin(self, key, *, model=False, inspection_id=None):
         with self.store.guard(), self.drafts._storage.read() as records:
@@ -103,6 +113,13 @@ class CampaignScenes:
             if current != binding:
                 raise PackageConflict('The scene evidence changed. Start a fresh assessment.')
             source = self.store.read(self.scope(), binding['evidence_id'])
+            if source.get('source_kind')=='youtube_url':
+                result={k:source[k] for k in ('url','video_id','duration_ms','source_kind')}
+                with self.drafts._storage.read() as records:
+                    item=self.find(self.current(records,self.drafts.command_store()),binding['evidence_id'])
+                candidate=self.shortlist(item['shortlist_id'])[source['video_id']]
+                result['_validation_duration_ms']=youtube_scenes.duration_ms(candidate.get('duration'))
+                return result
             # Neither API metadata nor source paths/rights prose are model input.
             result = {k: source[k] for k in ('duration_ms', 'cues')}
             if binding.get('inspection_id'):
@@ -122,12 +139,20 @@ class CampaignScenes:
         validation = value
         if binding.get('inspection_id'):
             validation = self.visual_evidence(value, self.find(current, binding['inspection_id']))
-        result = scenes.assessment(proposal, validation)
+        public=value.get('source_kind')=='youtube_url'
+        if public:
+            candidate=self.shortlist(item['shortlist_id'])[value['video_id']]
+            validation={**value,'duration_ms':youtube_scenes.duration_ms(candidate.get('duration'))}
+        results=youtube_scenes.results(proposal,validation) if public else [scenes.assessment(proposal, validation)]
         saved = deepcopy(current); saved['revision'] += 1
-        artifact = {'id': operation, 'kind': 'scene_assessment', 'title': 'Grounded scene assessment',
-            'status': 'current', 'evidence_id': item['id'], 'binding': binding,
-            'brief_revision': current['brief']['revision'], 'mode': mode, 'result': result}
-        saved['preparation_drafts'].append(artifact)
+        for index,result in enumerate(results):
+            artifact = {'id': operation if index==0 else digest([operation,index])[:32],
+                'kind': 'scene_assessment', 'title': 'YouTube video scene proposal' if public else 'Grounded scene assessment',
+                'status': 'current', 'evidence_id': item['id'], 'binding': binding,
+                'brief_revision': current['brief']['revision'], 'mode': mode, 'result': result,
+                **({'scan_id':operation,'provider_evidence':{'input_mode':'youtube_url','requested_processing':'static',
+                    'actual_processing':'unverified','temporal_coverage':'unknown'}} if public else {})}
+            saved['preparation_drafts'].append(artifact)
         self.append(records, saved)
         return {'revision': saved['revision'], 'message': 'Scene assessment saved. Review its timed evidence and preview before selecting a moment.',
                 'scene_assessment_id': operation, 'reply_version': 1, 'reply_code': 'scene_assessed'}, 'ready_for_review'
@@ -147,7 +172,7 @@ class CampaignScenes:
             except BaseException:
                 # An erasable file must not survive an acknowledged native
                 # rollback with no reference through which its owner can erase it.
-                if (type(command) is dict and command.get('action') in {'example', 'attach'}
+                if (type(command) is dict and command.get('action') in {'example', 'attach', 'attach_url'}
                         and isinstance(command.get('operation_id'), str)
                         and re.fullmatch('[0-9a-f]{32}', command['operation_id'])):
                     try:
@@ -163,6 +188,7 @@ class CampaignScenes:
     def _command(self, command):
         common = {'action', 'operation_id', 'store_id', 'revision'}
         extras = {'example': {'shortlist_id', 'video_id'}, 'attach': {'shortlist_id', 'video_id', 'evidence', 'media_base64'},
+                  'attach_url':{'shortlist_id','video_id','permission_reference','expires_at'},
                   'assess': {'evidence_id'}, 'propose': {'evidence_id', 'proposal'},
                   'inspect': {'evidence_id', 'cue_ids'}, 'propose_visual': {'evidence_id', 'inspection_id', 'proposal'},
                   'configure_handoff': {'review_id','specification'},
@@ -208,7 +234,7 @@ class CampaignScenes:
             saved = deepcopy(current); saved['revision'] += 1
             artifact = {'id': operation, 'kind': 'scene_receipt', 'title': 'Scene operation receipt', 'status': 'current',
                         'input_hash': digest(command), 'brief_revision': current['brief']['revision']}
-            if action in {'attach', 'example'}:
+            if action in {'attach', 'example', 'attach_url'}:
                 shortlist = self.find(current, command['shortlist_id'], 'video_shortlist')
                 if shortlist['status'] != 'current':
                     raise PackageConflict('Select a current shortlist before attaching evidence.')
@@ -216,7 +242,15 @@ class CampaignScenes:
                 candidates = self.shortlist(shortlist['id'])
                 if command['video_id'] not in candidates:
                     raise ValueError('Choose an available candidate from this exact shortlist.')
-                if action == 'example':
+                if action == 'attach_url':
+                    if sum(x.get('source_kind')=='youtube_url' and x.get('status')=='current' for x in current['preparation_drafts'])>=3:
+                        raise ValueError('Keep at most three current sources; withdraw an old source before adding another.')
+                    candidate=candidates[command['video_id']]
+                    youtube_scenes.duration_ms(candidate.get('duration'))
+                    value=youtube_scenes.source(command['video_id'],600000,
+                        command['permission_reference'],command['expires_at'],self.clock())
+                    self.store.put_reference(self.scope(),operation,value)
+                elif action == 'example':
                     if command['video_id'] != 'demoEdit001' or shortlist['result']['source'] != 'authored_fixture':
                         raise ValueError('The original tutorial example belongs only to the fictional editing candidate.')
                     value, media = self.example()
@@ -228,10 +262,10 @@ class CampaignScenes:
                         raise ValueError('Use an MP4 up to 3 MB.')
                     media = self.store.decode(command['media_base64'])
                     value['authored_example'] = False
-                value.update(media_sha256=hashlib.sha256(media).hexdigest(), video_id=command['video_id'])
+                if action!='attach_url': value.update(media_sha256=hashlib.sha256(media).hexdigest(), video_id=command['video_id'])
                 if value['rights']['expires_at'] is not None and value['rights']['expires_at'] <= self.clock():
                     raise PermissionError('The source rights have expired.')
-                self.store.put(self.scope(), operation, value, media)
+                if action!='attach_url': self.store.put(self.scope(), operation, value, media)
                 for prior in saved['preparation_drafts']:
                     if prior.get('kind') == 'scene_evidence' and prior['status'] == 'current':
                         try: previous = self.store.read(self.scope(), prior['id'])
@@ -241,6 +275,7 @@ class CampaignScenes:
                             for dependent in saved['preparation_drafts']:
                                 if dependent.get('evidence_id') == prior['id']: dependent['status'] = 'stale'
                 artifact.update(kind='scene_evidence', title='Permitted scene evidence', shortlist_id=shortlist['id'])
+                if action=='attach_url': artifact['source_kind']='youtube_url'
             elif action == 'inspect':
                 item, value = self.source(current, command['evidence_id'])
                 artifact.update(kind='scene_inspection', title='Sampled scene frames', evidence_id=item['id'],
@@ -248,6 +283,8 @@ class CampaignScenes:
                         'cue_ids':command['cue_ids'], 'frames':captured, 'coverage':'Two still frames at the window boundaries; unsampled motion and audio remain unverified.'})
             elif action in {'assess', 'propose', 'propose_visual'}:
                 item, value = self.source(current, command['evidence_id'])
+                if value.get('source_kind')=='youtube_url':
+                    raise ValueError('Public YouTube references require the dedicated Gemini video scan, not a transcript proposal.')
                 proposal = command.get('proposal')
                 binding = self._binding(current, item, value, command.get('inspection_id'))
                 mode = 'operator_proposal' if action != 'assess' else 'transcript_rules_baseline'
@@ -338,6 +375,11 @@ class CampaignScenes:
                 if reviewed['binding'].get('inspection_id'):
                     artifact['handoff']['scene']['frame_ids'] = assessed['result']['frame_ids']
                     artifact['handoff']['sampled_evidence'] = deepcopy(self.find(current, reviewed['binding']['inspection_id'])['inspection'])
+                if value.get('source_kind')=='youtube_url':
+                    artifact['handoff'].pop('media_sha256',None)
+                    artifact['handoff'].update(source_url=value['url'],source_version=value['source_version'],
+                        video_analysis=deepcopy(assessed.get('provider_evidence',{})),
+                        timestamp_authority='Model-proposed intervals; operator playback review required. Publisher media bytes are not version-verified.')
                 if specification:
                     spec = specification['specification']
                     artifact['handoff'].update(schema='creative-scene-handoff/v2', specification_id=specification['id'],
@@ -371,6 +413,8 @@ class CampaignScenes:
                     projected['availability'] = 'available'
                     if item['kind'] == 'scene_evidence':
                         projected['source'] = {k: value[k] for k in ('title', 'duration_ms', 'cues', 'rights', 'media_sha256', 'authored_example', 'video_id')}
+                        if value.get('source_kind')=='youtube_url':
+                            projected['source'].update({k:value[k] for k in ('source_kind','url','source_version','coverage')})
                     if item.get('status') != 'current': projected.pop('handoff', None)
                     if projected.get('handoff'):
                         projected['handoff']['source_permissions'] = deepcopy(value['rights'])

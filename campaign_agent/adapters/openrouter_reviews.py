@@ -174,6 +174,8 @@ class OpenRouterInference:
             "response_model": self._identifier(data.get("model")),
             "usage": {**tokens, "cost_usd": cost},
         }
+        if settings.get('profile')=='youtube_video':
+            metadata['response_provider']='Google AI Studio' if data.get('provider')=='Google AI Studio' else 'unverified'
         error=data.get('error')
         status=error.get('code') if isinstance(error,dict) and type(error.get('code')) is int and 400<=error['code']<=599 else http_status
         if error or http_status>=400:
@@ -305,6 +307,11 @@ class OpenRouterBriefPlanner(OpenRouterPlanner):
     prompt_version = BRIEF_MODEL_PROMPT
 
     def validate_turn(self, context, history, settings):
+        if context.get('scene_binding',{}).get('contract')=='youtube-url-scene-assessment/v1':
+            self.scene_service.model_evidence(context['scene_binding'],images=False)
+            if not settings.get('foreground') or settings.get('profile')!='youtube_video':
+                raise ProviderError('route_unqualified')
+            return
         if context.get('scene_binding', {}).get('contract') == 'scene-assessment/v2':
             # Called under the runner's preflight transaction. Validate the
             # pinned manifest/permissions here; decode only after it releases.
@@ -339,7 +346,12 @@ class OpenRouterBriefPlanner(OpenRouterPlanner):
             args = parse_json(function['arguments'])
             if function['name'] != 'save_scene_assessment' or set(args) != {'proposal'}:
                 raise ValueError('invalid_scene_response')
-            assessment(args['proposal'], scene_source)
+            if context['scene_binding'].get('contract')=='youtube-url-scene-assessment/v1':
+                from campaign_agent.domain.youtube_scenes import scan
+                if receipt['inference'].get('response_provider')!='Google AI Studio': raise ValueError('unverified_video_provider')
+                scan(args['proposal'],{'duration_ms':scene_source['_validation_duration_ms']})
+            else:
+                assessment(args['proposal'], scene_source)
             receipt['message'] = {'content': None, 'tool_calls': [{'id': 'scene-assessment', 'type': 'function',
                 'function': {'name': 'save_scene_assessment', 'arguments': json.dumps(args)}}]}
         except (KeyError, TypeError, ValueError, AttributeError):

@@ -75,7 +75,10 @@ def compatible_model(raw, task):
             or not isinstance(architecture.get('input_modalities'),list) or 'text' not in architecture['input_modalities']
             or architecture.get('output_modalities')!=['text']):
         return False
-    required={'planner':{'tools','tool_choice'},'structured_review':{'response_format','structured_outputs'}}
+    required={'planner':{'tools','tool_choice'},'structured_review':{'response_format','structured_outputs'},
+              'youtube_video':{'tools','tool_choice'}}
+    if task=='youtube_video' and (raw.get('id')!='google/gemini-3.7-flash' or 'video' not in architecture['input_modalities']):
+        return False
     return task in required and required[task]<=set(parameters)
 
 

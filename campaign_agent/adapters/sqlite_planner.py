@@ -53,6 +53,12 @@ class SQLitePlannerStore:
     def job_snapshot_row(self, run_id):
         return self.connection.execute('SELECT snapshot FROM planner_jobs WHERE run_id=?', (run_id,)).fetchone()
 
+    def video_source_run(self, campaign_id, evidence_id):
+        return self.connection.execute('''SELECT j.run_id FROM planner_jobs j JOIN agent_runs r ON r.id=j.run_id
+            WHERE r.campaign_id=? AND json_extract(j.snapshot,'$.scene_binding.evidence_id')=?
+            AND json_extract(j.snapshot,'$.scene_binding.contract')='youtube-url-scene-assessment/v1' LIMIT 1''',
+            (campaign_id,evidence_id)).fetchone()
+
     def upsert_default(self, client_id, brand_id, actor_id, model):
         self.connection.execute(
             'INSERT INTO planner_defaults VALUES(?,?,?,?) ON CONFLICT DO UPDATE SET model=excluded.model',

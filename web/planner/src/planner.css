@@ -354,3 +354,4 @@ html[data-appearance="dark"] main button {background:var(--panel); color:var(--i
 .scene-frames { display:flex; flex-wrap:wrap; gap:1rem; }
 .scene-frames figure { margin:0; max-width:100%; }
 .scene-frames img { display:block; max-width:100%; height:auto; }
+.scene-assessment iframe { display:block; width:100%; max-width:960px; height:auto; aspect-ratio:16 / 9; border:0; }

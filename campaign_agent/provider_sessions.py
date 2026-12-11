@@ -73,7 +73,7 @@ def validate_fields(action, data):
                     raise ProviderError("invalid_request") from None
     if action=='select':
         model_id(data['model_id'])
-        if data['profile'] not in ('planner','structured_review') or data['max_run_cost_usd'] not in ('0','0.25','1.00'):
+        if data['profile'] not in ('planner','structured_review','youtube_video') or data['max_run_cost_usd'] not in ('0','0.25','1.00'):
             raise ProviderError('invalid_request')
     if action=='connect' and data.get('credential_transport') not in (None,'handle-v1'):
         raise ProviderError('invalid_request')
@@ -318,6 +318,9 @@ class ProviderSessions:
             'observed_at':entry['observed_at'],'expires_at':entry['expires_at'],'route_check_available':self.route_selector is not None,'models':rows,'next_cursor':cursor},credential)
 
     def select_route(self, credential, model, task, *, previous=None):
+        if task=='youtube_video':
+            from .application.youtube_video_policy import select_video_endpoint
+            return select_video_endpoint(model,self.metadata.endpoints(credential,model),self.clock(),previous=previous)
         if self.route_selector is not None:
             return self.route_selector(credential,model,task,now=self.clock(),previous=previous)
         return select_endpoint(model,task,self.metadata.endpoints(credential,model),self.profiles,self.clock())

@@ -5,21 +5,27 @@ import type {Cue} from './scene-input';
 import {SceneProduction} from './SceneProduction';
 import type {CreativeSpec,ProductionForm} from './SceneProduction';
 export type SceneArtifact={id:string;kind:string;title:string;status:string;availability:string;evidence_id?:string;shortlist_id?:string;assessment_id?:string;review_id?:string;decision?:string;mode?:string;
-  source?:{title:string;duration_ms:number;cues:Cue[];rights:{basis:string;reference:string;model_processing:boolean;handoff:boolean;expires_at:number|null};authored_example:boolean;video_id:string};
+  source?:{title:string;duration_ms:number;cues:Cue[];rights:{basis:string;reference:string;model_processing:boolean;handoff:boolean;expires_at:number|null};authored_example:boolean;video_id:string;source_kind?:string;url?:string;coverage?:string};
   result?:{task_fit:string;interruption:string;currency:string;reason:string;cue_ids:string[];frame_ids?:string[];start_ms:number|null;end_ms:number|null;selectable:boolean;note:string};
   inspection?:{cue_ids:string[];coverage:string;frames:{id:string;at_ms:number;sha256:string}[]};specification?:CreativeSpec;
   handoff?:Record<string,unknown>};
 type Candidate={shortlist_id:string;video_id:string;authored:boolean};
-export function SceneAssessment({campaign,artifacts,candidate,busy,model,claims,onCommand,onModel,onError}: {
+export function SceneAssessment({campaign,artifacts,candidate,busy,model,claims,onCommand,onModel,onYoutube,onError}: {
   campaign:string;artifacts:SceneArtifact[];candidate:Candidate|null;busy:boolean;model:boolean;claims:string[];
   onCommand:(body:Record<string,unknown>,download?:boolean)=>string|undefined;onModel:(id:string,inspection?:string)=>void;onError:(text:string)=>void;
+  onYoutube:(id:string)=>void;
 }) {
   const id=useId();const video=useRef<HTMLVideoElement>(null);
   const heading=useRef<HTMLHeadingElement>(null);const attachmentEpoch=useRef(0);
   const [chosen,setChosen]=useState('');
   const sources=artifacts.filter(a=>a.kind==='scene_evidence'&&(!candidate||a.shortlist_id===candidate.shortlist_id&&(a.source?.video_id===candidate.video_id||a.id===chosen&&a.availability!=='available')));
   const source=sources.find(s=>s.id===(chosen||sources.at(-1)?.id));
-  const assessment=artifacts.filter(a=>a.kind==='scene_assessment'&&a.evidence_id===source?.id).at(-1);
+  const [chosenAssessment,setChosenAssessment]=useState('');
+  const assessments=artifacts.filter(a=>a.kind==='scene_assessment'&&a.evidence_id===source?.id);
+  const assessment=assessments.find(a=>a.id===chosenAssessment)??assessments.at(-1);
+  const publicVideo=source?.source?.source_kind==='youtube_url';
+  const [youtubePreview,setYoutubePreview]=useState('');
+  const [urlPermission,setUrlPermission]=useState('');const [urlConsent,setUrlConsent]=useState(false);
   const inspection=artifacts.filter(a=>a.kind==='scene_inspection'&&a.evidence_id===source?.id&&a.status==='current'&&a.availability==='available').at(-1);
   const reviewed=artifacts.filter(a=>a.kind==='scene_review'&&a.assessment_id===assessment?.id&&a.status==='current').at(-1);
   const reviewRecord=artifacts.filter(a=>a.kind==='scene_review'&&a.assessment_id===assessment?.id).at(-1);
@@ -52,6 +58,7 @@ export function SceneAssessment({campaign,artifacts,candidate,busy,model,claims,
   useEffect(()=>{if(!chosen&&source)setChosen(source.id);},[chosen,source?.id]);
   useEffect(()=>{attachmentEpoch.current++;heading.current?.focus();return ()=>{attachmentEpoch.current++;};},[candidate?.shortlist_id,candidate?.video_id]);
   useEffect(()=>{setPreviewed(false);setClaimIndices([]);},[source?.id,assessment?.id]);
+  useEffect(()=>{setChosenAssessment('');setYoutubePreview('');},[source?.id]);
   useEffect(()=>{const times=[source?.source?.rights.expires_at,...(specification?.specification?.asset_refs.map(a=>a.expires_at)??[])];
     const expires=Math.min(...times.filter((t):t is number=>t!=null&&t*1000>now));if(!Number.isFinite(expires))return;
     const timer=setTimeout(()=>setNow(Date.now()),Math.max(0,Math.min(86400000,expires*1000-Date.now())));return ()=>clearTimeout(timer);
@@ -69,7 +76,7 @@ export function SceneAssessment({campaign,artifacts,candidate,busy,model,claims,
   },[campaign,inspection?.id,source?.id,source?.availability,rightsLive,onError]);
   useEffect(()=>{
     setMedia('');setCaptions('');setDuration(0);setCueStart('');setCueEnd('');
-    if(!source?.source||source.availability!=='available'||!rightsLive)return;
+    if(!source?.source||source.availability!=='available'||!rightsLive||publicVideo)return;
     const controller=new AbortController();let objectUrl='';
     const captionUrl=source.source.cues.some(c=>!c.kind)?URL.createObjectURL(new Blob([cueVtt(source.source.cues)],{type:'text/vtt'})):'';setCaptions(captionUrl);
     void fetch(`/api/campaign/intake/${encodeURIComponent(campaign)}/scene-media/${source.id}`,{
@@ -78,7 +85,7 @@ export function SceneAssessment({campaign,artifacts,candidate,busy,model,claims,
       .then(blob=>{if(!controller.signal.aborted){objectUrl=URL.createObjectURL(blob);setMedia(objectUrl);}})
       .catch(()=>{if(!controller.signal.aborted)onError('Could not load the private scene preview.');});
     return ()=>{controller.abort();URL.revokeObjectURL(captionUrl);if(objectUrl)URL.revokeObjectURL(objectUrl);};
-  },[campaign,source?.id,source?.availability,rightsLive]);
+  },[campaign,source?.id,source?.availability,rightsLive,publicVideo]);
   function safe(value:string,set:(v:string)=>void){try{assertCredentialFreeText(value);set(value);}catch{set('');onError('Keep provider credentials out of scene evidence.');}}
   async function attach(){
     if(!candidate||!mediaFile||(!visual&&!transcript)||!permitted)return;
@@ -110,6 +117,13 @@ export function SceneAssessment({campaign,artifacts,candidate,busy,model,claims,
   return <section className="scene-assessment" aria-label="Scene evidence and creative handoff">
     <h2 ref={heading} tabIndex={-1}>Scene evidence and creative handoff</h2>
     <p>Objective: verified product first use. Evidence supports a proposed task; operator preview judges the visual moment and interruption.</p>
+    {candidate&&<details open={!sources.length}><summary>Analyse the public YouTube URL</summary>
+      <p>Analyse the publisher video at <a href={'https://www.youtube.com/watch?v='+candidate.video_id} target="_blank" rel="noopener noreferrer">youtube.com/watch?v={candidate.video_id}</a>. No ownership or media upload is required.</p>
+      <label htmlFor={id+'-url-reference'}>Public source-use reference</label><input id={id+'-url-reference'} value={urlPermission} maxLength={400} disabled={disabled} onChange={e=>safe(e.target.value,setUrlPermission)} />
+      <label><input type="checkbox" checked={urlConsent} disabled={disabled} onChange={e=>setUrlConsent(e.target.checked)} />I confirm this public source may be processed by the selected provider for this campaign and referenced in a creative brief</label>
+      <p>This records your source-use attestation, not ownership or production rights. Gemini access and scene quality need verification.</p>
+      <button type="button" disabled={disabled||!urlConsent||!urlPermission.trim()} onClick={()=>onCommand({action:'attach_url',shortlist_id:candidate.shortlist_id,video_id:candidate.video_id,permission_reference:urlPermission,expires_at:null})}>Use public YouTube URL</button>
+    </details>}
     {candidate&&<details open={!sources.length}><summary>Attach permitted evidence for {candidate.video_id}</summary>
       {candidate.authored&&candidate.video_id==='demoEdit001'&&<button disabled={disabled} onClick={()=>onCommand({action:'example',shortlist_id:candidate.shortlist_id,video_id:candidate.video_id})}>Load original tutorial example</button>}
       <p>Supply media independently of YouTube. Record permission for each use. No URL fetching or caption scraping occurs.</p>
@@ -131,6 +145,13 @@ export function SceneAssessment({campaign,artifacts,candidate,busy,model,claims,
     {sources.length>0&&<><label htmlFor={id+'-source'}>Saved scene evidence</label><select id={id+'-source'} value={source?.id??''} disabled={disabled} onChange={e=>setChosen(e.target.value)}>{sources.map(s=><option key={s.id} value={s.id}>{s.source?.title??s.title} · {s.status}</option>)}</select></>}
     {source&&!available&&<p role="status">This scene evidence is stale or unavailable. Attach a new version against the current brief and shortlist.</p>}
     {source?.source&&available&&<>
+      {publicVideo?<><p>Public publisher video · {source.source.coverage}</p>
+        <p>One Gemini AI Studio scan. Maximum reservation: US$1 from your OpenRouter account; actual usage may be lower. Full model input capacity is reserved. Playback and exact timing remain subject to review.</p>
+        <button type="button" disabled={disabled||assessments.length>0} onClick={()=>onYoutube(source.id)}>Analyse YouTube URL with Gemini</button>
+        <button type="button" disabled={disabled} onClick={()=>setYoutubePreview('https://www.youtube-nocookie.com/embed/'+source.source!.video_id+'?rel=0')}>Load publisher playback</button>
+        {youtubePreview&&<iframe title="Publisher YouTube playback" width="960" height="540" src={youtubePreview} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" allow="fullscreen; encrypted-media" allowFullScreen />}
+        <p><a href={source.source.url+(assessment?.result?.start_ms!=null?'&t='+Math.floor(assessment.result.start_ms/1000)+'s':'')} target="_blank" rel="noopener noreferrer">Open publisher video on YouTube for playback review</a>. Playback is operator-attested; an unavailable embed does not confirm the scene.</p>
+      </>:<>
       <p>{source.source.authored_example?'Original authored example · silent illustrated tutorial. This is not a model-quality result.':'Independent operator-supplied source. Permission is recorded by the operator.'}</p>
       <details><summary>Source permissions</summary><p>{source.source.rights.basis}: {source.source.rights.reference}</p>
         <p>External model processing: {source.source.rights.model_processing?'permitted':'not permitted'}. Creative handoff: {source.source.rights.handoff?'permitted':'not permitted'}.
@@ -157,16 +178,18 @@ export function SceneAssessment({campaign,artifacts,candidate,busy,model,claims,
       {inspection?.inspection&&<article aria-label="Sampled scene evidence"><h3>Sampled scene evidence</h3><p>{inspection.inspection.coverage}</p>
         <div className="scene-frames">{frames.map(f=><figure key={f.id}><img width={320} height={180} src={f.image_url} alt={'Scene sample at '+f.at_ms/1000+' seconds; '+source.source!.title} /><figcaption>Decoded presentation time: {f.at_ms/1000}s · {f.id}</figcaption></figure>)}</div>
       </article>}
+      </>}
     </>}
     {source&&<button disabled={disabled} onClick={()=>onCommand({action:'forget',evidence_id:source.id})}>Withdraw and erase this scene source</button>}
+    {publicVideo&&assessments.length>1&&<><label htmlFor={id+'-proposal'}>Video scene proposal</label><select id={id+'-proposal'} value={assessment?.id??''} disabled={disabled} onChange={e=>setChosenAssessment(e.target.value)}>{assessments.map((a,i)=><option key={a.id} value={a.id}>Proposal {i+1} · {a.result?.task_fit} · {a.result?.start_ms==null?'no supported moment':a.result.start_ms/1000+'s'}</option>)}</select></>}
     {assessment&&<article aria-label="Saved scene assessment"><h3>Scene assessment · {assessment.status}</h3><p>Mode: {assessment.mode?.replaceAll('_',' ')}.</p>
       <p>Task fit: {assessment.result?.task_fit}. Interruption: {assessment.result?.interruption}. Workflow currency: {assessment.result?.currency}.</p>
       <p>{assessment.result?.note}</p>
       {assessment.result?.start_ms!=null&&<p>Proposed window: {assessment.result.start_ms/1000}–{assessment.result.end_ms!/1000}s. Supporting cues: {assessment.result.cue_ids.join(', ')}.</p>}
       {!assessment.result?.selectable&&<p>No selectable moment is supported by this assessment. Supply better evidence or review and propose a supported window.</p>}
       {available&&assessed&&<>
-        <button disabled={disabled||!media||!duration||assessment.result?.start_ms==null} onClick={()=>{if(video.current&&assessment.result?.start_ms!=null){video.current.currentTime=assessment.result.start_ms/1000;video.current.focus();}}}>Go to proposed moment</button>
-        <label><input type="checkbox" checked={previewed} disabled={disabled||!media||Math.abs(duration-source!.source!.duration_ms)>250} onChange={e=>setPreviewed(e.target.checked)} />I previewed the moment and reviewed the task fit and interruption</label>
+        <button disabled={disabled||(!publicVideo&&(!media||!duration))||assessment.result?.start_ms==null} onClick={()=>{if(publicVideo&&assessment.result?.start_ms!=null){setYoutubePreview('https://www.youtube-nocookie.com/embed/'+source!.source!.video_id+'?start='+Math.floor(assessment.result.start_ms/1000)+'&end='+Math.ceil(assessment.result.end_ms!/1000)+'&rel=0');}else if(video.current&&assessment.result?.start_ms!=null){video.current.currentTime=assessment.result.start_ms/1000;video.current.focus();}}}>Go to proposed moment</button>
+        <label><input type="checkbox" checked={previewed} disabled={disabled||(!publicVideo&&(!media||Math.abs(duration-source!.source!.duration_ms)>250))} onChange={e=>setPreviewed(e.target.checked)} />I previewed the moment and reviewed the task fit and interruption</label>
         {claims.length>0?<fieldset disabled={disabled}><legend>Approved claims supported for this scene and task · select only applicable wording</legend>{claims.slice(0,10).map((claim,index)=><label key={index}><input type="checkbox" checked={claimIndices.includes(index)} onChange={e=>setClaimIndices(current=>e.target.checked?[...current,index]:current.filter(i=>i!==index))} />{claim}</label>)}</fieldset>:<p>No approved advertising claims are available. The brief will carry no claim wording.</p>}
         <button disabled={disabled||!previewed||!assessment.result?.selectable} onClick={()=>onCommand({action:'review',assessment_id:assessment.id,decision:'select',previewed:true,claim_indices:claimIndices})}>Select this moment</button>
         <button disabled={disabled} onClick={()=>onCommand({action:'review',assessment_id:assessment.id,decision:'reject',previewed:false,claim_indices:[]})}>Reject this moment</button>

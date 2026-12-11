@@ -7,7 +7,7 @@ function nativeTuple(binding: NativeBinding) {
 }
 export type Budget = "0" | "0.25" | "1.00";
 export type Selection = {
-  selection_id: string; connection_id: string; model: string; profile: "planner" | "structured_review";
+  selection_id: string; connection_id: string; model: string; profile: "planner" | "structured_review" | "youtube_video";
   max_run_cost_usd: Budget; catalogue_revision: string; privacy?: unknown; routing?: unknown;
   charging_profile_version?: string; prices?: Record<string, string>;
 };

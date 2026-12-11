@@ -26,6 +26,7 @@ def main(argv=None):
     server = sub.add_parser('serve')
     server.add_argument('--port', type=int, default=4173)
     server.add_argument('--viewer-port', type=int, default=8000)
+    server.add_argument('--openrouter', action='store_true', help='Enable user-owned foreground OpenRouter connections; startup makes no provider calls.')
     resume = sub.add_parser('resume')
     resume.add_argument('run_id')
     ranking = sub.add_parser('rank')
@@ -36,9 +37,13 @@ def main(argv=None):
     try:
         if args.command == 'serve':
             from scripts.placement_review import serve
+            options={}
+            if args.openrouter:
+                from preview.providers import LiveMetadata, send, sessions
+                options=dict(provider_metadata=LiveMetadata(),provider_completion_transport=send,provider_sessions_factory=sessions)
             serve(args.port, False, args.store, viewer_port=args.viewer_port,
-                  runtime_factory=create_local_planner, provider_sessions_factory=_provider_sessions,
-                  media_dir=args.media_dir)
+                  runtime_factory=create_local_planner, media_dir=args.media_dir,
+                  **({'provider_sessions_factory':_provider_sessions}|options))
             return 0
         if args.command in {'rank', 'catalogs'}:
             if not args.store.is_file():

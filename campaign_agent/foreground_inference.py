@@ -1,5 +1,5 @@
 """Request-local connection proof and one shared foreground inference admission path."""
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import replace
 import hashlib
 import json
@@ -9,6 +9,7 @@ import sqlite3
 from .access import CommandAccess
 from .inference_ledger import InferenceLedger, actual_cost
 from .application.catalogue_policy import compatible_model, fingerprint, scene_image_settings, scene_input_allowance
+from .application.youtube_video_policy import video_input_allowance
 from .ports.inference import ForegroundCredential, ProviderError
 
 class ForegroundInference:
@@ -41,6 +42,9 @@ class ForegroundInference:
         # not call this new-effect check and cannot extend the qualification.
         if settings['charging_profile_expires_at']<=self.providers.clock():
             raise ProviderError('route_unqualified')
+
+    def scene_dispatch_guard(self,settings):
+        return self.runtime.scenes.store.guard() if settings.get('profile')=='youtube_video' else nullcontext()
 
     def attach(self,runtime):
         if not runtime.planner.foreground_compatible or not runtime.structured_foreground_compatible:
@@ -156,7 +160,14 @@ class ForegroundInference:
         if self.run_id is None: raise ProviderError('invalid_request')
         # Preparation and exact full-wire bounds happen before any reservation.
         encoded=adapter.encode_request(settings,body)
-        if scene_input_allowance(settings,body,len(encoded))>settings['max_input_tokens']:
+        video_allowance=video_input_allowance(settings,body,len(encoded))
+        if video_allowance is not None:
+            binding=context.get('scene_binding',{})
+            if binding.get('contract')!='youtube-url-scene-assessment/v1': raise ProviderError('route_unqualified')
+            evidence=self.runtime.scenes.model_evidence(binding,images=False)
+            urls=[p['video_url']['url'] for m in body['messages'] if isinstance(m.get('content'),list) for p in m['content'] if p.get('type')=='video_url']
+            if urls!=[evidence['url']]: raise ProviderError('route_unqualified')
+        if (video_allowance if video_allowance is not None else scene_input_allowance(settings,body,len(encoded)))>settings['max_input_tokens']:
             raise ProviderError('route_unqualified')
         request_hash=hashlib.sha256(encoded).hexdigest()
         with closing(sqlite3.connect(self.path)) as db:
@@ -178,7 +189,7 @@ class ForegroundInference:
         binding={'actor_id':self.context.actor_id,'client_id':n.scope.client_id,'brand_id':n.scope.brand_id,
                  'workspace_id':n.workspace_id,'installation_id':n.installation_id,'campaign_id':self.context.campaign_id,
                  'connection_id':settings['connection_id'],'selection_id':settings['selection_id']}
-        with closing(sqlite3.connect(self.path)) as db,db:
+        with self.scene_dispatch_guard(settings), closing(sqlite3.connect(self.path)) as db,db:
             db.execute('BEGIN IMMEDIATE')
             self.policy.check(self.providers.access_reader(db))
             self.check_connection(db, settings, key=True)
@@ -187,7 +198,7 @@ class ForegroundInference:
             self.qualified_for_dispatch(settings)
         # Separate committed marker; any crash after this point is possibly sent.
         try:
-            with closing(sqlite3.connect(self.path)) as db,db:
+            with self.scene_dispatch_guard(settings), closing(sqlite3.connect(self.path)) as db,db:
                 db.execute('BEGIN IMMEDIATE')
                 self.policy.check(self.providers.access_reader(db))
                 self.check_connection(db, settings, key=True)
@@ -228,7 +239,11 @@ class ForegroundInference:
         if status != 'running':
             raise ProviderError('operation_conflict')
         if self.runtime.planner.owns(self.run_id):
-            self.runtime.planner._context(db, self.run_id)
+            source=self.runtime.planner._context(db, self.run_id)
+            if source['settings'].get('profile')=='youtube_video':
+                binding=source.get('scene_binding')
+                if not binding or self.runtime.scenes.pin(binding['evidence_id'],model=True)!=binding:
+                    raise ProviderError('route_unqualified')
         else:
             source = self.runtime._structured_source(unit.runs, self.run_id)
             self.runtime._inference_context_from(unit.evidence, request, source)
