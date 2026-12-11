@@ -444,3 +444,17 @@ The provider credential port `ports/provider_credentials.py` is implemented by
 scope and session revocation. Composition owns the store; `provider_sessions.py`
 resolves handles to request-local proof. Native verifiers and foreground accounting
 remain unchanged. No key or handle is stored in native campaign history.
+
+## OpenRouter PKCE connection
+
+[Connection contract](openrouter-pkce.md): `provider_sessions.py` owns scoped
+`authorize`/`exchange`/`cancel`, uses the existing connection commit/lease path and
+preserves inference gates. `ports/provider_authorization.py` types the exchange
+and process state; `application/provider_authorization.py` defines pure callback/
+URL policy. `adapters/memory_authorization.py` and `openrouter_authorization.py`
+provide bounded process state and the fixed-origin exchange, composed in bootstrap.
+`OpenRouterAccount.tsx` defaults to the popup flow; `openrouter-session.ts` fences
+late responses and reuses handle restoration. `web/planner/openrouter-callback.html`
+is an inert public relay, served by local/hosted/preview routes. Native tests in
+`test_openrouter_authorization.py` and authored browser cases verify no inference
+from connecting, scope, single exchange, cancellation, expiry and reload.

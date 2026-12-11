@@ -19,6 +19,7 @@ from support.live_metadata import LiveMetadataFixture, TITLE, DESCRIPTION, DISCO
 from campaign_agent.bootstrap.local import create_local_planner
 from campaign_agent.bootstrap.runtime import create_drafts, DEMO_MEDIA_DIR
 from campaign_agent.bootstrap.runtime import create_provider_sessions
+from campaign_agent.ports.inference import ForegroundCredential
 import scripts.placement_review as placement_review
 from scripts.placement_review import build_handler
 
@@ -36,6 +37,10 @@ with TemporaryDirectory(prefix='campaign-review-browser-') as temp:
     placement_review.time = lambda: time()+server.provider_offset
     server.sequence = 0
     server.metadata_fixture = None
+    class AuthoredAuthorization:
+        def exchange(self, code, verifier):
+            if code != 'authored-browser-code': raise ValueError('Authored code rejected')
+            return ForegroundCredential(server.provider.metadata.keys[0])
     def select_store(reset=True):
         if hasattr(server,'handler') and hasattr(server.handler,'close_metadata'):server.handler.close_metadata()
         if reset:
@@ -55,7 +60,7 @@ with TemporaryDirectory(prefix='campaign-review-browser-') as temp:
             provider_metadata=server.provider.metadata,
             provider_profiles=tuple(replace(p,expires_at=time()+86400) for p in server.provider.metadata.profiles),
             provider_completion_transport=server.provider.transport,
-            provider_sessions_factory=partial(create_provider_sessions,clock=lambda: time()+server.provider_offset),
+            provider_sessions_factory=partial(create_provider_sessions,clock=lambda: time()+server.provider_offset,authorization=AuthoredAuthorization()),
             youtube_metadata_config=server.metadata_fixture.config_path if server.metadata_fixture else None,
             youtube_metadata_transport=server.metadata_fixture.transport if server.metadata_fixture else None,
             youtube_metadata_clock=lambda:time()+server.metadata_offset,youtube_metadata_maintenance=False)

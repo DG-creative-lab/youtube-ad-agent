@@ -191,6 +191,10 @@
     "campaign_agent/adapters/scene_evidence.py": "outbound",
     "campaign_agent/application/scenes.py": "application",
     "campaign_agent/application/youtube_video_policy.py": "application",
-    "campaign_agent/agent/scene_models.py": "application"
+    "campaign_agent/agent/scene_models.py": "application",
+    "campaign_agent/ports/provider_authorization.py": "port",
+    "campaign_agent/application/provider_authorization.py": "application",
+    "campaign_agent/adapters/openrouter_authorization.py": "outbound",
+    "campaign_agent/adapters/memory_authorization.py": "outbound"
   }
 }

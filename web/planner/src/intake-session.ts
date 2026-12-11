@@ -17,7 +17,7 @@ export function intakeSession(campaign: string, store: string, conversation?: st
   const scopedFetch: typeof fetch = (input, init) => {
     if (typeof input !== "string") return Promise.reject(new Error("Use a declared working-campaign route."));
     const target = input === "/api/agent/run" ? base + "/run"
-      : /^\/api\/openrouter\/(connect|disconnect|models|select|status|reconcile)$/.test(input)
+      : /^\/api\/openrouter\/(authorize|exchange|cancel|connect|disconnect|models|select|status|reconcile)$/.test(input)
         ? base + input.replace("/api/", "/") : null;
     if (!target) return Promise.reject(new Error("This route is unavailable in working-brief preparation."));
     return fetcher(target, init);

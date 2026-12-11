@@ -25,6 +25,7 @@ export function OpenRouterAccount({onChange, ready, selectionBusy, onModelSettin
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const [replace, setReplace] = useState(false);
+  const [manual, setManual] = useState(false);
   const [opened, setOpened] = useState(false);
   const pending = account.state === "connecting";
   useEffect(() => {
@@ -40,18 +41,28 @@ export function OpenRouterAccount({onChange, ready, selectionBusy, onModelSettin
     restore();window.addEventListener('pageshow',restore);return()=>window.removeEventListener('pageshow',restore);
   },[ready,openrouter]);
   return <>
-    <button className="account-trigger" type="button" disabled={!ready} onClick={() => {setError(""); setReplace(false); setOpened(true); dialog.current?.showModal();void openrouter.restore().catch(failure=>setError(failure.message));}}>
+    <button className="account-trigger" type="button" disabled={!ready} onClick={() => {setError(""); setReplace(false); setManual(false); setOpened(true); dialog.current?.showModal();void openrouter.restore().catch(failure=>setError(failure.message));}}>
       OpenRouter <span>{account.state === "connected" ? "Connected" : account.connectionId ? "Reconnect to resume" : "Connect account"}</span>
     </button>
-    <dialog ref={dialog} className="openrouter-account" aria-labelledby={id+"-account-title"} onClose={() => {setOpened(false); if (input.current) input.current.value = "";}}>
+    <dialog ref={dialog} className="openrouter-account" aria-labelledby={id+"-account-title"} onClose={() => {openrouter.cancelAuthorization(); setOpened(false); if (input.current) input.current.value = "";}}>
       <div className="account-heading"><h2 id={id+"-account-title"}>OpenRouter account</h2>
         <button type="button" autoFocus aria-label="Close OpenRouter account" onClick={() => dialog.current?.close()}>×</button></div>
-      <p>{connectionPurpose??'Connect your OpenRouter key to choose a model and talk to the campaign agent.'}</p>
+      <p>{connectionPurpose??'Connect your OpenRouter account to choose a model and talk to the campaign agent.'}</p>
       <p className="revision">The selected campaign context is sent to OpenRouter and the inference provider. No-training routing; safety retention may apply. This is not a zero-retention or residency promise.</p>
       <p role="status">{account.state === "connected" ? "Connected in this tab" : pending ? "Checking connection…" : account.state === "expired" ? "Connection expired" : account.connectionId ? "Reconnect to resume the original operation" : "Disconnected"}</p>
       {account.state!=='connected'&&!pending&&openrouter.hasServerConnection()&&<button onClick={()=>{setError('');void openrouter.restore().catch(failure=>setError(failure.message));}}>Retry server connection</button>}
       {account.expiresAt && <p className="revision">Connection expires {new Date(account.expiresAt * 1000).toLocaleTimeString()}. The key is held in server memory. Reload uses a scoped handle; expiry or a server restart requires reconnection.</p>}
-      {(account.state !== "connected" || replace) && <form autoComplete="off" onSubmit={event => {
+      {(account.state !== 'connected' || replace) && <>
+        <button type="button" disabled={pending} onClick={() => {
+          setError(''); setManual(false); const attempt=++generation.current; onChange(true);
+          void openrouter.connectWithOpenRouter().then(()=>{if(attempt===generation.current)setReplace(false);}).catch(failure=>{if(attempt===generation.current)setError(failure.message);});
+        }}>{pending ? 'Waiting for OpenRouter…' : 'Connect with OpenRouter'}</button>
+        <p className="revision">Authorize in OpenRouter without copying a key. We suggest a US$1 provider limit and one-hour expiry; check these before authorizing. The app's model selection and run budgets still apply. Connecting never starts a model request.</p>
+        {account.connectionId && <p className="revision">A new authorization creates a new connection. Saved operations keep their original connection; use its existing key below to recover eligible work.</p>}
+        <button type="button" disabled={pending} onClick={()=>setManual(!manual)}>{manual ? 'Hide existing key option' : 'Use an existing key'}</button>
+      </>}
+      {pending && <button type="button" onClick={()=>openrouter.cancelAuthorization()}>Cancel connection</button>}
+      {(account.state !== "connected" || replace) && manual && <form autoComplete="off" onSubmit={event => {
         event.preventDefault();
         if (!input.current || pending) return;
         setError("");
@@ -65,8 +76,8 @@ export function OpenRouterAccount({onChange, ready, selectionBusy, onModelSettin
         <button disabled={pending}>{pending ? "Connecting…" : replace ? "Replace key and connect" : account.connectionId ? "Reconnect original key" : "Connect OpenRouter"}</button>
       </form>}
       {account.connectionId && !pending && !replace && <button type="button" onClick={() => {
-        generation.current++; openrouter.clear(); onChange(true); setReplace(true); setError(""); input.current?.focus();
-      }}>Replace key</button>}
+        generation.current++; openrouter.clear(); onChange(true); setReplace(true); setManual(false); setError(""); input.current?.focus();
+      }}>Replace connection</button>}
       {account.connectionId && <button type="button" onClick={() => {
         generation.current++; if (input.current) input.current.value = "";
         onChange(true); setReplace(false); setError("");
@@ -76,7 +87,7 @@ export function OpenRouterAccount({onChange, ready, selectionBusy, onModelSettin
       {showModelPicker && opened && account.state === "connected" && !replace && <OpenRouterModels disabled={selectionBusy}
         session={openrouter} defaultBudget={defaultBudget} settingsDescription={settingsDescription}
         onSettingsChange={onModelSettings} onSelect={onModelSelect} />}
-      <p className="revision">Disconnect, replacement, expiry, sign-out or a workspace change clears the active key. Already sent requests may still complete; saved usage and history remain available.</p>
+      <p className="revision">Disconnect, replacement, expiry, sign-out or a workspace change clears the active local credential. Manage or revoke the issued key in OpenRouter. Already sent requests may still complete; saved usage and history remain available.</p>
     </dialog>
   </>;
 }

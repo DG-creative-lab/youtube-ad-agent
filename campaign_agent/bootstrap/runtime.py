@@ -45,6 +45,9 @@ from campaign_agent.learning import InstructionFindings
 from campaign_agent.measurement import ViewerMeasurement
 from campaign_agent.placement_discovery import PlacementDiscovery, SimulatedClassifier
 from campaign_agent.provider_sessions import ProviderSessions
+from campaign_agent.adapters.openrouter_models import OpenRouterMetadata
+from campaign_agent.adapters.openrouter_authorization import OpenRouterAuthorization
+from campaign_agent.adapters.memory_authorization import MemoryAuthorizationAttempts
 from campaign_agent.staff import StaffSessions
 from campaign_agent import workspaces
 
@@ -240,7 +243,14 @@ def create_runtime(path=DEFAULT_DRAFT_PATH, operator=LOCAL_OPERATOR, model=None,
 def create_provider_sessions(path, *, initialize=True, **options) -> ProviderSessions:
     if initialize:
         migrate_path(path)
-    return ProviderSessions(path, cache=CatalogueCache(), access_reader=SQLiteCampaignAccessReader, **options)
+    options.setdefault('authorization_attempts',MemoryAuthorizationAttempts(options.get('clock',time)))
+    if 'authorization' not in options and isinstance(options.get('metadata'), OpenRouterMetadata):
+        options['authorization'] = OpenRouterAuthorization(transport=options['metadata'].transport)
+    return ProviderSessions(path, cache=CatalogueCache(), access_reader=SQLiteCampaignAccessReader, draft_storage=SQLiteDraftStorage(path), **options)
+
+
+def create_provider_authorizations(*, clock):
+    return MemoryAuthorizationAttempts(clock)
 
 
 def create_provider_credentials(*, clock):

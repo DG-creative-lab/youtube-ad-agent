@@ -123,6 +123,7 @@ test('campaign-scoped model scene assessment recovers a lost response without an
   async function connect(reconnect=false){
     await page.locator('.intake-page').getByRole('button',{name:/^OpenRouter /}).click();const dialog=page.locator('.intake-page dialog');
     if(reconnect){await expect(dialog.getByText('Connected in this tab',{exact:true})).toBeVisible();await dialog.getByRole('button',{name:'Close OpenRouter account',exact:true}).click();return;}
+    await dialog.getByRole('button',{name:'Use an existing key',exact:true}).click();
     await dialog.getByLabel(reconnect?'Original OpenRouter key':'OpenRouter key',{exact:true}).fill('fixture-openrouter-a-key-not-a-real-secret');
     await dialog.getByRole('button',{name:reconnect?'Reconnect original key':'Connect OpenRouter',exact:true}).click();
     if(!reconnect){await dialog.getByRole('button',{name:'Use Authored tool model',exact:true}).click();await expect(dialog.getByRole('status').filter({hasText:'Selected fixture/tool-model · Provider route checked'})).toBeVisible();}
@@ -360,6 +361,7 @@ test('qualified image fixture uses the existing foreground ledger and recovers w
   async function connect(reconnect=false){
     await page.locator('.intake-page').getByRole('button',{name:/^OpenRouter /}).click();const dialog=page.locator('.intake-page dialog');
     if(reconnect){await expect(dialog.getByText('Connected in this tab',{exact:true})).toBeVisible();await dialog.getByRole('button',{name:'Close OpenRouter account',exact:true}).click();return;}
+    await dialog.getByRole('button',{name:'Use an existing key',exact:true}).click();
     await dialog.getByLabel(reconnect?'Original OpenRouter key':'OpenRouter key',{exact:true}).fill('fixture-openrouter-a-key-not-a-real-secret');
     await dialog.getByRole('button',{name:reconnect?'Reconnect original key':'Connect OpenRouter',exact:true}).click();
     if(!reconnect){await dialog.getByRole('button',{name:'Use Authored vision model',exact:true}).click();await expect(dialog.getByRole('status').filter({hasText:'Selected google/gemini-2.5-flash'})).toBeVisible();}

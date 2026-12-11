@@ -163,6 +163,7 @@ async function account(page:any) {
 }
 async function connectSentinel(page:any,sentinel:string) {
   await account(page);
+  await page.getByRole('button',{name:'Use an existing key',exact:true}).click();
   await page.getByLabel('OpenRouter key',{exact:true}).fill(sentinel);
   await page.getByRole('button',{name:'Connect OpenRouter',exact:true}).click();
   await expect(page.getByText('Connected in this tab',{exact:true})).toBeVisible();

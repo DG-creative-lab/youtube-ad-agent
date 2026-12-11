@@ -6,6 +6,8 @@ from typing import Protocol
 
 class ProviderError(RuntimeError):
     MESSAGES = {
+        'authorization_expired': (409,'This authorization is expired, cancelled or already used. Connect again explicitly.'),
+        'authorization_unavailable': (503,'OpenRouter authorization could not complete. No automatic retry was made; connect again explicitly.'),
         'provider_payment_required': (502,'OpenRouter requires credits or an account billing change for this request.'),
         'provider_rate_limited': (429,'OpenRouter or the selected provider rate-limited this request. Wait before starting a new request.'),
         'provider_privacy_unavailable': (502,'OpenRouter found no endpoint matching the no-training data policy for this model.'),

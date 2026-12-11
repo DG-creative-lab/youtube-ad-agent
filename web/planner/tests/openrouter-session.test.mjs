@@ -336,3 +336,10 @@ test('only successful nullable campaign reads accept a null record', async () =>
   status = 500;
   await assert.rejects(session.request('/api/campaign/setup?revision=2'), /could not be read safely/);
 });
+
+test('a blocked OAuth popup preserves the current connection and sends no request',async()=>{
+  const {session,calls}=rig();await connect(session);const before=session.snapshot(),count=calls.length;
+  window.open=()=>null;
+  await assert.rejects(session.connectWithOpenRouter(),/Allow the OpenRouter connection window/);
+  assert.deepEqual(session.snapshot(),before);assert.equal(calls.length,count);session.clear();
+});
