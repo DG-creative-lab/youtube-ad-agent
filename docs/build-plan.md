@@ -1,5 +1,14 @@
 # Campaign agent build plan
 
+## Public URL smoke records · #155 · next release gate
+
+PR #168 was human-merged at `ca218a1adb6f0b32a363be33577c527f9d18b754`.
+Prepare one private URL/task plan and inspect the existing local run with the
+[read-only smoke command](youtube-url-verification.md). The command never sends
+inference or grants spend/quality authority. Live work remains the existing UI
+workflow under a separately authorized one-call envelope, followed by independent
+playback labels. Confirm real access before larger sampling (#166) or learning.
+
 ## Public YouTube URL analysis · #155 · MVP priority
 
 Start from accepted main / PR #164 at `695910dcf8817741974633427ef596e1bebbc09f`.

@@ -1,5 +1,11 @@
 # Source-code map
 
+`scripts/verify_youtube_url.py` prepares a private one-source smoke plan and reads
+an existing local scan without initializing storage or dispatching inference.
+It correlates native scope, accounting, sanitized receipt and the independently
+expected proposal population; current eligibility and quality remain unverified.
+See [URL smoke records](youtube-url-verification.md).
+
 [Public YouTube URL analysis](gemini-youtube-url.md) adds `domain/youtube_scenes.py`
 for canonical publisher references and finite bounded interval proposals, and
 `application/youtube_video_policy.py` for the separate one-scan, full-context
