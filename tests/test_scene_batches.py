@@ -258,6 +258,32 @@ class SceneBatchTests(unittest.TestCase):
         self.assertEqual(self.batch()['state'],'complete');self.assertEqual(len(self.f.provider.calls),1)
 
 
+    def reject_source_substitution(self, *, replace_video):
+        self.plan(1);auth=self.authorize('1.00');entry=self.batch()['entries'][0]
+        other='demoEdit001' if entry['video_id']=='demoEdit002' else 'demoEdit002'
+        command=self.command('attach_url',shortlist_id=self.shortlist,
+            video_id=other if replace_video else entry['video_id'],
+            permission_reference=auth['permission_reference'] if replace_video else 'Different source-use consent.',
+            expires_at=self.batch()['expires_at'])|{'operation_id':entry['evidence_id']}
+        self.f.app.scene(self.f.campaign,command)
+        with self.assertRaises(TrialFailure):self.send(self.advance(entry),True)
+        self.assertEqual(self.f.provider.calls,[])
+        with closing(sqlite3.connect(self.f.path)) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM planner_jobs WHERE run_id=?',(entry['run_id'],)).fetchone()[0],0)
+
+    def test_ordinary_attachment_cannot_substitute_an_unapproved_url_for_a_batch_entry(self):
+        self.reject_source_substitution(replace_video=True)
+
+    def test_ordinary_attachment_cannot_substitute_the_approved_source_use_consent(self):
+        self.reject_source_substitution(replace_video=False)
+
+    def test_completed_child_acknowledgement_recovers_after_batch_expiry_without_new_effects(self):
+        self.plan(1);self.authorize('1.00');command=self.advance();self.send(command,True)
+        with patch('campaign_agent.bootstrap.intake.time',return_value=self.batch()['expires_at']+1):self.send(command,True)
+        self.assertEqual(self.batch()['state'],'expired');self.assertEqual(self.batch()['population']['analyzed'],1)
+        self.assertEqual(len(self.f.provider.calls),1)
+
+
 class LiveSceneBatchTests(unittest.TestCase):
     def setUp(self):
         import test_agent_discovery as discovery_fixtures

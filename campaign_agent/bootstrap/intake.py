@@ -83,12 +83,14 @@ class LocalCampaignIntake:
                 service.authorize(data,settings)
             else:
                 with runtime.drafts._storage.read() as records:
-                    current=service.current(records,data['store_id']);batch=service.find(current,data['batch_id'])
+                    runtime.drafts.require('youtube:campaign.read');runtime.drafts._require_store(records,data['store_id'])
+                    current=runtime.drafts.read_from(records);batch=service.find(current,data['batch_id'])
                     entry=next((e for e in batch['entries'] if e['evidence_id']==data['entry_id']),None)
                     if entry is None or entry['run_id']!=data['operation_id']:raise PackageConflict('Use the exact original batch child.')
                 existing=runtime.planner.owns(entry['run_id'])
                 if existing:
                     foreground.use_run(entry['run_id']);settings=foreground.settings_bound
+                    if service.completed(current,batch,entry,settings):return self.read(campaign)
                 else:settings=foreground.settings(batch['selection_id'],scene_batches.MODEL,'youtube_video',BRIEF_MODEL_PROMPT)
                 service.prepare_entry(data,settings)
                 foreground.policy.refresh()  # Our admitted source attachment committed a native revision.

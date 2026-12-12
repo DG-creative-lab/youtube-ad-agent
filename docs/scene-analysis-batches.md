@@ -85,7 +85,10 @@ stops on interruption, denial or cancellation.
 
 The planner checks batch authority before creating a child job, before provider
 reservation/dispatch and before saving its result. The ordinary manual scan path
-cannot use a batch reference with another run or account selection. Cancellation
+cannot use a batch reference with another run or account selection. Admitted
+source records must match the exact planned URL, shortlist, expiry and authorized
+source-use reference, including references created through the ordinary attachment
+route. An operation identity alone is insufficient. Cancellation
 is a reduction of authority scoped to the original store, actor and batch; it
 remains possible with an older displayed campaign revision while our own source
 attachment or scan is in progress. The native revision and mandate checks fence
@@ -95,8 +98,9 @@ proposal is withheld after cancellation.
 Browser recovery retains original opaque batch/child references and checked own
 command data, never candidate payloads or credentials. Reads/reloads start no
 work. Recovering a lost response completes that original operation only; running
-remaining approved videos is explicit. Received model receipts survive a failed
-native assessment save. Unknown upstream outcomes keep their reservations and
+remaining approved videos is explicit. Acknowledgements of already saved analyses can recover after the plan expires,
+without new source or provider effects; the view still shows expired/stale status.
+Received model receipts survive a failed native assessment save. Unknown upstream outcomes keep their reservations and
 cannot repeat completion. Dismissing a local recovery prompt does not cancel the
 saved mandate or erase accounting. Reauthorization cannot expand an original
 batch; changed scope needs a new plan.

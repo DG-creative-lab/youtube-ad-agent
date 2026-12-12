@@ -127,7 +127,7 @@ class CampaignSceneBatches:
             saved=deepcopy(current);saved['revision']+=1;self.find(saved,batch['id']).update(state='cancelled',cancel_hash=digest(command))
             self.scenes.append(unit.drafts,saved);unit.commit()
 
-    def check_run(self,records,run_id,settings,binding):
+    def check_run(self,records,run_id,settings,binding,*,require_source=True):
         if not binding:return
         current=self.drafts.read_from(records)
         for batch in current['preparation_drafts']:
@@ -137,7 +137,27 @@ class CampaignSceneBatches:
             self.current(records,self.drafts._store_from(records));self.valid(current,batch)
             if (batch['state']!='authorized' or entry['run_id']!=run_id or batch.get('settings_hash')!=digest(settings)
                     or batch['actor_id']!=self.drafts.operator.id):raise PackageConflict('This scan is outside its current original batch mandate.')
+            source=next((a for a in current['preparation_drafts'] if a['id']==entry['evidence_id']),None)
+            if source is None:
+                if require_source:raise PackageConflict('The original batch source has not been admitted.')
+            else:
+                consent=self.scenes.store.read(self.scenes.scope(),batch['permission_id'])
+                if digest(consent)!=batch['permission_hash']:raise PackageConflict('The original batch consent changed.')
+                row=next(r for r in self.manifest(batch)['rows'] if r['evidence_id']==entry['evidence_id'])
+                expected=youtube_scenes.source(row['video_id'],600000,consent['reference'],batch['expires_at'],self.clock())
+                if (source.get('kind')!='scene_evidence' or source['status']!='current'
+                        or source.get('shortlist_id')!=batch['shortlist_id']
+                        or self.scenes.store.read(self.scenes.scope(),entry['evidence_id'])!=expected):
+                    raise PackageConflict('The admitted source differs from the exact URL and consent in the approved batch.')
             return
+
+    def completed(self,current,batch,entry,settings):
+        if batch['actor_id']!=self.drafts.operator.id or batch.get('settings_hash')!=digest(settings):
+            raise PackageConflict('Recover the child in its original batch and account.')
+        run=self.read_run(entry['run_id'])
+        return (run['status']=='ready_for_review' and any(a.get('kind')=='scene_assessment'
+                and a.get('scan_id')==entry['run_id'] and a.get('evidence_id')==entry['evidence_id']
+                for a in current['preparation_drafts']))
 
     def prepare_entry(self,command,settings):
         with self.scenes.store.guard():
@@ -145,7 +165,7 @@ class CampaignSceneBatches:
                 current=self.current(records,command['store_id']);batch=self.find(current,command['batch_id'])
                 entry=next((e for e in batch['entries'] if e['evidence_id']==command['entry_id']),None)
                 if entry is None or command['operation_id']!=entry['run_id']:raise PackageConflict('Recover the exact original child operation.')
-                self.check_run(records,entry['run_id'],settings,{'evidence_id':entry['evidence_id']})
+                self.check_run(records,entry['run_id'],settings,{'evidence_id':entry['evidence_id']},require_source=False)
                 consent=self.scenes.store.read(self.scenes.scope(),batch['permission_id'])
                 if digest(consent)!=batch['permission_hash']:raise PackageConflict('The batch source-use permission changed.')
                 row=next(r for r in self.manifest(batch)['rows'] if r['evidence_id']==entry['evidence_id'])
