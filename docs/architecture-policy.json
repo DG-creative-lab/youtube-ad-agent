@@ -198,6 +198,8 @@
     "campaign_agent/adapters/memory_authorization.py": "outbound",
     "campaign_agent/domain/agent_discovery.py": "domain",
     "campaign_agent/application/agent_discovery.py": "application",
-    "campaign_agent/agent/discovery_skill.py": "application"
+    "campaign_agent/agent/discovery_skill.py": "application",
+    "campaign_agent/application/scene_batches.py": "application",
+    "campaign_agent/domain/scene_batches.py": "domain"
   }
 }
