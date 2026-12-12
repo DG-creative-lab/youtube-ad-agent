@@ -288,7 +288,8 @@ export class OpenRouterSession {
     this.#timer = setTimeout(() => this.#invalidate("expired"), Math.max(0, result.expires_at * 1000 - Date.now()));
   }
   cancelAuthorization = () => {
-    if (this.#cancelAuthorization) this.#invalidate(this.#snapshot.connectionId ? 'reconnect' : 'disconnected');
+    // The account dialog also exposes cancellation during existing-key connect/restore.
+    if (this.#snapshot.state === 'connecting' || this.#cancelAuthorization) this.#invalidate(this.#snapshot.connectionId ? 'reconnect' : 'disconnected');
   };
   connectWithOpenRouter(): Promise<void> {
     const previous = this.#snapshot.connectionId;

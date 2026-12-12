@@ -39,6 +39,10 @@ into this application's workspace or grant model execution authority.
    Cancelling a completed-but-unacknowledged exchange revokes its local lease.
    Errors and lost responses do not repeat the exchange automatically.
 
+Cancel connection and closing the account dialog also invalidate pending manual-key
+connections. Their late responses cannot install or persist a credential handle;
+original reconnect locators remain available where applicable.
+
 The connection keeps its existing fixed maximum one-hour/session deadline; the
 five-minute authorization window does not shorten the new connection to five
 minutes or extend an existing connection. Reload uses the existing handle/status

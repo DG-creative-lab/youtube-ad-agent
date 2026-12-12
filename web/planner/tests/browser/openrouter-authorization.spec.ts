@@ -60,3 +60,26 @@ test('cancelled late exchange response cannot restore a connection',async({page}
   await expect(dialog.getByText('Disconnected',{exact:true})).toBeVisible();
   await page.reload();await expect(page.getByRole('button',{name:/OpenRouter Connect account/})).toBeVisible();
 });
+
+test('Cancel connection fences a delayed manual-key success and reload cannot restore its handle',async({page,request})=>{
+  let release!:()=>void,reached!:()=>void;
+  const blocked=new Promise<void>(resolve=>release=resolve),connected=new Promise<void>(resolve=>reached=resolve);
+  await page.route('**/openrouter/connect',async route=>{
+    const response=await route.fetch();reached();await blocked;await route.fulfill({response});
+  });
+  const dialog=await openAccount(page);
+  await dialog.getByRole('button',{name:'Use an existing key',exact:true}).click();
+  const field=dialog.getByLabel('OpenRouter key',{exact:true});
+  await field.fill('fixture-openrouter-a-key-not-a-real-secret');
+  await dialog.getByRole('button',{name:'Connect OpenRouter',exact:true}).click();await connected;
+  try {
+    await expect(field).toHaveValue('');
+    await dialog.getByRole('button',{name:'Cancel connection',exact:true}).click();
+    await expect(dialog.getByText('Disconnected',{exact:true})).toBeVisible();
+  } finally {release();}
+  await expect(dialog.getByRole('alert')).toContainText('workspace or connection changed');
+  await expect(dialog.getByText('Disconnected',{exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>Object.entries(sessionStorage).filter(([key])=>key.startsWith('campaign-brief-openrouter:')&&(key.endsWith('server_credential')||key.endsWith('connection_id'))))).toEqual([]);
+  await page.reload();await expect(page.getByRole('button',{name:/OpenRouter Connect account/})).toBeVisible();
+  expect((await (await request.get('/__test/state',{headers})).json()).provider_calls).toBe(0);
+});
