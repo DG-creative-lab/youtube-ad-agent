@@ -250,6 +250,14 @@ class SceneBatchTests(unittest.TestCase):
         with self.assertRaises(TrialFailure):self.send(auth|{'max_total_usd':'2.00'},True)
 
 
+    def test_rejected_plan_identity_collision_cannot_erase_an_authorized_consent(self):
+        self.plan(1);auth=self.authorize('1.00');batch=self.batch();command=self.advance()
+        collision=self.command('plan',shortlist_id=self.shortlist,max_candidates=1)|{'operation_id':auth['operation_id']}
+        with self.assertRaises(TrialFailure):self.send(collision)
+        self.send(command,True)
+        self.assertEqual(self.batch()['state'],'complete');self.assertEqual(len(self.f.provider.calls),1)
+
+
 class LiveSceneBatchTests(unittest.TestCase):
     def setUp(self):
         import test_agent_discovery as discovery_fixtures

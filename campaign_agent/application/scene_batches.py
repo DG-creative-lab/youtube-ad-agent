@@ -32,6 +32,7 @@ class CampaignSceneBatches:
     def plan(self,command):
         key=command['operation_id']
         with self.scenes.store.guard():
+            manifest_written=False
             try:
                 with self.drafts._storage.write() as unit:
                     current=self.current(unit.drafts,command['store_id'])
@@ -67,6 +68,7 @@ class CampaignSceneBatches:
                         planning=rules.cents(source['settings'].get('max_run_cost_usd','0'))
                     manifest={'contract':rules.CONTRACT,'rows':rows}
                     self.scenes.store.put_reference(self.scenes.scope(),key,manifest)
+                    manifest_written=True
                     batch={'id':key,'kind':'analysis_batch','title':'Bounded Gemini analysis plan','status':'current','state':'planned',
                         'actor_id':self.drafts.operator.id,'input_hash':digest(command),'contract':rules.CONTRACT,
                         'shortlist_id':shortlist['id'],'brief_fingerprint':digest(current['brief']),
@@ -78,9 +80,10 @@ class CampaignSceneBatches:
                     saved=deepcopy(current);saved['revision']+=1;saved['preparation_drafts'].append(batch)
                     self.scenes.append(unit.drafts,saved);unit.commit()
             except BaseException:
-                with self.drafts._storage.read() as records:
-                    current=self.drafts.read_from(records)
-                if not any(x['id']==key for x in current['preparation_drafts']):self.scenes.store.discard_unreferenced(self.scenes.scope(),key)
+                if manifest_written:
+                    with self.drafts._storage.read() as records:
+                        current=self.drafts.read_from(records)
+                    if not any(x['id']==key for x in current['preparation_drafts']):self.scenes.store.discard_unreferenced(self.scenes.scope(),key)
                 raise
 
     def authorize(self,command,settings):
