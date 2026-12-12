@@ -98,16 +98,16 @@ class PlacementAgent:
         with self.read_storage.read() as records:
             return records.job_exists_row(run_id) is not None
 
-    def start(self, request, model, session_id, run_id, catalog_id, after_message=None, draft_permission='none', provider_selection_id=None, expected_revision=None, scene_binding=None):
+    def start(self, request, model, session_id, run_id, catalog_id, after_message=None, draft_permission='none', provider_selection_id=None, expected_revision=None, scene_binding=None, discovery_binding=None):
         with (self.owner.scenes.store.guard() if scene_binding is not None and hasattr(self.owner, 'scenes') else nullcontext()):
             return self._start(request, model, session_id, run_id, catalog_id, after_message, draft_permission,
-                               provider_selection_id, expected_revision, scene_binding)
+                               provider_selection_id, expected_revision, scene_binding, discovery_binding)
 
-    def _start(self, request, model, session_id, run_id, catalog_id, after_message, draft_permission, provider_selection_id, expected_revision, scene_binding):
+    def _start(self, request, model, session_id, run_id, catalog_id, after_message, draft_permission, provider_selection_id, expected_revision, scene_binding, discovery_binding):
         if self.owner.foreground:
             self.owner.foreground.guard_data({'request':request,'model':model,'session_id':session_id,'run_id':run_id,
                 'catalog_id':catalog_id,'after_message':after_message,'draft_permission':draft_permission,
-                'provider_selection_id':provider_selection_id})
+                'provider_selection_id':provider_selection_id,**({'discovery_binding':discovery_binding} if discovery_binding is not None else {})})
         self.owner.require("youtube:agent.run")
         self.owner.require("youtube:campaign.read")
         if (any(not isinstance(value, str) or not ID.fullmatch(value) for value in (session_id, run_id, catalog_id))
@@ -138,6 +138,8 @@ class PlacementAgent:
                     raise ValueError('This run ID belongs to a different conversation turn.')
                 if source.get('draft_permission', 'none') != draft_permission:
                     raise ValueError('This run ID has different draft authority. Send a new request to change it.')
+                if source.get('discovery_binding') != discovery_binding:
+                    raise ValueError('This run belongs to another discovery scope.')
                 if source.get('scene_binding') != scene_binding:
                     raise ValueError('This run belongs to different original scene evidence.')
                 return run_id
@@ -165,6 +167,10 @@ class PlacementAgent:
                 context['expected_revision'] = expected_revision
             if current['brief'].get('schema') == 'campaign-brief/v1':
                 context['brief_intake'] = True
+            if discovery_binding is not None:
+                if not context.get('brief_intake') or draft_permission!='brief' or scene_binding is not None:
+                    raise PermissionError('Discovery requires its own scoped working-brief request.')
+                context['discovery_binding']=discovery_binding
             if scene_binding is not None:
                 if not context.get('brief_intake') or draft_permission != 'brief':
                     raise PermissionError('Scene assessment requires scoped working-brief draft access.')
@@ -217,6 +223,8 @@ class PlacementAgent:
                 source['measurement_capabilities'] = self.owner.performance.measurement_capabilities()
             else:
                 source.pop('measurement_capabilities', None)
+        if source.get('discovery_binding'):
+            source['discovery_goal']=current['brief']
         if 'knowledge_context' in source:
             self.owner.knowledge.validate(SQLitePlannerStore(db).placement_repositories, source['knowledge_context'])
         return source
@@ -398,7 +406,7 @@ class PlacementAgent:
                                   'reply_version': REPLY_VERSION, 'reply_code': 'turn_limit'}, 'needs_input'
             if status != 'running':
                 self._finish(db, run_id, result, status)
-            if receipt['tool'] in {'save_campaign_brief', 'prepare_campaign_handoff', 'save_scene_assessment'}:
+            if receipt['tool'] in {'save_campaign_brief', 'prepare_campaign_handoff', 'save_scene_assessment', 'discover_videos'}:
                 self.owner.require('youtube:campaign.draft')
                 self.owner.require('youtube:agent.run')
         return True
@@ -514,9 +522,11 @@ class PlacementAgent:
                 raise ValueError('Only a scene assessment proposal is available in this run.')
             return self.owner.scenes.assess_from(SQLitePlannerStore(db).placement_repositories.drafts,
                 source['scene_binding'], run_id, args['proposal'], mode='model_proposal')
+        if source.get('discovery_binding') and name not in {'read_campaign', 'discover_videos', 'ask_brief_question'}:
+            raise ValueError('Only the scoped discovery tools are available in this run.')
         if source.get('brief_intake') and name not in {
                 'read_campaign', 'respond', 'save_campaign_brief', 'prepare_campaign_handoff',
-                'ask_brief_question', 'propose_knowledge'}:
+                'ask_brief_question', 'propose_knowledge', 'discover_videos'}:
             raise ValueError('This capability is unavailable in working-brief intake.')
         if source.get('brief_intake') and name == 'respond' and args.get('topic') != 'campaign_summary':
             raise ValueError('Use the current working-brief summary.')
@@ -527,6 +537,11 @@ class PlacementAgent:
             return model_assignments(args, history, self.drafts._read(db)['brief']['contexts']), 'running'
         if name in {'read_campaign', 'inspect_catalog', 'classify_catalog', 'review_performance', 'load_experiment_evidence'} and args:
             raise ValueError('Unexpected fields')
+        if name == 'discover_videos':
+            if (not source.get('discovery_binding') or not permits(source,name) or set(args)!={'proposal'}
+                    or not hasattr(self.owner,'agent_discovery')):
+                raise ValueError('Use the scoped agent discovery capability.')
+            return self.owner.agent_discovery.save_from(SQLitePlannerStore(db).placement_repositories.drafts,source,run_id,args['proposal'])
         if name == 'save_campaign_brief':
             structured = source['settings'].get('prompt_version') == BRIEF_MODEL_PROMPT
             if not permits(source, name) or (not structured and (args or source['settings']['mode'] != 'simulated')):

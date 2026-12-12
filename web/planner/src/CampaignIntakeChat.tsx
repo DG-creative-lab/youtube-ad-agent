@@ -15,7 +15,8 @@ type Summary = {campaign_id: string; session_id: string; title: string; revision
 type MetadataCapability = {state: string; preferred: "authored_fixture" | "youtube_api"; authorization?: string; reason?: string;
   project_reference?: string; remaining_units?: number; max_units_24h?: number; max_requests?: number; expires_at?: number; search_enabled?: boolean; remaining_searches?: number};
 type DiscoveryOptions = {query: string | null; country: string | null; language: string | null};
-type View = {discovery_defaults?: {query: string; country: string | null; language: string | null}; initial_session_id: string; metadata_capability?: MetadataCapability; conversations: {id: string; title: string; model: string}[]; mode?: string; model?: string; context_changed?: boolean; draft: {campaign_id: string; revision: number; brief: {title: string; task: string; constraints: Record<string,unknown>}; preparation_drafts: {id: string; title: string; status: string}[]}; conversation: Conversation | null; campaigns: Summary[]; store_id: string; run?: {run_id: string; status: string} | null; initial_request?: {request: string; run_id: string} | null};
+type AgentDiscoveryPlan = {id:string;kind:"discovery_plan";status:string;source:string;proposal:{query:string;context:string;reason:string;evidence:{source:string;quote:string}[]}};
+type View = {agent_discovery?: {plan_id:string;shortlist_id:string;state:string};discovery_defaults?: {query: string; country: string | null; language: string | null}; initial_session_id: string; metadata_capability?: MetadataCapability; conversations: {id: string; title: string; model: string}[]; mode?: string; model?: string; context_changed?: boolean; draft: {campaign_id: string; revision: number; brief: {title: string; task: string; constraints: Record<string,unknown>}; preparation_drafts: {id: string; title: string; status: string}[]}; conversation: Conversation | null; campaigns: Summary[]; store_id: string; run?: {run_id: string; status: string} | null; initial_request?: {request: string; run_id: string} | null};
 type Pending = {sourceStore: string; campaign: string; body: Record<string,unknown>; provider?: boolean; kind?: "shortlist" | "forget_metadata" | "scene" | "video"; preserveText?: boolean; download?:boolean};
 const pendingKey = "campaign-intake:pending-v1";
 const discoveryIntent = /^(?:(?:please|can you|could you|would you|help me)\s+)*(?:find|discover|search(?: for)?)\s+(?:(?:some|relevant|suitable|appropriate)\s+)*videos?\b/i;
@@ -38,6 +39,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
   const [sceneOpen,setSceneOpen]=useState(()=>pending?.kind==='video'||pending?.kind==='scene');
   const [sceneCandidate,setSceneCandidate]=useState<{shortlist_id:string;video_id:string;authored:boolean}|null>(null);
   const [metadataSource, setMetadataSource] = useState<"authored_fixture" | "youtube_api" | null>(null);
+  const [discoveryPlanning,setDiscoveryPlanning]=useState("agent");
   const [discoveryQuery,setDiscoveryQuery]=useState("");
   const [discoveryCountry,setDiscoveryCountry]=useState("");
   const [discoveryLanguage,setDiscoveryLanguage]=useState("");
@@ -127,7 +129,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     epoch.current++; setView(undefined); setCampaign(value); setConversationId(""); setFreshConversation(null); setFreshNonce(null); setText(""); setInspect(false);
     setMetadataSource(null); setShortlistOpen(null);
     setSceneOpen(false);setSceneCandidate(null);
-    setDiscoveryQuery("");setDiscoveryCountry("");setDiscoveryLanguage("");
+    setDiscoveryPlanning("agent");setDiscoveryQuery("");setDiscoveryCountry("");setDiscoveryLanguage("");
     history.replaceState(null, "", "/brief" + (value ? "?campaign=" + encodeURIComponent(value) : ""));
   }
 
@@ -179,6 +181,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
       if (epoch.current !== current) return;
       sessionStorage.removeItem(pendingKey); setPending(null); if (!command.preserveText) setText("");
       setView(result); setCampaigns(result.campaigns);
+      if(result.agent_discovery?.shortlist_id)setShortlistOpen(result.agent_discovery.shortlist_id);
       if (command.kind) return; // Preserve the selected conversation and any fresh connection.
       setFreshConversation(null);
       setFreshNonce(null);
@@ -327,13 +330,20 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
       }
       const discover=Boolean(campaign && discoveryIntent.test(text.trim()) && !hasSuppliedVideoSources(text));
       const shortlist = Boolean(campaign && (/^(?:please\s+)?shortlist\b/i.test(text.trim()) || discoveryIntent.test(text.trim())));
-      if (shortlist) {metadataCommand(text,selectedMetadataSource,false,false,discover ? {
+      const agentDiscovery=discover && view?.model==="provider" && discoveryPlanning==="agent";
+      if (shortlist && !agentDiscovery) {metadataCommand(text,selectedMetadataSource,false,false,discover ? {
         query:discoveryQuery.trim()||null,country:discoveryCountry.trim()||null,language:discoveryLanguage.trim()||null}:undefined);return;}
       const provider = Boolean(campaign && view?.model === "provider");
       const selected = session?.snapshot().selection;
       if (provider && (!selected || !session?.canUse(selected))) throw new Error("Connect this campaign's original account and choose a qualified model before sending.");
+      if(agentDiscovery && selectedMetadataSource==='youtube_api' &&
+        (view?.metadata_capability?.state!=='available'||!view.metadata_capability.search_enabled))
+        throw new Error('Live search is unavailable for this campaign. Select the authored source explicitly or renew the configured search access.');
       const body = {request: text, operation_id: crypto.randomUUID().replaceAll("-", ""),
         store_id: view?.store_id ?? sourceStore,
+        ...(agentDiscovery && {discovery:{contract:'agent-video-discovery/v1',source:selectedMetadataSource,
+          metadata_authorization:selectedMetadataSource==='youtube_api'?view!.metadata_capability!.authorization:null,
+          options:{query:discoveryQuery.trim()||null,country:discoveryCountry.trim()||null,language:discoveryLanguage.trim()||null}}}),
         ...(!campaign && {model: preparation}),
         ...(campaign && {revision: view!.draft.revision, after_message: freshConversation ? 0 : view!.conversation?.latest_message ?? 0}),
         ...(provider && {model: selected!.model, provider_selection_id: selected!.selection_id,
@@ -385,6 +395,14 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
     <div className="brief-transcript" ref={transcript}>
       {freshConversation && <p role="status">Your earlier history is preserved. Qualify a connection and model, then send a new request for this campaign.</p>}
       <CampaignChat conversation={view?.conversation ?? null} busy={busy} draftRevision={view?.draft.revision} onReviewDraft={() => setInspect(true)} />
+      {view?.draft.preparation_drafts.filter(a=>'kind' in a&&a.kind==='discovery_plan').slice(-1).map(item=>{
+        const plan=item as unknown as AgentDiscoveryPlan;
+        return <details key={plan.id} aria-label="Agent discovery plan"><summary>Agent discovery plan · {plan.status}</summary>
+          <p>Proposed context: {plan.proposal.context}</p><p>Search query: {plan.proposal.query}</p><p>{plan.proposal.reason}</p>
+          <p>Source: {plan.source==='youtube_api'?'YouTube API':'authored example'}. Search relevance is not verified scene fit.</p>
+          {plan.proposal.evidence.map((e,index)=><blockquote key={index}>{e.quote}{" "}<cite>{e.source}</cite></blockquote>)}
+        </details>;
+      })}
       {shortlists.length > 0 && <VideoShortlist artifact={shortlists.at(-1)!} open={shortlistOpen === shortlists.at(-1)!.id}
         onToggle={value => toggleShortlist(shortlists.at(-1)!.id, value)} busy={busy || Boolean(pending)}
         onRefresh={() => metadataCommand(shortlists.at(-1)!.request,shortlists.at(-1)!.result.source === "youtube_api" ? "youtube_api" : "authored_fixture",true,true,shortlists.at(-1)!.discovery_options)}
@@ -419,6 +437,10 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
           Credentials stay on the server; configuration is not proof of Google access.</p>}
         <button type="button" disabled={busy || Boolean(pending)} onClick={() => {setMetadataSource("authored_fixture");setText("Shortlist these sources: https://youtu.be/demoEdit001 @authored-editing https://youtube.com/watch?v=missing0001");}}>Use keyless shortlist example</button>
         <details><summary>Discovery settings · query, country and language</summary>
+        {view.model==='provider'&&<><label htmlFor={id+'-discovery-planning'}>Search planning</label>
+        <select id={id+'-discovery-planning'} value={discoveryPlanning} disabled={busy||Boolean(pending)} onChange={event=>setDiscoveryPlanning(event.target.value)}>
+          <option value="agent">Agent query proposal</option><option value="baseline">Rules baseline</option></select>
+        <p>The agent proposes one grounded query, then retrieves one bounded page through the selected source. No Gemini scan starts.</p></>}
         <label htmlFor={id+"-discovery-query"}>Discovery query override</label>
         <input id={id+"-discovery-query"} value={discoveryQuery} placeholder={view.discovery_defaults?.query ?? "Use saved product task"} maxLength={200} disabled={busy || Boolean(pending)} onChange={event=>discoveryField(event.target.value,setDiscoveryQuery)} />
         <label htmlFor={id+"-discovery-country"}>Discovery country override</label>

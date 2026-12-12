@@ -16,6 +16,7 @@ from campaign_agent.domain.fingerprints import package_fingerprint
 from campaign_agent.adapters.openrouter_reviews import OpenRouterPlanner
 from campaign_agent.ports.inference import ProviderError
 from campaign_agent.application.shortlists import CampaignShortlists
+from campaign_agent.application.agent_discovery import AgentDiscovery
 from campaign_agent.application.video_discovery import VideoDiscovery
 from campaign_agent.adapters.authored_video_metadata import AuthoredVideoMetadata
 from campaign_agent.adapters.video_metadata import MemoryMetadataCache
@@ -123,6 +124,8 @@ class LocalCampaignIntake:
                                  web=self.source.web, brief_mode=True,
                                  main_models=remote.models if native_model else (),
                                  main_transport=remote.transport if native_model else None)
+        sources=lambda: {(r['id'],r['version']) for r in knowledge_context(runtime.knowledge.read()['records'])['sources']}
+        runtime.agent_discovery=AgentDiscovery(CampaignShortlists(runtime.drafts,self.video_discovery,sources,live=self.live_metadata))
         runtime.scenes = self.scene_service(runtime)
         runtime.planner.remote.scene_service = runtime.scenes
         runtime.planner.remote.request_body = lambda c, h, s: brief_request_body(c, h, s, scene_loader=runtime.scenes.model_evidence)
@@ -223,12 +226,14 @@ class LocalCampaignIntake:
                 if foreground is None:
                     raise ProviderError('waiting_for_credentials')
                 foreground.use_run(data['run_id'])
-            self.advance(runtime, data['run_id'])
-            return self.read(campaign, session_id)
+            outcome=self.advance(runtime, data['run_id'])
+            discovery=runtime.agent_discovery.continue_run(outcome)
+            return {**self.read(campaign,session_id),**({'agent_discovery':discovery} if discovery else {})}
+        discovery_fields=({'discovery'} & set(data)) if isinstance(data,dict) else set()
         fields = {'request','operation_id','revision','after_message','store_id'}
         provider_fields = fields | {'model', 'provider_selection_id'}
         scene_fields = ({'scene_id', 'scene_inspection_id'} & set(data)) if isinstance(data, dict) else set()
-        if not isinstance(data, dict) or set(data) - scene_fields not in (
+        if not isinstance(data, dict) or set(data) - scene_fields - discovery_fields not in (
                 fields, provider_fields, provider_fields | {'conversation_id'},
                 provider_fields | {'conversation_id', 'conversation_nonce'}):
             raise ValueError('Send an exact working-brief request and its original references.')
@@ -242,6 +247,12 @@ class LocalCampaignIntake:
             raise ValueError('Supply current campaign, conversation and store references.')
         runtime, item = self.runtime(campaign)
         runtime = bind(runtime)
+        discovery_binding=None
+        if discovery_fields:
+            if scene_fields:raise ValueError('Discovery and scene analysis are separate operations.')
+            if not (item.get('model')=='provider' or self.simulator is not None):
+                raise ValueError('The keyless rules baseline uses the ordinary shortlist command.')
+            discovery_binding=runtime.agent_discovery.admit(data['discovery'],data['request'])
         scene_binding = None
         if scene_fields:
             if (not isinstance(data.get('scene_id'), str) or not re.fullmatch('[0-9a-f]{32}', data['scene_id'])):
@@ -284,16 +295,17 @@ class LocalCampaignIntake:
         permission = (existing['planner']['draft_permission'] if existing else
                       'knowledge' if request_text(data['request']).casefold().startswith('remember ') else 'brief')
         provider = item.get('model') == 'provider' or video
-        if provider and (foreground is None or set(data) - scene_fields not in (
+        if provider and (foreground is None or set(data) - scene_fields - discovery_fields not in (
                 provider_fields, provider_fields | {'conversation_id'}, provider_fields | {'conversation_id', 'conversation_nonce'})):
             raise ProviderError('waiting_for_credentials')
-        if not provider and (set(data) != fields or foreground is not None and foreground.credential is not None):
+        if not provider and (set(data)-discovery_fields != fields or foreground is not None and foreground.credential is not None):
             raise ProviderError('invalid_request')
         run = runtime.planner.start(data['request'], data['model'] if provider else item.get('model', 'simulated'), session_id, data['operation_id'], catalog,
                                     after_message=data['after_message'], draft_permission=permission,
                                     provider_selection_id=data['provider_selection_id'] if provider else None,
-                                    expected_revision=data['revision'], scene_binding=scene_binding)
+                                    expected_revision=data['revision'], scene_binding=scene_binding,discovery_binding=discovery_binding)
         if provider:
             foreground.use_run(run)
         outcome = self.advance(runtime, run)
-        return {**self.read(campaign, item['session_id'] if video else session_id), 'run': outcome}
+        discovery=runtime.agent_discovery.continue_run(outcome)
+        return {**self.read(campaign, item['session_id'] if video else session_id), 'run': outcome,**({'agent_discovery':discovery} if discovery else {})}

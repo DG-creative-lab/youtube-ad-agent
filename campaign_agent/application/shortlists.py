@@ -41,7 +41,8 @@ class CampaignShortlists:
     def command(self, command):
         fields = {'request', 'operation_id', 'revision', 'store_id'}
         live_fields = fields | {'source','metadata_authorization','refresh'}
-        if (not isinstance(command, dict) or set(command) not in (fields,live_fields,fields|{'discovery'},live_fields|{'discovery'})
+        agent_fields={'agent_plan_id'} & set(command) if isinstance(command,dict) else set()
+        if (not isinstance(command, dict) or set(command)-agent_fields not in (fields,live_fields,fields|{'discovery'},live_fields|{'discovery'})
                 or type(command['revision']) is not int or command['revision'] < 1
                 or not isinstance(command['store_id'], str)
                 or not isinstance(command['operation_id'], str) or not re.fullmatch('[0-9a-f]{32}', command['operation_id'])):
@@ -62,8 +63,15 @@ class CampaignShortlists:
             self._sources(current)
             if current['revision'] != command['revision']:
                 raise PackageConflict('The campaign changed. Reopen the brief before preparing a shortlist.')
+        if agent_fields:
+            plan_record=next((a for a in current['preparation_drafts'] if a.get('kind')=='discovery_plan' and a['id']==command['agent_plan_id']),None)
+            if (plan_record is None or plan_record['status']!='current' or plan_record.get('actor_id')!=self.drafts.operator.id
+                    or plan_record.get('search_command')!=command):
+                raise PackageConflict('Use the exact current agent discovery plan and its original search operation.')
         lookup = None
         plan=discovery_plan(current['brief'],request_options(command['request'],command['discovery'])) if 'discovery' in command else None
+        if agent_fields and plan is not None:
+            plan.update(query_source='agent_proposal',agent_plan_id=command['agent_plan_id'])
         if live:
             if self.live is None:
                 raise MetadataAccessError('configuration_unavailable')

@@ -247,3 +247,10 @@ acceptance covers inspect/keep/prepare/retire, original-operation recovery,
 store replacement, credential rejection, read failures, keyboard and both
 viewport widths. See [Learning contract](campaign-learning.md). This does not
 establish deployed-revision behavior or live model quality.
+
+For agent-led discovery #171, run `test_agent_discovery.py` and
+`agent-discovery.spec.ts`, then the existing full native, browser, client/build,
+canonical release, contract and selected-base architecture checks. Use authored
+adapters; no real model or metadata request is needed. Inspect both viewport
+screenshots and distinguish proposal saving from a completed shortlist. See the
+[capability and recovery contract](agent-led-discovery.md).
