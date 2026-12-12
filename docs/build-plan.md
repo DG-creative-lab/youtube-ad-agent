@@ -1,6 +1,21 @@
 # Campaign agent build plan
 
-## Connect with OpenRouter · current increment
+## Agent-led video discovery · #171 · current increment
+
+Build on human-merged PR #170 (`8642c1b5ae188b1852f251d01608008dbc393b58`).
+The [discovery contract](agent-led-discovery.md) lets the existing qualified campaign
+model propose one grounded search from the saved brief and reviewed Knowledge,
+then continues through the original bounded shortlist command outside the native
+write transaction. Query/scope overrides, explicit source selection, metadata
+retention and quota controls remain application-owned. Inspect the proposal and
+results; recover original operations without replaying paid planning. Verify with
+authored adapters only. Parent #154 remains open for its broader acceptance.
+
+Follow with #172 bounded orchestration into separately authorized Gemini scans,
+then #173 optional campaign-video context. Neither is implied by query planning;
+there is no new scan or paid verification authority in this build.
+
+## Connect with OpenRouter · accepted increment
 
 Build on human-merged PR #168 (`ca218a1adb6f0b32a363be33577c527f9d18b754`).
 The [PKCE connection flow](openrouter-pkce.md) replaces key copy/paste as the default

@@ -1,5 +1,17 @@
 # Source-code map
 
+[Agent-led discovery](agent-led-discovery.md) uses `domain/agent_discovery.py` for
+the strict proposal/scope and evidence contract, `agent/discovery_skill.py` for
+reviewed model guidance, and `application/agent_discovery.py` for atomic plan saving
+and post-transaction original-shortlist continuation. `agent/brief_models.py` and
+`agent/planner.py` expose and enforce the scoped tool capability on the existing
+runner. `bootstrap/intake.py` composes it; `application/shortlists.py` binds the
+exact child operation to its saved plan. `CampaignIntakeChat.tsx` routes provider
+find-videos requests and shows the proposal; `VideoShortlist.tsx` labels query
+provenance. `test_agent_discovery.py` and `agent-discovery.spec.ts` cover native
+HTTP effects, failure/recovery and both browser widths. No API metadata is added
+to model input or permanent artifacts.
+
 [Public YouTube URL analysis](gemini-youtube-url.md) adds `domain/youtube_scenes.py`
 for canonical publisher references and finite bounded interval proposals, and
 `application/youtube_video_policy.py` for the separate one-scan, full-context

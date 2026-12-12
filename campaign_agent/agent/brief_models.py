@@ -5,6 +5,8 @@ from campaign_agent.domain.briefs import PROPOSAL_SCHEMA
 from campaign_agent.ports.inference import ProviderError
 from campaign_agent.ports.intake import BRIEF_MODEL_PROMPT
 from .draft_permissions import permits
+from .discovery_skill import GUIDANCE
+from campaign_agent.domain.agent_discovery import PROPOSAL as DISCOVERY_PROPOSAL
 from .planning_models import tool, _knowledge_for_model
 
 
@@ -30,8 +32,13 @@ def brief_request_body(context, history, settings, *, scene_loader=None):
               'text': {'type': 'string', 'maxLength': 4000}, 'source_url': {'type': 'string', 'enum': ['']}},
              ['title', 'kind', 'text', 'source_url']),
     ]
+    if context.get('discovery_binding'):
+        tools.append(tool('discover_videos','Propose one grounded search; the application retrieves candidates under the pinned discovery scope.',{'proposal':DISCOVERY_PROPOSAL},['proposal']))
+        tools=[t for t in tools if t['function']['name'] in {'read_campaign','discover_videos','ask_brief_question'}]
     data = {k: context[k] for k in ('request', 'revision', 'conversation', 'conversation_truncated', 'tool_history_truncated') if k in context}
     data['knowledge_context'] = _knowledge_for_model(context.get('knowledge_context', {}))
+    if context.get('discovery_binding'):
+        data.update(contract='agent-video-discovery/v1',brief=context.get('discovery_goal'),discovery_options=context['discovery_binding']['options'])
     messages = [{'role': 'system', 'content': (
         'Help a campaign manager turn a vague brief into an opt-in first product task. '
         'Read the current campaign and reviewed Knowledge; reuse supported facts before asking a material question. '
@@ -50,6 +57,8 @@ def brief_request_body(context, history, settings, *, scene_loader=None):
         'Omitted context is marked. Ask a material question if a necessary reference cannot be resolved. '
         'Return exactly one declared tool call. Use tool errors to recover within the existing bounded allowance.'
     )}, {'role': 'user', 'content': json.dumps(data, ensure_ascii=False)}]
+    if context.get('discovery_binding'):
+        messages[0]['content']=messages[0]['content'].replace('There are no approval, export, generation, discovery or delivery tools here.','There are no approval, export, generation or delivery tools here.')+' '+GUIDANCE
     for step in history:
         messages.extend([
             {'role': 'assistant', 'content': None, 'tool_calls': [{'id': step['call_id'], 'type': 'function',

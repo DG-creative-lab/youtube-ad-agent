@@ -46,7 +46,13 @@ class BriefProvider:
                 result = json.loads(message['content'])
                 if 'brief' in result:
                     current = result['brief']
-        if context.get('contract') == 'youtube-url-scene-assessment/v1':
+        if context.get('contract') == 'agent-video-discovery/v1':
+            proposal={'query':context['discovery_options'].get('query') or 'narration timing video editing tutorial',
+                      'context':'Video editing narration workflow',
+                      'reason':'The saved task requires fitting narration to a clip.',
+                      'evidence':[{'source':'brief','quote':context['brief']['task']}]}
+            tool,arguments=getattr(self,'discovery_reply',('discover_videos',{'proposal':proposal}))
+        elif context.get('contract') == 'youtube-url-scene-assessment/v1':
             tool,arguments='save_scene_assessment',{'proposal':{'status':'proposed','scenes':[
                 {'task_fit':'match','interruption':'proposed_break','currency':'unknown','reason':'task_demonstrated','start_ms':4000,'end_ms':16000},
                 {'task_fit':'partial','interruption':'unknown','currency':'unknown','reason':'insufficient_evidence','start_ms':20000,'end_ms':25000}]}}
@@ -76,6 +82,7 @@ class BriefProvider:
                     'title': 'Try narration', 'task': current.get('task') or 'Generate and play one narration line for the clip.',
                     'clip_seconds': seconds, 'evidence': [evidence],
                     'assumptions': ['Authored example; no genuine model quality or participant outcome is demonstrated.']}}
+        if getattr(self,'forced_tool',None):tool,arguments=self.forced_tool
         data = {'id': 'gen-authored-brief-' + str(len(self.calls)), 'model': body['model'], 'provider':'Google AI Studio',
                 'usage': {'cost': 0, 'prompt_tokens': 100, 'completion_tokens': 100},
                 'choices': [{'finish_reason': 'tool_calls', 'message': {'tool_calls': [{

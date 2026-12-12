@@ -46,7 +46,7 @@ export function VideoShortlist({artifact, open, onToggle, onRefresh, onForget, o
     <p><strong>{available ? `Saved ${rows.length} ${live ? "retrieved" : "authored"} candidates` : "Saved live shortlist reference"}</strong> · {artifact.status}
       {available && <> · {result.coverage === "complete_for_bounded_inputs" ? "Bounded inputs covered" : "Partial coverage"}</>}.
       {artifact.status === "stale" && " The brief or its reviewed sources changed; prepare a new shortlist before using this one."}</p>
-    <p>{live ? "YouTube public metadata · display only. No relevance score or scene verification." : "Keyless metadata example. Fictional sources; no live YouTube lookup or model call."} {result.caveat}</p>
+    <p>{live ? "YouTube public metadata · display only. No relevance score or scene verification." : artifact.discovery_plan?.query_source === "agent_proposal" ? "Keyless metadata example. Fictional sources; no live YouTube lookup. Query planning used the campaign model." : "Keyless metadata example. Fictional sources; no live YouTube lookup or model call."} {result.caveat}</p>
     {live && available && <a className="shortlist-attribution" href="https://www.youtube.com/" target="_blank" rel="noreferrer" aria-label="YouTube metadata source">
       <img src={youtubeLogo} alt="YouTube" width="107" height="24" /></a>}
     {!available && <p role="status">Live metadata is {artifact.availability ?? "unavailable"}: {(artifact.metadata_reason ?? "refresh required").replaceAll("_"," ")}.
@@ -55,7 +55,7 @@ export function VideoShortlist({artifact, open, onToggle, onRefresh, onForget, o
     <details open={open} onToggle={event => onToggle(event.currentTarget.open)}>
       <summary>Inspect sourced shortlist · brief revision {artifact.brief_revision}</summary>
       {artifact.discovery_plan && <p>Discovery query: {artifact.discovery_plan.query}. Country: {artifact.discovery_plan.country ?? "any"}. Language: {artifact.discovery_plan.language ?? "any"}.
-        {" "}{artifact.discovery_plan.query_source === "brief_task_baseline" ? "Editable query baseline from the saved product task." : "Explicit query supplied by the operator."} {artifact.discovery_plan.caveat}</p>}
+        {" "}{artifact.discovery_plan.query_source === "brief_task_baseline" ? "Editable query baseline from the saved product task." : artifact.discovery_plan.query_source === "agent_proposal" ? "Query proposed by the campaign agent from the saved brief." : "Explicit query supplied by the operator."} {artifact.discovery_plan.caveat}</p>}
       {available && typeof result.fetched_at === "number" && <p>{result.source_reference}. Fetched {new Date(result.fetched_at*1000).toISOString()}.</p>}
       {available && result.usage && <p>{live ? `${result.usage.quota_units} locally reserved read units` : `${result.usage.requests} authored requests`} · {result.usage.cache_hits} cache hits · {result.usage.pages} upload pages.
         {live ? " Reservations are our conservative accounting, not Google's credited usage." : " Quota accounting is rehearsed; no real API quota was used."}</p>}
