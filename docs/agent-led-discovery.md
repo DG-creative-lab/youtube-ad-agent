@@ -69,7 +69,12 @@ Native history keeps our own search proposal and opaque API result references.
 The transcript says the **plan** was saved. Only a saved shortlist establishes
 retrieval completion. A failure between the stages leaves a recoverable original
 operation. Recovery reuses received model output and the child identity, without
-new inference or another completed search. Failed native tool writes roll back;
+new inference or another completed search. Original-command recovery resolves the
+existing owned operation and validates its saved request and scope before applying
+new-work admission. An exhausted search allowance cannot block receipt recovery
+or acknowledgement of an already saved shortlist. Pending effects still require
+current source authorization; fresh requests still require remaining quota.
+Failed native tool writes roll back;
 received receipts remain recoverable. Unknown upstream outcomes retain the
 existing conservative receipt behavior. A changed brief, Knowledge set, store or
 metadata grant blocks pending continuation. A completed operation cannot acquire

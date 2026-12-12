@@ -13,10 +13,15 @@ class AgentDiscovery:
         self.shortlists=shortlists
         self.drafts=shortlists.drafts
 
-    def admit(self, value, request):
+    @staticmethod
+    def scope(value, request):
         if not requested(request):raise ValueError('Discovery requires an explicit find-videos request.')
         grant=binding(value)
         grant['options']=request_options(request,grant['options'])
+        return grant
+
+    def admit(self, value, request):
+        grant=self.scope(value,request)
         self.drafts.require('youtube:agent.run');self.drafts.require('youtube:campaign.draft')
         current=self.drafts.read()
         if current['brief'].get('task'):

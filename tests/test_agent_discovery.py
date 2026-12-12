@@ -53,10 +53,10 @@ class AgentDiscoveryTests(unittest.TestCase):
     def plans(self,view):return [a for a in view['draft']['preparation_drafts'] if a.get('kind')=='discovery_plan']
     def shortlists(self,view):return [a for a in view['draft']['preparation_drafts'] if a.get('kind')=='video_shortlist']
 
-    def live(self):
+    def live(self, *, max_searches=4):
         folder=Path(self.c.path).parent
         fixture=LiveMetadataFixture(folder,self.c.runtime.drafts,[self.view['draft']['campaign_id']],lambda:self.c.clock[0])
-        fixture.config.update(schema='youtube-metadata-access/v2',max_searches_24h=4);fixture.write()
+        fixture.config.update(schema='youtube-metadata-access/v2',max_searches_24h=max_searches);fixture.write()
         initialize_metadata_ledger(self.c.runtime.drafts,fixture.config_path,clock=lambda:self.c.clock[0])
         profiles=tuple(replace(p,expires_at=self.c.clock[0]+86400) for p in self.c.provider.metadata.profiles)
         self.c.handler=build_handler(False,self.c.path,operator_token='authored',media_dir=DEMO_MEDIA_DIR,initialize=False,register_catalogs=False,
@@ -109,16 +109,50 @@ class AgentDiscoveryTests(unittest.TestCase):
             self.assertNotIn(canary,wire);self.assertNotIn(canary,json.dumps(self.c.provider.calls))
         self.assertEqual(len(self.c.provider.calls),1)
 
-    def test_lost_live_shortlist_ack_replays_original_capture_without_more_reads(self):
-        fixture,grant=self.live();command=self.command(discovery=grant)
-        original=CampaignShortlists.command
-        def lost(service,data):
-            result=original(service,data);raise OSError('Authored lost response after shortlist commit')
-        with patch.object(CampaignShortlists,'command',lost):self.call(command,status=503)
+    def test_original_command_recovers_final_search_after_lost_shortlist_ack(self):
+        self.recover_final_search(native_failure=False)
+
+    def test_original_command_recovers_final_search_after_failed_native_commit(self):
+        self.recover_final_search(native_failure=True)
+
+    def recover_final_search(self, *, native_failure):
+        fixture,grant=self.live(max_searches=1);command=self.command(discovery=grant)
+        if native_failure:
+            from campaign_agent.adapters.sqlite_drafts import SQLiteDraftRepository
+            original=SQLiteDraftRepository.append_snapshot
+            def fail(repository,campaign,revision,snapshot):
+                if any(a.get('kind')=='video_shortlist' for a in json.loads(snapshot)['preparation_drafts']):
+                    raise OSError('Authored interrupted native shortlist commit')
+                return original(repository,campaign,revision,snapshot)
+            failure=patch.object(SQLiteDraftRepository,'append_snapshot',fail)
+        else:
+            original=CampaignShortlists.command
+            def lost(service,data):
+                original(service,data);raise OSError('Authored lost response after shortlist commit')
+            failure=patch.object(CampaignShortlists,'command',lost)
+        with failure:self.call(command,status=503)
+        _,pending=self.c.call('GET',self.prefix)
+        self.assertEqual(pending['metadata_capability']['remaining_searches'],0)
+        self.assertEqual(len(self.shortlists(pending)),0 if native_failure else 1)
+        self.assertEqual([r for r,_ in fixture.calls],['search','videos'])
         before=(len(fixture.calls),len(self.c.provider.calls))
-        view=self.call({'run_id':command['operation_id'],'store_id':command['store_id']})
+        # The browser retains the full original command, rather than a run-ID-only resume.
+        view=self.call(command)
         self.assertEqual((len(fixture.calls),len(self.c.provider.calls)),before)
         self.assertEqual(len(self.shortlists(view)),1)
+        self.assertEqual(view['agent_discovery']['state'],'saved')
+        saved=self.counts();self.call(command)
+        self.assertEqual(self.counts(),saved)
+        # Recovery does not create another grant or authorize a different original request.
+        fresh=self.command(operation_id=uuid4().hex,revision=view['draft']['revision'],
+            after_message=view['conversation']['latest_message'],discovery=grant)
+        error=self.call(fresh,status=503);self.assertEqual(error['code'],'quota_exhausted')
+        changed=deepcopy(command);changed['discovery']['options']['country']='US'
+        for altered in (changed,command|{'request':'Find videos about a different product.'},
+                        command|{'revision':command['revision']+1}):
+            self.call(altered,status=400)
+        self.call(command|{'store_id':'foreign'},status=409)
+        self.assertEqual((len(fixture.calls),len(self.c.provider.calls)),before)
 
     def test_wrong_store_scope_or_changed_grant_is_rejected_before_model_and_api(self):
         fixture,grant=self.live()
@@ -241,7 +275,11 @@ class AgentDiscoveryTests(unittest.TestCase):
         with patch.object(CampaignShortlists,'command',side_effect=OSError('Authored pending search')):
             self.call(command,status=503)
         fixture.config['max_searches_24h']=3;fixture.write()
+        self.call(command,status=503)
         self.call({'run_id':command['operation_id'],'store_id':command['store_id']},status=503)
+        fixture.config.update(max_searches_24h=4,expires_at=self.c.clock[0]+1);fixture.write()
+        self.c.clock[0]+=2
+        self.call(command,status=503)
         self.assertEqual(len(self.c.provider.calls),1);self.assertEqual(fixture.calls,[])
         _,view=self.c.call('GET',self.prefix);self.assertEqual(self.shortlists(view),[])
 

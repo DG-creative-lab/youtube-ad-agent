@@ -252,7 +252,6 @@ class LocalCampaignIntake:
             if scene_fields:raise ValueError('Discovery and scene analysis are separate operations.')
             if not (item.get('model')=='provider' or self.simulator is not None):
                 raise ValueError('The keyless rules baseline uses the ordinary shortlist command.')
-            discovery_binding=runtime.agent_discovery.admit(data['discovery'],data['request'])
         scene_binding = None
         if scene_fields:
             if (not isinstance(data.get('scene_id'), str) or not re.fullmatch('[0-9a-f]{32}', data['scene_id'])):
@@ -269,6 +268,11 @@ class LocalCampaignIntake:
         if runtime.drafts.command_store() != data['store_id']:
             raise PackageConflict('This request belongs to a different store. Reload before continuing.')
         existing = runtime.planner.read(data['operation_id']) if runtime.planner.owns(data['operation_id']) else None
+        if discovery_fields:
+            # Original commands validate their pinned scope in planner.start below.
+            # Only new work needs a fresh allowance; continuation still authorizes pending effects.
+            discovery_binding=(runtime.agent_discovery.scope(data['discovery'],data['request']) if existing else
+                               runtime.agent_discovery.admit(data['discovery'],data['request']))
         session_id = (existing['planner']['session_id'] if existing else
             package_fingerprint({'youtube_scan':data['operation_id'],'campaign':campaign})[:32] if video else data.get('conversation_id', item['session_id']))
         if existing and 'conversation_id' in data and data['conversation_id'] != session_id:
