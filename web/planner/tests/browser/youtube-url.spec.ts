@@ -18,6 +18,7 @@ test('publisher URL → Gemini scan → deliberate playback review → handoff a
   await expect(page.getByRole('button',{name:'Analyse YouTube URL with Gemini',exact:true})).toBeEnabled();
   await page.locator('.intake-page').getByRole('button',{name:/^OpenRouter /}).click();
   const dialog=page.locator('.intake-page dialog');
+  await dialog.getByRole('button',{name:'Use an existing key',exact:true}).click();
   await dialog.getByLabel('OpenRouter key',{exact:true}).fill('fixture-openrouter-a-key-not-a-real-secret');
   await dialog.getByRole('button',{name:'Connect OpenRouter',exact:true}).click();
   await expect(dialog.getByText('Connected in this tab',{exact:true})).toBeVisible();

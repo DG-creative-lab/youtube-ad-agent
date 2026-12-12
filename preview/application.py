@@ -16,7 +16,7 @@ from traceback import extract_tb
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
-from campaign_agent.bootstrap.runtime import DEMO_MEDIA_DIR, create_provider_credentials
+from campaign_agent.bootstrap.runtime import DEMO_MEDIA_DIR, create_provider_credentials, create_provider_authorizations
 from campaign_agent.adapters.sqlite_schema import migrate_path
 from scripts.placement_review import build_handler
 from .storage import WorkspaceConflict, WorkspaceUnavailable
@@ -115,7 +115,7 @@ def handler_headers(environ, body):
     return headers
 
 
-def serve_command(path, query, method, origin, environ, body, database_path, *, provider_metadata=None, provider_profiles=(), completion_transport=None, provider_credentials=None):
+def serve_command(path, query, method, origin, environ, body, database_path, *, provider_metadata=None, provider_profiles=(), completion_transport=None, provider_credentials=None, provider_authorizations=None):
     from preview.providers import sessions
     available_catalogs = None
     if provider_metadata is not None:
@@ -140,7 +140,7 @@ def serve_command(path, query, method, origin, environ, body, database_path, *, 
                 raise RequestRejected(409, "Import a permitted catalog or use the campaign conversation.")
     handler = build_handler(
         False, database_path, operator_token=environ.get("preview.operator", OPERATOR), demo_scenario=None if provider_metadata else "propose",
-        provider_metadata=provider_metadata, provider_profiles=provider_profiles, provider_completion_transport=completion_transport, provider_credentials=provider_credentials,
+        provider_metadata=provider_metadata, provider_profiles=provider_profiles, provider_completion_transport=completion_transport, provider_credentials=provider_credentials,provider_authorizations=provider_authorizations,
         provider_sessions_factory=sessions,
         media_dir=DEMO_MEDIA_DIR, initialize=False, register_catalogs=False,
     )
@@ -221,6 +221,7 @@ class PreviewApplication:
         self.provider_profiles = provider_profiles
         self.completion_transport = completion_transport
         self.provider_credentials = create_provider_credentials(clock=clock)
+        self.provider_authorizations = create_provider_authorizations(clock=clock)
 
     def __call__(self, environ, start_response):
         method = environ["REQUEST_METHOD"]
@@ -238,7 +239,7 @@ class PreviewApplication:
         status, body, headers = response
         headers.extend([
             ("Content-Length", str(len(body))), ("Cache-Control", "no-store"),
-            ("Referrer-Policy", "same-origin"), ("X-Content-Type-Options", "nosniff"),
+            ("Referrer-Policy", "no-referrer" if environ.get("PATH_INFO") == "/openrouter/callback" else "same-origin"), ("X-Content-Type-Options", "nosniff"),
             ("Cross-Origin-Resource-Policy", "same-origin"), ("X-Frame-Options", "DENY"),
             ("Content-Security-Policy", "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"),
             ("X-Robots-Tag", "noindex, nofollow"),
@@ -264,6 +265,11 @@ class PreviewApplication:
             root = Path(__file__).resolve().parents[1]
             content_type = "text/css" if path.endswith("css") else "image/svg+xml"
             return 200, (root / "web" / path.lstrip("/")).read_bytes(), [("Content-Type", content_type)]
+        if path == '/openrouter/callback' and method == 'GET':
+            # Cross-site authorization returns may lack the Strict invite cookie.
+            # This public page only scrubs/relays the code; it grants no access.
+            root = Path(__file__).resolve().parents[1]
+            return 200, (root/'web/planner/openrouter-callback.html').read_bytes(), [('Content-Type','text/html; charset=utf-8')]
         now = int(self.clock())
         code = read_cookie(environ)
         invite = verified_invite(code, self.invites, now)
@@ -305,6 +311,7 @@ class PreviewApplication:
             disable = path.endswith("/disable")
             self.store.save(invite, workspace.version, None, disable=disable)
             self.provider_credentials.revoke_session(scope_for(scope_for('provider:'+invite)))
+            self.provider_authorizations.cancel_session(scope_for(scope_for('provider:'+invite)))
             if disable:
                 return redirect("/invite", ("Set-Cookie", f"{COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict"),
                                 ("Clear-Site-Data", '"storage"'))
@@ -376,7 +383,7 @@ class PreviewApplication:
                 result = serve_command(path, query, method, self.origin, environ, body, database_path,
                     provider_metadata=self.provider_metadata, provider_profiles=self.provider_profiles,
                     completion_transport=completion if self.completion_transport is not None else None,
-                    provider_credentials=self.provider_credentials)
+                    provider_credentials=self.provider_credentials,provider_authorizations=self.provider_authorizations)
             finally:
                 if method == "POST" and database_path.read_bytes() != saved_database:
                     checkpoint()

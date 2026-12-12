@@ -37,6 +37,50 @@ class ProtectedPreviewTests(TestCase):
             self.assertEqual(response.status_code, 303, response.text)
         return client
 
+    def test_pkce_state_survives_request_local_services_but_not_a_cold_application(self):
+        import io
+        from uuid import uuid4
+        from campaign_agent.adapters.openrouter_models import OpenRouterMetadata
+        from campaign_agent.adapters.fixture_access import AuthoredProviderMetadata
+        from urllib.parse import urlsplit
+        from unittest.mock import Mock
+        fixture=AuthoredProviderMetadata();key='sk-or-v1-'+'a'*64;calls=[]
+        def wire(request, *, timeout):
+            calls.append(request.full_url)
+            data={'key':key} if request.full_url.endswith('/auth/keys') else {'data':{
+                'is_management_key':False,'is_provisioning_key':False,'expires_at':None,'limit_remaining':1}}
+            return io.BytesIO(json.dumps(data).encode())
+        def app_client():
+            app=PreviewApplication(sqlite_store(self.path,FIXTURE),self.invites,ORIGIN,self.seed,
+                clock=lambda:CLOCK,provider_metadata=OpenRouterMetadata(transport=wire))
+            client=self.enterContext(Client(transport=WSGITransport(app=app),base_url=ORIGIN,headers=HEADERS))
+            self.assertEqual(client.post('/invite',data={'code':CODES[0]}).status_code,303)
+            return client
+        client=app_client();tab=uuid4().hex
+        response=client.post('/api/openrouter/authorize',json={'operation_id':uuid4().hex,'tab_id':tab})
+        self.assertEqual(response.status_code,200,response.text);a=response.json()
+        self.assertEqual(urlsplit(a['authorization_url']).netloc,'openrouter.ai');self.assertEqual(calls,[])
+        done=client.post('/api/openrouter/exchange',json={'tab_id':tab,'state':a['state'],'code':'authored-preview-code'})
+        self.assertEqual(done.status_code,200,done.text);lease=done.json()
+        state=client.post('/api/openrouter/status',json={'tab_id':tab,'connection_id':lease['connection_id']},headers={'X-OpenRouter-Handle':lease['credential_handle']})
+        self.assertEqual(state.status_code,200,state.text)
+        self.assertEqual(calls.count('https://openrouter.ai/api/v1/auth/keys'),1)
+        saved=sqlite_store(self.path,FIXTURE).load(scope_for(CODES[0]),include_snapshot=True).snapshot
+        for secret in (key,'authored-preview-code',lease['credential_handle']):self.assertNotIn(secret.encode(),saved)
+        fresh=client.post('/api/openrouter/authorize',json={'operation_id':uuid4().hex,'tab_id':tab}).json()
+        cold=app_client();rejected=cold.post('/api/openrouter/exchange',json={'tab_id':tab,'state':fresh['state'],'code':'authored-preview-code'})
+        self.assertEqual(rejected.status_code,409,rejected.text)
+        self.assertEqual(calls.count('https://openrouter.ai/api/v1/auth/keys'),1)
+
+    def test_authorization_callback_is_inert_without_the_strict_invite_cookie(self):
+        client=self.client()
+        response=client.get('/openrouter/callback?code=authored-code&state='+'a'*64)
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(response.headers['referrer-policy'],'no-referrer')
+        self.assertIn('history.replaceState',response.text)
+        self.assertNotIn('authored-code',response.text)
+        self.assertEqual(client.get('/api/mode').status_code,401)
+
     def test_review_store_identity_separates_seed_invites_and_reset_incarnations(self):
         first, second = self.client(CODES[0]), self.client(CODES[1])
         store = first.get('/api/mode').json()['commandStore']

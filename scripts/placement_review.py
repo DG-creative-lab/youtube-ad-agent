@@ -86,7 +86,7 @@ def youtube_search(key, query, page):
 
 def build_handler(live, draft_path, *, operator_token, openrouter_review_models=(),
                   openrouter_draft_models=(), main_models=(), reporting=None, demo_scenario=None,
-                  provider_metadata=None, provider_profiles=(), provider_completion_transport=None, provider_credentials=None,
+                  provider_metadata=None, provider_profiles=(), provider_completion_transport=None, provider_credentials=None, provider_authorizations=None,
                   runtime_factory=None, provider_sessions_factory=ProviderSessions, initialize=True,
                   media_dir=None, register_catalogs=True, youtube_metadata_config=None,
                   youtube_metadata_transport=None, youtube_metadata_clock=time, youtube_metadata_maintenance=True):
@@ -126,7 +126,7 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
         viewer = performance.viewer
         instruction_tests = agent.instruction_tests
         providers = provider_sessions_factory(draft_path, metadata=provider_metadata, profiles=provider_profiles,
-                                             initialize=False)
+                                             initialize=False, **({'authorization_attempts':provider_authorizations} if provider_authorizations is not None else {}))
         providers.credential_store = provider_credentials if provider_credentials is not None else create_provider_credentials(clock=providers.clock)
         if register_catalogs:
             for name, label in (("catalog.json", "Voice comparison demo"), ("catalog-alternate.json", "Alternate creator demo")):
@@ -324,7 +324,7 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                             {'method': 'POST', 'path': self.path, 'query': {}, 'body': data},
                             lambda: runtime.operator.require_brand(runtime.drafts.context.scope))
                         if action.startswith('openrouter/'):
-                            result = providers.command(action.removeprefix('openrouter/'), data, values, context, runtime.drafts.access, handle_values=handles)
+                            result = providers.command(action.removeprefix('openrouter/'), data, values, context, runtime.drafts.access, handle_values=handles,callback_url=self.request_origin+'/openrouter/callback')
                         else:
                             from campaign_agent.foreground_inference import ForegroundInference
                             foreground = ForegroundInference(providers, context, runtime.drafts.access, values,
@@ -560,7 +560,7 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                     hashlib.sha256(operator_token.encode()).hexdigest(),time()+3600,command,
                     lambda:agent.operator.require_brand(agent.drafts.context.scope))
                 result=providers.command(action,data,values,context,agent.drafts.access,
-                    handle_values=self.headers.get_all('X-OpenRouter-Handle',[]))
+                    handle_values=self.headers.get_all('X-OpenRouter-Handle',[]),callback_url=self.request_origin+'/openrouter/callback')
                 self.send(200,result)
             except ProviderError as error:
                 self.send(error.status,error.response())
@@ -728,6 +728,10 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
             if not self.check_host():
                 return
             url = urlsplit(self.path)
+            if url.path == '/openrouter/callback' and not self.viewer_request:
+                self.send(200, (ROOT/'web/planner/openrouter-callback.html').read_bytes(), 'text/html; charset=utf-8',
+                          headers=(('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"),))
+                return
             scene_frames = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})/scene-frames/([0-9a-f]{32})', url.path)
             if scene_frames:
                 if not self.check_operator(): return

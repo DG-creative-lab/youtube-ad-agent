@@ -336,3 +336,51 @@ test('only successful nullable campaign reads accept a null record', async () =>
   status = 500;
   await assert.rejects(session.request('/api/campaign/setup?revision=2'), /could not be read safely/);
 });
+
+test('a blocked OAuth popup preserves the current connection and sends no request',async()=>{
+  const {session,calls}=rig();await connect(session);const before=session.snapshot(),count=calls.length;
+  window.open=()=>null;
+  await assert.rejects(session.connectWithOpenRouter(),/Allow the OpenRouter connection window/);
+  assert.deepEqual(session.snapshot(),before);assert.equal(calls.length,count);session.clear();
+});
+
+test('cancelling a pending manual key fences late handles for first, reconnect and replacement attempts',async()=>{
+  for(const mode of ['first','reconnect','replacement']) {
+    let release,reached,hold=false;
+    const started=new Promise(resolve=>reached=resolve);
+    const handle='e'.repeat(64),reply={...connectResult(),credential_transport:'handle-v1',credential_handle:handle};
+    const {session,storage}=rig(path=>path.endsWith('/connect')
+      ? hold ? new Promise(resolve=>{release=()=>resolve(result(reply));reached();}) : result(reply)
+      : result({disconnected:true}));
+    if(mode!=='first') {await connect(session);session.clear();}
+    hold=true;
+    const input={value:sentinel},pending=session.connect(input,mode==='replacement');
+    const outcome=pending.then(()=>null,error=>error);
+    await started;
+    try {
+      assert.equal(input.value,'');assert.equal(session.snapshot().state,'connecting');
+      session.cancelAuthorization();
+      const expected=mode==='reconnect'?'reconnect':'disconnected';
+      assert.equal(session.snapshot().state,expected);
+      release();const error=await outcome;assert.equal(error?.code,'client_context_changed');
+      assert.equal(session.snapshot().state,expected);
+      assert.equal(storage.getItem('campaign-openrouter:server_credential'),null);
+      assert.equal(storage.getItem('campaign-openrouter:connection_id'),mode==='reconnect'?connection:null);
+      await assert.rejects(session.models(''),/Reconnect/);
+    } finally {session.clear();release?.();await outcome;}
+  }
+});
+test('a cancelled manual response cannot overwrite a later explicit connection',async()=>{
+  let release,count=0;
+  const oldHandle='e'.repeat(64),newHandle='f'.repeat(64),nextConnection='c'.repeat(64);
+  const {session,storage}=rig(path=>{
+    if(!path.endsWith('/connect'))return result({disconnected:true});
+    if(++count===1)return new Promise(resolve=>release=()=>resolve(result({...connectResult(),credential_transport:'handle-v1',credential_handle:oldHandle})));
+    return result({...connectResult(),connection_id:nextConnection,credential_transport:'handle-v1',credential_handle:newHandle});
+  });
+  const old=session.connect({value:sentinel});const rejected=assert.rejects(old,error=>error.code==='client_context_changed');
+  session.cancelAuthorization();await connect(session);release();await rejected;
+  assert.equal(session.snapshot().state,'connected');assert.equal(session.snapshot().connectionId,nextConnection);
+  const saved=JSON.parse(storage.getItem('campaign-openrouter:server_credential'));
+  assert.equal(saved.handle,newHandle);assert.equal(saved.connectionId,nextConnection);session.clear();
+});

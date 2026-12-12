@@ -38,6 +38,8 @@ const nullableReads = new Set([
   "/api/campaign/setup", "/api/campaign/instruction-test", "/api/campaign/instruction-finding",
 ]);
 const messages: Record<string, string> = {
+  authorization_expired: "This authorization expired, was cancelled or was already used. Connect again explicitly.",
+  authorization_unavailable: "OpenRouter authorization could not complete. No automatic retry was made. Connect again explicitly.",
   provider_payment_required: "OpenRouter requires credits or an account billing change for this request.",
   provider_rate_limited: "OpenRouter or the selected provider rate-limited this request. Wait before starting a new request.",
   provider_privacy_unavailable: "OpenRouter found no endpoint matching the no-training data policy for this model.",
@@ -81,7 +83,10 @@ const messages: Record<string, string> = {
 
 export function modelAvailabilityReason(code: string) {return messages[code] ?? "This model cannot be used with the current settings.";}
 
+type ConnectionResult = {connection_id: string; expires_at: number; credential_transport?: string; credential_handle?: string};
+
 export class OpenRouterSession {
+  #cancelAuthorization: (() => void) | null = null;
   #key: string | null = null;
   #handle: string | null = null;
   #restoring: Promise<void> | null = null;
@@ -107,6 +112,7 @@ export class OpenRouterSession {
   subscribe = (listener: () => void) => {this.#listeners.add(listener); return () => {this.#listeners.delete(listener);};};
   #publish(change: Partial<AccountSnapshot>) {this.#snapshot = {...this.#snapshot, ...change}; this.#listeners.forEach(listener => listener());}
   #invalidate(state: AccountSnapshot["state"], forget = false, keepHandle = false) {
+    this.#cancelAuthorization?.();
     this.#key = null; this.#handle = null; this.#keySession = null;
     if (!keepHandle) this.storage.removeItem(this.namespace + "server_credential");
     clearTimeout(this.#timer);
@@ -192,6 +198,7 @@ export class OpenRouterSession {
     if (this.#identity !== null && this.#identity !== proof) this.logout();
     this.#identity = proof;
     const epoch = this.#snapshot.epoch;
+    const authorization = /^\/api\/openrouter\/(authorize|exchange|cancel)$/.test(path);
     if (credential && location.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) throw new RequestError("OpenRouter credentials require HTTPS outside the loopback demo.", 400, "invalid_request");
     if (credential && (!body || !keyPaths.has(path))) throw new RequestError("Credential transport is not allowed for this command.", 400, "invalid_request");
     if (credential) this.#assertCredentialMetadata();
@@ -216,6 +223,7 @@ export class OpenRouterSession {
         ...(credential && this.#handle && path !== "/api/openrouter/connect" ? {"X-OpenRouter-Handle":this.#handle} : credential && this.#key ? {"X-OpenRouter-Key": this.#key} : {})},
       body: body ? JSON.stringify(body) : undefined});}
     catch {throw new RequestError("The request outcome is unavailable. No automatic retry was made; open saved history before continuing.", 503, "request_outcome_unavailable");}
+    if (authorization) this.assertCurrent(epoch);
     if (credential) {this.assertCurrent(epoch); this.#assertCredentialMetadata();}
     const responseCsrf = response.headers.get("X-CSRF-Token");
     if ((path === "/api/mode" || path === "/api/config") && responseCsrf) this.#hosted = true;
@@ -228,6 +236,7 @@ export class OpenRouterSession {
       if (typeof result !== "object" || (result === null && !nullable)) throw new Error();
     }
     catch {throw new RequestError("The response could not be read safely. No automatic retry was made; open saved history before continuing.", 503, "request_outcome_unavailable");}
+    if (authorization) this.assertCurrent(epoch);
     if (credential) {this.assertCurrent(epoch); this.#assertCredentialMetadata();}
     if (!response.ok) {
       const code = typeof result.code === "string" ? result.code : "";
@@ -259,20 +268,95 @@ export class OpenRouterSession {
       const result = await this.request<{connection_id: string; expires_at: number; credential_transport?:string; credential_handle?:string}>("/api/openrouter/connect",
         {operation_id: id(), tab_id: this.tabId, credential_transport:'handle-v1', ...(!replace && old && {resume_connection_id: old})}, true);
       this.assertCurrent(epoch);
-      if (!/^[a-f0-9]{64}$/.test(result.connection_id) || !Number.isFinite(result.expires_at) || result.expires_at * 1000 <= Date.now()) throw new RequestError("The connection response is unavailable. Enter the key again to retry.", 503);
-      this.storage.setItem(this.namespace + "connection_id", result.connection_id);
-      if (result.credential_transport === 'handle-v1') {
-        if (!/^[a-f0-9]{64}$/.test(result.credential_handle??'')) throw new RequestError('The server connection handle is unavailable. Reconnect explicitly.',503);
-        this.#handle=result.credential_handle!;this.#key=null;
-        this.storage.setItem(this.namespace+'server_credential',JSON.stringify({handle:this.#handle,connectionId:result.connection_id,
-          expiresAt:result.expires_at,scope:this.#scope,native:this.#nativeScope,csrf:this.#keySession?.csrf??null}));
-      }
-      this.#publish({state: "connected", connectionId: result.connection_id, expiresAt: result.expires_at});
-      this.#timer = setTimeout(() => this.#invalidate("expired"), Math.max(0, result.expires_at * 1000 - Date.now()));
+      this.#installConnection(result);
     } catch (error) {
       if (epoch === this.#snapshot.epoch) this.#invalidate(old && !replace ? "reconnect" : "disconnected");
       throw error instanceof RequestError ? error : new RequestError("Could not connect OpenRouter. The key was cleared; enter it again to retry.", 503);
     }
+  }
+  #installConnection(result: ConnectionResult) {
+    if (!/^[a-f0-9]{64}$/.test(result.connection_id) || !Number.isFinite(result.expires_at) || result.expires_at * 1000 <= Date.now()) throw new RequestError("The connection response is unavailable. Enter the key again to retry.", 503);
+    if (result.credential_transport === 'handle-v1' && !/^[a-f0-9]{64}$/.test(result.credential_handle??'')) throw new RequestError('The server connection handle is unavailable. Reconnect explicitly.',503);
+    this.storage.setItem(this.namespace + "connection_id", result.connection_id);
+    if (result.credential_transport === 'handle-v1') {
+      if (!/^[a-f0-9]{64}$/.test(result.credential_handle??'')) throw new RequestError('The server connection handle is unavailable. Reconnect explicitly.',503);
+      this.#handle=result.credential_handle!;this.#key=null;
+      this.storage.setItem(this.namespace+'server_credential',JSON.stringify({handle:this.#handle,connectionId:result.connection_id,
+        expiresAt:result.expires_at,scope:this.#scope,native:this.#nativeScope,csrf:this.#keySession?.csrf??null}));
+    }
+    this.#publish({state: "connected", connectionId: result.connection_id, expiresAt: result.expires_at});
+    this.#timer = setTimeout(() => this.#invalidate("expired"), Math.max(0, result.expires_at * 1000 - Date.now()));
+  }
+  cancelAuthorization = () => {
+    // The account dialog also exposes cancellation during existing-key connect/restore.
+    if (this.#snapshot.state === 'connecting' || this.#cancelAuthorization) this.#invalidate(this.#snapshot.connectionId ? 'reconnect' : 'disconnected');
+  };
+  connectWithOpenRouter(): Promise<void> {
+    const previous = this.#snapshot.connectionId;
+    const popup = window.open('about:blank', '_blank', 'popup,width=620,height=760');
+    if (!popup) {
+      return Promise.reject(new RequestError('Allow the OpenRouter connection window to open, then connect again.', 400));
+    }
+    this.#invalidate('connecting', true);
+    const epoch = this.#snapshot.epoch;
+    if (this.#hosted && this.#csrf && this.#nativeScope) this.#keySession = Object.freeze({csrf:this.#csrf,scope:this.#nativeScope});
+    return new Promise<void>((resolve, reject) => {
+      let state: string | null = null, finished = false, exchanging = false;
+      const cleanup = () => {clearInterval(timer); window.removeEventListener('message', returned); popup.close(); this.#cancelAuthorization = null;};
+      const cancel = () => {
+        if (finished) return;
+        finished = true; cleanup();
+        if (state) void this.request('/api/openrouter/cancel', {state,tab_id:this.tabId}).catch(() => {});
+        reject(new RequestError('OpenRouter connection cancelled. No model request was made.', 409));
+      };
+      const fail = (error: unknown) => {
+        if (finished) return;
+        finished = true; cleanup();
+        if (state) void this.request('/api/openrouter/cancel', {state,tab_id:this.tabId}).catch(() => {});
+        if (epoch === this.#snapshot.epoch) this.#invalidate('disconnected',true);
+        reject(error instanceof RequestError ? error : new RequestError('OpenRouter connection could not complete. Connect again explicitly.',503));
+      };
+      const returned = (event: MessageEvent) => {
+        if (event.origin !== location.origin || event.source !== popup || event.data?.type !== 'campaign-openrouter-authorization' || exchanging || finished) return;
+        if (event.data.failed) {fail(new RequestError('OpenRouter authorization was not completed. Connect again when ready.',409)); return;}
+        if (!state || event.data.state !== state || typeof event.data.code !== 'string' || !/^[A-Za-z0-9_-]{1,1024}$/.test(event.data.code)) return;
+        exchanging = true;
+        void (async () => {
+          this.assertCurrent(epoch); this.#assertCredentialMetadata();
+          if (this.#hosted) await this.#verifyHostedSession(epoch);
+          const result = await this.request<ConnectionResult>('/api/openrouter/exchange', {state,code:event.data.code,tab_id:this.tabId});
+          this.assertCurrent(epoch); this.#assertCredentialMetadata();
+          if (finished) return;
+          if (result.credential_transport !== 'handle-v1') throw new RequestError('The server connection handle is unavailable.',503);
+          this.#installConnection(result);
+          finished = true; cleanup(); resolve();
+        })().catch(fail);
+      };
+      const deadline = Date.now()+300000;
+      const timer = setInterval(() => {
+        if (Date.now() >= deadline || !exchanging && popup.closed) this.cancelAuthorization();
+      },500);
+      this.#cancelAuthorization = cancel;
+      window.addEventListener('message', returned);
+      void (async () => {
+        if (previous) await this.request('/api/openrouter/disconnect',{connection_id:previous,tab_id:this.tabId});
+        this.assertCurrent(epoch);
+        if (this.#hosted) await this.#verifyHostedSession(epoch);
+        const result = await this.request<{state:string;expires_at:number;authorization_url:string}>('/api/openrouter/authorize',{operation_id:id(),tab_id:this.tabId});
+        // A cancelled pending begin may still return: retire only its original state.
+        if (finished || epoch !== this.#snapshot.epoch) {
+          if (/^[a-f0-9]{64}$/.test(result.state)) void this.request('/api/openrouter/cancel',{state:result.state,tab_id:this.tabId}).catch(()=>{});
+          return;
+        }
+        const target = new URL(result.authorization_url);
+        if (!/^[a-f0-9]{64}$/.test(result.state) || !Number.isFinite(result.expires_at) || result.expires_at*1000<=Date.now()
+          || target.origin !== 'https://openrouter.ai' || target.pathname !== '/auth' || target.searchParams.get('state') !== result.state
+          || target.searchParams.get('callback_url') !== location.origin+'/openrouter/callback'
+          || target.searchParams.get('code_challenge_method') !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(target.searchParams.get('code_challenge')??'')) throw new RequestError('Invalid OpenRouter authorization response.',503);
+        state = result.state;
+        popup.location.replace(target.href);
+      })().catch(fail);
+    });
   }
   hasServerConnection=()=>this.storage.getItem(this.namespace+'server_credential')!==null;
   restore():Promise<void> {

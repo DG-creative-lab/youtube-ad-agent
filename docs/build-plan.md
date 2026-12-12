@@ -1,5 +1,16 @@
 # Campaign agent build plan
 
+## Connect with OpenRouter · current increment
+
+Build on human-merged PR #168 (`ca218a1adb6f0b32a363be33577c527f9d18b754`).
+The [PKCE connection flow](openrouter-pkce.md) replaces key copy/paste as the default
+account UX while retaining original-key recovery, temporary scoped server handles,
+fixed expiry and all existing selection/spend controls. Connection never starts
+inference. PR #169's private smoke inspector is a separate draft dependency-free
+slice; it is not assumed merged here. Verify with authored adapters only; real
+OpenRouter authorization remains a separate manual check.
+
+
 ## Public YouTube URL analysis · #155 · MVP priority
 
 Start from accepted main / PR #164 at `695910dcf8817741974633427ef596e1bebbc09f`.

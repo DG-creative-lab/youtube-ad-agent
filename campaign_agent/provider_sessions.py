@@ -12,6 +12,9 @@ from time import time
 
 from campaign_agent.domain.scope import WorkspaceContext
 from .application.catalogue_policy import fingerprint, normalize, select_endpoint, compatible_model, model_id, price, maximum_cost, scene_image_settings
+from .application.provider_authorization import authorization_request, validate_callback
+from .ports.provider_authorization import ProviderAuthorization, ProviderAuthorizationState
+from .ports.drafts import CampaignDraftStorage
 from .ports.access import AccessRequest, AccessUnavailable
 from .ports.inference import CatalogueState, ForegroundCredential, ProviderError
 from .ports.provider_credentials import CredentialLease, CredentialScope, ProviderCredentialStore
@@ -19,6 +22,9 @@ from .ports.provider_credentials import CredentialLease, CredentialScope, Provid
 SHORT_ID=re.compile(r'[0-9a-f]{32}')
 LONG_ID=re.compile(r'[0-9a-f]{64}')
 FIELDS={
+    'authorize': ({'operation_id','tab_id'}, set()),
+    'exchange': ({'state','code','tab_id'}, set()),
+    'cancel': ({'state','tab_id'}, set()),
     'connect':({'operation_id','tab_id'},{'resume_connection_id','credential_transport'}),
     'status':({'connection_id','tab_id'},set()),
     'models':({'connection_id','tab_id','search','cursor'},{'tools_only','max_input_price','max_output_price','sort'}),
@@ -45,6 +51,10 @@ def validate_fields(action, data):
         raise ProviderError('invalid_request')
     required,optional=FIELDS[action]
     if not required<=data.keys() or data.keys()-required-optional:
+        raise ProviderError('invalid_request')
+    if action in ('exchange','cancel') and (not isinstance(data['state'],str) or not LONG_ID.fullmatch(data['state'])):
+        raise ProviderError('invalid_request')
+    if action=='exchange' and (not isinstance(data['code'],str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,1024}',data['code'])):
         raise ProviderError('invalid_request')
     for name in ('operation_id','tab_id'):
         if name in data and (not isinstance(data[name],str) or not SHORT_ID.fullmatch(data[name])):
@@ -98,12 +108,15 @@ def parse_command(raw):
 
 class ProviderSessions:
     def __init__(self,path,*,metadata=None,profiles=(),clock=time, cache: CatalogueState, access_reader, route_selector=None,
-                 credential_store: ProviderCredentialStore | None = None):
+                 credential_store: ProviderCredentialStore | None = None, authorization: ProviderAuthorization | None = None, authorization_attempts: ProviderAuthorizationState, draft_storage: CampaignDraftStorage | None = None):
         self.path=Path(path);self.metadata=metadata;self.profiles=tuple(profiles);self.clock=clock
         self.route_selector = route_selector
         self.cache = cache
         self.access_reader = access_reader
         self.credential_store = credential_store
+        self.draft_storage = draft_storage
+        self.authorization = authorization
+        self.authorizations = authorization_attempts
 
     def _requests(self, context):
         c=context.native
@@ -198,8 +211,16 @@ class ProviderSessions:
             return lease.credential, replace(context, credential_connection_id=lease.connection_id)
         return ForegroundCredential.from_values(key_values, required=False), context
 
-    def command(self,action,data,key_values,context,access,*,handle_values=()):
+    def command(self,action,data,key_values,context,access,*,handle_values=(),callback_url=None):
         validate_fields(action,data)
+        if action in ('authorize','exchange','cancel'):
+            if key_values or handle_values:
+                raise ProviderError('invalid_request')
+            return self.authorization_command(action,data,context,access,callback_url)
+        if action == 'connect':
+            self.authorizations.cancel(self._identity(context),data['tab_id'])
+        if action == 'disconnect':
+            self.authorizations.cancel_tab(context.session_digest,data['tab_id'])
         if action=='disconnect' and (key_values or handle_values):
             raise ProviderError('invalid_request')
         credential,context=self.resolve_credential(key_values,context,handle_values)
@@ -232,6 +253,84 @@ class ProviderSessions:
             raise ProviderError('authority_unavailable') from None
         except PermissionError:
             raise ProviderError('access_denied') from None
+
+    def discard_authorization_connection(self, connection, context, tab):
+        # Revocation only: a lost/cancelled completion must not retain a usable lease.
+        with closing(sqlite3.connect(self.path)) as db, db:
+            row = self._row(db,connection)
+            if row is not None and tuple(row[1:8]) == self._identity(context) and row[8] == tab:
+                db.execute('UPDATE provider_connections SET revoked_at=COALESCE(revoked_at,?) WHERE id=?',(self.clock(),connection))
+        self.cache.invalidate(connection)
+        self.credential_store.revoke(self.credential_scope(context),connection)
+
+    def authorization_store(self):
+        if self.draft_storage is None: raise ProviderError('authority_unavailable')
+        with self.draft_storage.read() as records:
+            return records.command_store_identity()
+
+    def authorization_command(self, action, data, context, access, callback):
+        owner = self._identity(context)
+        context.local_validate()
+        if action == 'cancel':
+            with self.authorizations.lock:
+                self.authorizations.cancel(owner, data['tab_id'], data['state'])
+                a = self.authorizations.entries.get(data['state'])
+                connection = a.connection_id if a is not None and a.owner == owner and a.tab == data['tab_id'] else None
+            if connection: self.discard_authorization_connection(connection,context,data['tab_id'])
+            return {'cancelled': True}
+        permits = self._authorize(context, access)
+        if self.authorization is None or self.credential_store is None or self.metadata is None:
+            raise ProviderError('route_unqualified')
+        # The durable store identity also fences a restored/replaced database at the same path.
+        store = self.authorization_store()
+        if action == 'authorize':
+            validate_callback(callback)
+            with self.authorizations.lock:
+                previous = [prior.connection_id for prior in self.authorizations.entries.values()
+                    if prior.owner == owner and prior.tab == data['tab_id'] and prior.operation != data['operation_id'] and prior.connection_id]
+                result = authorization_request(self.authorizations.begin(owner,data,callback,store,context.expires_at))
+            for connection in previous: self.discard_authorization_connection(connection,context,data['tab_id'])
+            return result
+        attempts = self.authorizations
+        with attempts.lock:
+            a = attempts.owned(owner,data['tab_id'],data['state'],store)
+            if a.phase != 'pending':
+                raise ProviderError('authorization_expired')
+            a.phase = 'exchanging'
+            verifier = a.verifier
+        original_validate = context.local_validate
+        def validate():
+            original_validate()
+            current_store = self.authorization_store()
+            with attempts.lock:
+                attempts.owned(owner,data['tab_id'],data['state'],current_store)
+                if a.phase != 'exchanging':
+                    raise ProviderError('authorization_expired')
+        guarded = replace(context,local_validate=validate)
+        result = None
+        try:
+            validate()
+            credential = self.authorization.exchange(data['code'],verifier)
+            validate()
+            permits = self._authorize(guarded, access)
+            connect_data = {'operation_id':a.operation,'tab_id':a.tab,'credential_transport':'handle-v1'}
+            result = self.connect(connect_data,credential,guarded,access,permits)
+            validate()
+            with attempts.lock:
+                attempts.owned(owner,data['tab_id'],data['state'],store)
+                if a.phase != 'exchanging': raise ProviderError('authorization_expired')
+                handle = self.credential_store.put(self.credential_scope(guarded),
+                    CredentialLease(credential,result['connection_id'],result['expires_at']))
+                a.phase='used'; a.verifier=''; a.connection_id=result['connection_id']
+                return {**result,'credential_transport':'handle-v1','credential_handle':handle}
+        except BaseException:
+            if result is not None:
+                self.discard_authorization_connection(result['connection_id'],context,a.tab)
+            raise
+        finally:
+            with attempts.lock:
+                a.verifier=''
+                if a.phase=='exchanging': a.phase='failed'
 
     def connect(self,data,credential,context,access,permits):
         request_hash=fingerprint(data)

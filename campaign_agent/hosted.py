@@ -164,6 +164,8 @@ class HostedApplication:
             return FileResponse(ROOT / 'web' / path.lstrip('/')), None
         if public:
             return self._public(request, data), None
+        if method == 'GET' and path == '/openrouter/callback':
+            return FileResponse(ROOT/'web/planner/openrouter-callback.html'), None
         if self.fixture and path == '/fixture':
             if method in {'GET', 'HEAD'}:
                 buttons = ''.join(f'<button name="profile" value="{escape(name)}">{escape(name)}</button>'
@@ -202,7 +204,7 @@ class HostedApplication:
             context=ProviderContext(runtime.operator.id,runtime.drafts.context,campaign,session_digest,session.expires_at,command,
                                     lambda:self.sessions.local(token))
             result=self.provider_sessions.command(action,data,request.headers.getlist('x-openrouter-key'),context,runtime.drafts.access,
-                handle_values=request.headers.getlist('x-openrouter-handle'))
+                handle_values=request.headers.getlist('x-openrouter-handle'),callback_url=self.staff_origin+'/openrouter/callback')
             return JSONResponse(result),csrf
         agent_paths={'/api/agent/placements','/api/agent/next-test','/api/agent/instruction-review','/api/agent/experiment-next-test','/api/agent/run'}
         if method=='POST' and path in agent_paths:
@@ -229,6 +231,7 @@ class HostedApplication:
                 raise PermissionError('Refresh the session before submitting changes.')
             fields(data, set())
             self.sessions.end(token)
+            self.provider_sessions.authorizations.cancel_session(hashlib.sha256(token.encode()).hexdigest())
             if self.provider_sessions.credential_store:
                 self.provider_sessions.credential_store.revoke_session(hashlib.sha256(token.encode()).hexdigest())
             response = JSONResponse({'signed_out': True}, headers={'Clear-Site-Data': '"cookies", "storage", "cache"'})
@@ -246,6 +249,8 @@ class HostedApplication:
         if path == '/api/session/context' and method == 'POST':
             fields(data, {'campaign_id'})
             runtime.require('youtube:campaign.read')
+            if selected != campaign:
+                self.provider_sessions.authorizations.cancel_session(hashlib.sha256(token.encode()).hexdigest())
             self.sessions.select(token, selected)
             return JSONResponse({'campaign_id': selected}), csrf
         if path == '/api/session' and method == 'GET':

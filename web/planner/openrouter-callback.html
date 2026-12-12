@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>OpenRouter connection</title><main><h1>OpenRouter connection</h1><p id="status">Returning to your campaign…</p></main><script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  history.replaceState(null, '', location.pathname);
+  const code = params.getAll('code'), state = params.getAll('state');
+  const valid = code.length === 1 && state.length === 1 && /^[A-Za-z0-9_-]{1,1024}$/.test(code[0]) && /^[a-f0-9]{64}$/.test(state[0]) && !params.has('error');
+  if (!window.opener) {document.getElementById('status').textContent = 'Return to your campaign and connect again. This window cannot complete the connection.'; return;}
+  window.opener.postMessage({type:'campaign-openrouter-authorization', ...(valid ? {code:code[0], state:state[0]} : {failed:true})}, location.origin);
+  document.getElementById('status').textContent = valid ? 'Authorization returned. You can close this window.' : 'Authorization was not completed. Return to your campaign.';
+})();
+</script></html>
