@@ -244,3 +244,16 @@ class AgentDiscoveryTests(unittest.TestCase):
         self.call({'run_id':command['operation_id'],'store_id':command['store_id']},status=503)
         self.assertEqual(len(self.c.provider.calls),1);self.assertEqual(fixture.calls,[])
         _,view=self.c.call('GET',self.prefix);self.assertEqual(self.shortlists(view),[])
+
+    def test_missing_saved_task_can_clarify_with_new_reviewed_sources_without_search(self):
+        from campaign_agent.bootstrap.intake import LocalCampaignIntake
+        runtime,_=LocalCampaignIntake(self.c.runtime).runtime(self.view['draft']['campaign_id'])
+        with runtime.drafts._storage.write() as unit:
+            draft=runtime.drafts.read_from(unit.drafts);draft['revision']+=1
+            draft['brief']['task']='';draft['brief']['sources']=[]
+            unit.drafts.append_snapshot(runtime.drafts.campaign_id,draft['revision'],json.dumps(draft));unit.commit()
+        _,self.view=self.c.call('GET',self.prefix)
+        self.c.provider.discovery_reply=('ask_brief_question',{'reason':'product_task'})
+        with patch.object(CampaignShortlists,'command',side_effect=AssertionError('No task; no retrieval')):
+            view=self.call(self.command())
+        self.assertEqual(view['run']['status'],'needs_input');self.assertEqual(self.plans(view),[])

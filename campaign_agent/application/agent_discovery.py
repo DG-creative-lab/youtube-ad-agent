@@ -21,7 +21,7 @@ class AgentDiscovery:
         current=self.drafts.read()
         if current['brief'].get('task'):
             baseline_plan(current['brief'],grant['options'])
-        self.shortlists._sources(current)
+            self.shortlists._sources(current)
         if grant['source']=='youtube_api':
             if self.shortlists.live is None:raise MetadataAccessError('configuration_unavailable')
             cap=self.shortlists.live.capability(self.drafts.campaign_id)
