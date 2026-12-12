@@ -100,6 +100,11 @@ command data, never candidate payloads or credentials. Reads/reloads start no
 work. Recovering a lost response completes that original operation only; running
 remaining approved videos is explicit. Acknowledgements of already saved analyses can recover after the plan expires,
 without new source or provider effects; the view still shows expired/stale status.
+Authorization failures discard newly written consent only after a scoped native
+read confirms no saved reference. The file guard remains held through this check
+and cleanup. Committed references and unavailable/uncertain native outcomes are
+preserved for original-operation recovery. Confirmed rollback uses the existing
+withdrawal mechanism; authorizing again can require a new operation.
 Received model receipts survive a failed native assessment save. Unknown upstream outcomes keep their reservations and
 cannot repeat completion. Dismissing a local recovery prompt does not cancel the
 saved mandate or erase accounting. Reauthorization cannot expand an original

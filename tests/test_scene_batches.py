@@ -32,10 +32,17 @@ class SceneBatchTests(unittest.TestCase):
     def plan(self,limit=2):
         self.send(self.command('plan',shortlist_id=self.shortlist,max_candidates=limit));return self.batch()
 
-    def authorize(self,budget='2.00'):
+    def authorization_command(self,budget='2.00'):
         selected=self.f.selection()
-        command=self.command('authorize',batch_id=self.batch()['id'],permission_reference='Authored analysis permission for this exact public set.',max_total_usd=budget,provider_selection_id=selected['selection_id'])
+        return self.command('authorize',batch_id=self.batch()['id'],permission_reference='Authored analysis permission for this exact public set.',max_total_usd=budget,provider_selection_id=selected['selection_id'])
+
+    def authorize(self,budget='2.00'):
+        command=self.authorization_command(budget)
         self.send(command,True);return command
+
+    def private_consent(self,command):
+        runtime,_=self.f.app.runtime(self.f.campaign)
+        return runtime.scenes.store.read(runtime.scenes.scope(),command['operation_id'])
 
     def advance(self,entry=None):
         entry=entry or self.batch()['entries'][0]
@@ -282,6 +289,64 @@ class SceneBatchTests(unittest.TestCase):
         with patch('campaign_agent.bootstrap.intake.time',return_value=self.batch()['expires_at']+1):self.send(command,True)
         self.assertEqual(self.batch()['state'],'expired');self.assertEqual(self.batch()['population']['analyzed'],1)
         self.assertEqual(len(self.f.provider.calls),1)
+
+
+    def test_authorization_rollback_discards_unreferenced_consent_before_and_after_cancel(self):
+        self.plan(1);command=self.authorization_command('1.00')
+        with patch.object(SQLiteDraftRepository,'append_snapshot',side_effect=OSError('Authored authorization rollback')):
+            with self.assertRaises(TrialFailure):self.send(command,True)
+        self.view=self.f.app.read(self.f.campaign)
+        self.assertEqual(self.batch()['state'],'planned');self.assertNotIn('permission_id',self.batch())
+        with self.assertRaises(LookupError):self.private_consent(command)
+        self.send(self.command('cancel',batch_id=self.batch()['id']))
+        with self.assertRaises(LookupError):self.private_consent(command)
+        self.assertEqual(self.f.provider.calls,[])
+
+    def test_authorization_commit_exception_preserves_committed_consent_and_original_recovery(self):
+        from campaign_agent.adapters.sqlite_drafts import _DraftUnit
+        self.plan(1);command=self.authorization_command('1.00');original=_DraftUnit.commit
+        def committed_then_lost(unit):
+            original(unit);raise OSError('Authored uncertain acknowledgement after native commit')
+        with patch.object(_DraftUnit,'commit',committed_then_lost):
+            with self.assertRaises(TrialFailure):self.send(command,True)
+        self.view=self.f.app.read(self.f.campaign)
+        self.assertEqual(self.batch()['state'],'authorized')
+        self.assertEqual(self.batch()['permission_id'],command['operation_id'])
+        self.assertEqual(self.private_consent(command),{'reference':command['permission_reference']})
+        self.send(command,True);self.assertEqual(self.batch()['state'],'authorized');self.assertEqual(self.f.provider.calls,[])
+
+    def test_unavailable_rollback_confirmation_preserves_consent_for_original_recovery(self):
+        from campaign_agent.adapters.sqlite_drafts import SQLiteDraftStorage
+        self.plan(1);command=self.authorization_command('1.00');failed=[False]
+        original_read=SQLiteDraftStorage.read
+        def fail_append(*args,**kwargs):
+            failed[0]=True;raise OSError('Authored failed native authorization')
+        def unavailable(storage):
+            if failed[0]:raise OSError('Authored unavailable commit confirmation')
+            return original_read(storage)
+        with patch.object(SQLiteDraftRepository,'append_snapshot',fail_append),patch.object(SQLiteDraftStorage,'read',unavailable):
+            with self.assertRaises(TrialFailure):self.send(command,True)
+        self.view=self.f.app.read(self.f.campaign)
+        self.assertEqual(self.batch()['state'],'planned');self.assertNotIn('permission_id',self.batch())
+        self.assertEqual(self.private_consent(command),{'reference':command['permission_reference']})
+        self.send(command,True);self.assertEqual(self.batch()['state'],'authorized');self.assertEqual(self.f.provider.calls,[])
+
+    def test_rejected_consent_write_cannot_erase_the_existing_plan_manifest(self):
+        self.plan(1);command=self.authorization_command('1.00')|{'operation_id':self.batch()['id']}
+        with self.assertRaises(TrialFailure):self.send(command,True)
+        self.assertEqual(self.private_consent(command)['contract'],'youtube-analysis-batch/v1')
+        self.authorize('1.00');self.assertEqual(self.batch()['state'],'authorized');self.assertEqual(self.f.provider.calls,[])
+
+    def test_rollback_cannot_erase_consent_referenced_by_another_saved_authorization(self):
+        self.plan(1);original=self.authorize('1.00')
+        self.send(self.command('cancel',batch_id=self.batch()['id']))
+        self.plan(1);command=self.authorization_command('1.00')|{'operation_id':original['operation_id']}
+        with patch.object(SQLiteDraftRepository,'append_snapshot',side_effect=OSError('Authored second authorization rollback')):
+            with self.assertRaises(TrialFailure):self.send(command,True)
+        self.view=self.f.app.read(self.f.campaign)
+        self.assertEqual(self.batch()['state'],'planned');self.assertNotIn('permission_id',self.batch())
+        self.assertEqual(self.private_consent(original),{'reference':original['permission_reference']})
+        self.assertEqual(self.f.provider.calls,[])
 
 
 class LiveSceneBatchTests(unittest.TestCase):

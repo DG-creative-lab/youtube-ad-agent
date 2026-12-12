@@ -88,32 +88,52 @@ class CampaignSceneBatches:
 
     def authorize(self,command,settings):
         self.drafts.require('youtube:agent.run')
-        with self.scenes.store.guard(), self.drafts._storage.write() as unit:
-            current=self.current(unit.drafts,command['store_id']);batch=self.find(current,command['batch_id'])
-            if batch.get('authorization_hash'):
-                if batch['authorization_hash']!=digest(command):raise PackageConflict('This batch already has different original authorization.')
-                return
-            self.valid(current,batch);self.manifest(batch)
-            if current['revision']!=command['revision']:raise PackageConflict('Reopen the exact plan before authorizing analysis.')
-            if batch['state']!='planned' or not batch['entries']:raise PackageConflict('This plan has no candidates awaiting authorization.')
-            if any(b.get('kind')=='analysis_batch' and b['id']!=batch['id'] and b.get('state')=='authorized'
-                   and any(not any(a.get('scan_id')==e['run_id'] for a in current['preparation_drafts']) for e in b['entries'])
-                   for b in current['preparation_drafts']):raise PackageConflict('Finish or cancel the other authorized batch first.')
-            if (settings.get('model')!=rules.MODEL or settings.get('profile')!='youtube_video'
-                    or settings.get('charging_profile')!=PROFILE or settings.get('max_run_cost_usd')!='1.00'):
-                raise ValueError('Use the existing full-context Gemini URL profile with a US$1 per-scan ceiling.')
-            total=rules.cents(command['max_total_usd'])
-            if total<batch['required_total_cents']:raise ValueError('The total allowance must cover discovery planning and every full per-scan ceiling.')
-            if sum(a.get('source_kind')=='youtube_url' and a['status']=='current' for a in current['preparation_drafts'])+len(batch['entries'])>3:
-                raise ValueError('Withdraw old URL sources before authorizing this batch; at most three current sources are allowed.')
-            # Consent prose remains erasable. Immutable native history holds only its reference/hash.
-            consent={'reference':command['permission_reference']}
-            self.scenes.store.put_reference(self.scenes.scope(),command['operation_id'],consent)
-            saved=deepcopy(current);target=self.find(saved,batch['id']);saved['revision']+=1
-            target.update(state='authorized',authorization_hash=digest(command),permission_id=command['operation_id'],
-                          permission_hash=digest(consent),max_total_cents=total,selection_id=settings['selection_id'],
-                          settings_hash=digest(settings),connection_id=settings['connection_id'])
-            self.scenes.append(unit.drafts,saved);unit.commit()
+        with self.scenes.store.guard():
+            consent_written=False
+            try:
+                with self.drafts._storage.write() as unit:
+                    current=self.current(unit.drafts,command['store_id']);batch=self.find(current,command['batch_id'])
+                    if batch.get('authorization_hash'):
+                        if batch['authorization_hash']!=digest(command):raise PackageConflict('This batch already has different original authorization.')
+                        return
+                    self.valid(current,batch);self.manifest(batch)
+                    if current['revision']!=command['revision']:raise PackageConflict('Reopen the exact plan before authorizing analysis.')
+                    if batch['state']!='planned' or not batch['entries']:raise PackageConflict('This plan has no candidates awaiting authorization.')
+                    if any(b.get('kind')=='analysis_batch' and b['id']!=batch['id'] and b.get('state')=='authorized'
+                           and any(not any(a.get('scan_id')==e['run_id'] for a in current['preparation_drafts']) for e in b['entries'])
+                           for b in current['preparation_drafts']):raise PackageConflict('Finish or cancel the other authorized batch first.')
+                    if (settings.get('model')!=rules.MODEL or settings.get('profile')!='youtube_video'
+                            or settings.get('charging_profile')!=PROFILE or settings.get('max_run_cost_usd')!='1.00'):
+                        raise ValueError('Use the existing full-context Gemini URL profile with a US$1 per-scan ceiling.')
+                    total=rules.cents(command['max_total_usd'])
+                    if total<batch['required_total_cents']:raise ValueError('The total allowance must cover discovery planning and every full per-scan ceiling.')
+                    if sum(a.get('source_kind')=='youtube_url' and a['status']=='current' for a in current['preparation_drafts'])+len(batch['entries'])>3:
+                        raise ValueError('Withdraw old URL sources before authorizing this batch; at most three current sources are allowed.')
+                    # Consent prose remains erasable. Immutable native history holds only its reference/hash.
+                    consent={'reference':command['permission_reference']}
+                    self.scenes.store.put_reference(self.scenes.scope(),command['operation_id'],consent)
+                    consent_written=True
+                    saved=deepcopy(current);target=self.find(saved,batch['id']);saved['revision']+=1
+                    target.update(state='authorized',authorization_hash=digest(command),permission_id=command['operation_id'],
+                                  permission_hash=digest(consent),max_total_cents=total,selection_id=settings['selection_id'],
+                                  settings_hash=digest(settings),connection_id=settings['connection_id'])
+                    self.scenes.append(unit.drafts,saved);unit.commit()
+            except BaseException:
+                if consent_written:
+                    try:
+                        with self.drafts._storage.read() as records:
+                            self.drafts._require_store(records,command['store_id'])
+                            current=self.drafts.read_from(records)
+                    except Exception:
+                        # An unavailable native confirmation cannot prove rollback.
+                        # Preserve the reference and the original operation error.
+                        pass
+                    else:
+                        key=command['operation_id']
+                        referenced=any(a.get('id')==key or a.get('permission_id')==key
+                                       for a in current['preparation_drafts'])
+                        if not referenced:self.scenes.store.discard_unreferenced(self.scenes.scope(),key)
+                raise
 
     def cancel(self,command):
         with self.scenes.store.guard(),self.drafts._storage.write() as unit:
