@@ -1,3 +1,4 @@
+import {AgentProgress, type Run} from "./AgentActivity";
 import {KnowledgeContextView} from "./KnowledgeBase";
 import type {KnowledgeContext} from "./KnowledgeBase";
 import type {Selection} from "./openrouter-session";
@@ -59,7 +60,14 @@ function ExperimentEvidence({review, needsRefresh}: {review: ExperimentReview; n
   </details>;
 }
 
-export function CampaignChat({conversation, busy, draftRevision, onReviewDraft}: {conversation: Conversation | null; busy: boolean; draftRevision?: number; onReviewDraft?: () => void}) {
+export function CampaignChat({conversation, busy, activeRun, loading, draftRevision, onReviewDraft}: {
+  conversation: Conversation | null;
+  busy: boolean;
+  activeRun?: Run;
+  loading?: string;
+  draftRevision?: number;
+  onReviewDraft?: () => void;
+}) {
   const messages = useRef<HTMLOListElement>(null);
   const latest = conversation?.latest_message;
   useEffect(() => {
@@ -99,7 +107,7 @@ export function CampaignChat({conversation, busy, draftRevision, onReviewDraft}:
         </details>}
         {message.experiment_review && <ExperimentEvidence review={message.experiment_review} needsRefresh={message.review_needs_refresh} />}
       </li>)}
-    </ol> : <p className="revision">Start a conversation about this campaign. Your messages and the agent’s replies will be saved here.</p>}
-    {busy && <p className="chat-progress" role="status">The agent is working. Completed steps appear in Agent activity.</p>}
+    </ol> : !busy && <p className="revision">Start a conversation about this campaign. Your messages and the agent’s replies will be saved here.</p>}
+    {busy && (loading ? <p className="revision" role="status">{loading}</p> : <AgentProgress run={activeRun} />)}
   </div>;
 }

@@ -1,3 +1,4 @@
+import {showNavigation} from './navigation';
 import {test,expect} from '@playwright/test';
 const headers={'X-Local-Operator':'authored-browser-operator'};
 async function state(request:any){return (await request.get('/__test/state',{headers})).json();}
@@ -27,6 +28,7 @@ test('empty → inspect authored evidence → keep → prepare unapproved wordin
   await page.getByRole('button',{name:'Prepare wording draft',exact:true}).click();
   await expect(page.getByRole('status')).toContainText('Unapproved wording draft prepared at revision 5');
   const current=await state(request);expect(current.draft.revision).toBe(5);expect(current.counts.campaign_learning_decisions).toBe(2);
+  await showNavigation(page);
   await page.getByRole('link',{name:'Campaign',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Campaign draft',exact:true})).toBeVisible();
   await page.getByText('Current campaign Learning',{exact:true}).click();
@@ -69,6 +71,7 @@ test('retirement, failed reads, keyboard navigation and appearance preserve evid
   const before=await state(request);
   await page.getByLabel('Decision reason (optional)').fill('Retire this wording advice.');
   page.once('dialog',async d=>{expect(d.message()).toContain('unsaved');await d.dismiss();});
+  await showNavigation(page);
   await page.getByRole('link',{name:'Campaign',exact:true}).click();
   await expect(page).toHaveURL(/learning/);
   page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Retire finding',exact:true}).click();
@@ -108,6 +111,7 @@ async function authoredProvider(page:any) {
   });
 }
 async function account(page:any) {
+  await showNavigation(page);
   await page.getByRole('button',{name:'Local operator account',exact:true}).click();
   await page.getByRole('button',{name:/^OpenRouter /}).click();
 }

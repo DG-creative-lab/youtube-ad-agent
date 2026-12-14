@@ -121,15 +121,38 @@ function saveDiagnostics(trace: InferenceTrace) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function runLabel(run: Run) {
+  const model = run.planner?.execution === "model" ? run.planner.settings : run.inference?.settings;
+  return model ? executionLabel(model) : run.planner ? "Application command" : "Recorded offline workflow";
+}
+
+function stepLabel(run: Run, tool: string) {
+  return tool === "review_google_ads_delivery" && run.planner?.delivery_demo_scenario
+    ? "Review demo delivery" : toolLabels[tool] ?? tool.replaceAll("_", " ");
+}
+
+export function AgentProgress({run}: {run?: Run}) {
+  const count = run?.steps.length ?? 0;
+  return <div className="chat-progress">
+    <div role="status" aria-atomic="true">
+      <span className="progress-mark" aria-hidden="true"><span /><span /><span /></span>
+      <span>Working on your request…{run && <small>{runLabel(run)}</small>}</span>
+    </div>
+    {run && count > 0 && <details>
+      <summary>{count} recorded {count === 1 ? "step" : "steps"}</summary>
+      <ul>{run.steps.map((step, index) => <li key={index}>{stepLabel(run, step.tool)}</li>)}</ul>
+    </details>}
+  </div>;
+}
+
 export function AgentActivity({run, result, status, draftRevision, draftApproved, deliveryRevision, evidenceMessageId}: Props) {
   const planner = run?.planner;
-  const model = planner?.execution === "model" ? planner.settings : run?.inference?.settings;
   const recordedTurns = new Map(planner?.turns.map(turn => [turn.position, turn.inference]));
   return <aside className="activity" aria-labelledby="activity-heading">
     <h2 id="activity-heading" tabIndex={-1}>Agent activity</h2>
-    <p role="status" className="run-status">{status}</p>
+    {status && <p role="status" className="run-status">{status}</p>}
     {run && <p className="revision">
-      {model ? executionLabel(model) : planner ? "Application command" : "Recorded offline workflow"}
+      {runLabel(run)}
       {planner && <><br />Allowed changes · {draftPermissionLabels[planner.draft_permission ?? "none"]}</>}
     </p>}
     {run && run.steps.length > 0 && <ol className="activity-steps">
@@ -149,8 +172,7 @@ export function AgentActivity({run, result, status, draftRevision, draftApproved
         const inferred = recordedTurns.get(index)
           ?? (!planner && ["assess_instruction_test", "draft_instructions"].includes(step.tool) ? run.inference?.settings : undefined);
         const route = inferred ? executionLabel(inferred) : planner ? "Application command" : "Recorded offline workflow";
-        const label = step.tool === "review_google_ads_delivery" && planner?.delivery_demo_scenario
-          ? "Review demo delivery" : toolLabels[step.tool] ?? step.tool.replaceAll("_", " ");
+        const label = stepLabel(run, step.tool);
         const deliveryLink = deliveryTools.has(step.tool) && typeof data.delivery_report_id === "string"
           && data.revision === deliveryRevision;
         return <li key={`${run.run_id}:${index}`}>
