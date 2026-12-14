@@ -10,7 +10,7 @@ button, a { touch-action: manipulation; }
 a { color: inherit; text-underline-offset: .23em; }
 #page-heading:focus { outline: none; }
 .operator-identity { display: flex; align-items: center; gap: 10px; margin-top: 12px; color: var(--on-dark); }
-.operator-avatar { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid #77746f; border-radius: 50%; font-size: .75rem; flex-shrink: 0; }
+.operator-avatar { display: grid; place-items: center; width: 2.5em; height: 2.5em; border: 1px solid #77746f; border-radius: 50%; font-size: .75rem; line-height: 1; white-space: nowrap; overflow-wrap: normal; flex-shrink: 0; }
 .operator-trigger { anchor-name: --workspace-account; border: 1px solid transparent; background: transparent; width: 100%; min-height: 44px; padding: 6px; text-align: left; font: inherit; }
 .operator-trigger:hover, .operator-trigger:has(+ :popover-open) { background: var(--dark-surface); border-color: #77746f; }
 .operator-caret { margin-left: auto; }

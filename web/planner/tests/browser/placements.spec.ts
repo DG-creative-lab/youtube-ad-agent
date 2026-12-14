@@ -147,6 +147,23 @@ test('long titles and enlarged text reflow across the planner and placement revi
           expect(lines).toBe(1);
           expect(await remove.evaluate(button => button.offsetHeight)).toBeGreaterThanOrEqual(44);
         }
+        if (path === 'campaign') {
+          const collapsed = await page.getByRole('button', {name: 'Show navigation', exact: true}).isVisible();
+          await showNavigation(page);
+          const avatar = page.locator('.operator-avatar');
+          await expect(avatar).toHaveText('LO');
+          const fits = await avatar.evaluate(badge => {
+            const text = document.createRange();
+            text.selectNodeContents(badge);
+            const box = badge.getBoundingClientRect();
+            const letters = text.getBoundingClientRect();
+            return text.getClientRects().length === 1 && letters.left >= box.left && letters.right <= box.right
+              && letters.top >= box.top && letters.bottom <= box.bottom;
+          });
+          expect(fits, 'Avatar initials fit at ' + size + '% text and ' + width + 'px').toBe(true);
+          await avatar.screenshot({path: `test-results/avatar-${width}-${size}.png`});
+          if (collapsed) await page.getByRole('button', {name: 'Hide navigation', exact: true}).click();
+        }
         await page.screenshot({path: `test-results/${path}-${width}-${size}.png`});
       }
     }
