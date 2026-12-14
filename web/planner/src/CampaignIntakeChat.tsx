@@ -358,7 +358,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
 
   return <section className="intake-page" aria-labelledby="brief-heading">
     <header className="brief-heading">
-      <h1 id="brief-heading">{view?.draft.brief.title ?? "Prepare a campaign brief"}</h1>
+      <h1 id="brief-heading" tabIndex={-1}>{view?.draft.brief.title ?? "Prepare a campaign brief"}</h1>
       <p>{(view?.model === "provider" || view?.mode === "model_proposal") ? "Model interpretation · Proposed tasks retain their evidence. No product generation or delivery." : "Offline brief preparation · Your task wording is preserved. No model inference, generation or delivery."}</p>
       {campaign && <p>Shortlists: {selectedMetadataSource === "youtube_api" ? (view?.metadata_capability?.state === "available" ? "live YouTube metadata · read only" : "live metadata unavailable") : "keyless authored example"}.</p>}
       {!campaign && <details><summary>Preparation · {preparation === "simulated" ? "Keyless text baseline" : "Campaign-scoped model"}</summary>

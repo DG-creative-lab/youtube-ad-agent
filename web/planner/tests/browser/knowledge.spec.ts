@@ -23,7 +23,7 @@ test('add → review → use exact context; edits change later requests and pres
   await page.getByRole('link',{name:'Campaign',exact:true}).click();
   await page.getByRole('textbox',{name:'Campaign request',exact:true}).fill('Summarise this campaign.');
   await page.getByRole('button',{name:'Send request',exact:true}).click();
-  const old=page.getByText('Context for this request · 1 reviewed Knowledge sources',{exact:true});
+  const old=page.getByText('Context for this request · 1 reviewed Knowledge source',{exact:true});
   await expect(old).toBeVisible(); await old.click();
   await expect(page.locator('.knowledge-context')).toContainText('version 2');
   await expect(page.locator('.knowledge-context')).toContainText('Use concise, factual sentences.');

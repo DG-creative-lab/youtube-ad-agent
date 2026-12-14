@@ -13,17 +13,19 @@ const blank: Values = {title: '', kind: 'product_note', text: '', source_url: ''
 const uid = () => crypto.randomUUID().replaceAll('-', '');
 
 export function KnowledgeContextView({context}: {context: KnowledgeContext}) {
+  const excluded = context.omitted.proposed + context.omitted.retired + context.omitted.over_budget;
+  if (!context.total && !context.sources.length && !excluded && !context.omitted_sources?.length) return null;
   return <details className="chat-evidence knowledge-context">
-    <summary>Context for this request · {context.sources.length} reviewed Knowledge sources</summary>
-    <p>These exact versions were supplied as context. References were not fetched.</p>
-    {context.sources.length === 0 && <p>No reviewed Knowledge sources were supplied. Chat remains available.</p>}
+    <summary>Context for this request · {context.sources.length} reviewed Knowledge {context.sources.length === 1 ? "source" : "sources"}{excluded > 0 && " · " + excluded + " excluded"}</summary>
+    <p>{context.sources.length ? "These exact versions were supplied as context. References were not fetched."
+      : "No reviewed Knowledge sources were supplied."}</p>
     <ul>{context.sources.map(source => <li key={`${source.id}:${source.version}`}>
       <strong>{source.title}</strong> · {knowledgeKinds[source.kind]} · version {source.version}
       <p className="knowledge-text">{source.text}</p>
       {source.source_url && <p>Reference: <a href={source.source_url} target="_blank" rel="noreferrer">{source.source_url}</a> · Unfetched</p>}
     </li>)}</ul>
     {Boolean(context.omitted_sources?.length) && <details><summary>Inspect excluded sources</summary><ul>{context.omitted_sources?.map(source => <li key={`${source.id}:${source.version}`}>{source.title} · version {source.version} · {source.reason === "over_budget" ? "Beyond context limit" : source.reason === "proposed" ? "Needs review" : "Retired"}</li>)}</ul></details>}
-    <p>Excluded: {context.omitted.proposed} unreviewed · {context.omitted.retired} retired · {context.omitted.over_budget} beyond the context limit.</p>
+    {excluded > 0 && <p>{context.omitted.proposed} unreviewed · {context.omitted.retired} retired · {context.omitted.over_budget} beyond the context limit.</p>}
   </details>;
 }
 
@@ -149,17 +151,19 @@ export function KnowledgeBase({store, disabled, request, onBlocked}: {store: str
       <button type="button" disabled={busy || disabled || pending.store !== store} onClick={() => void send(pending)}>Recover original Knowledge request</button>
       <button type="button" disabled={busy} onClick={() => {sessionStorage.removeItem(pendingKey); setPending(null);}}>Discard retained Knowledge request</button>
     </section>}
-    {!listing ? <p>Knowledge is unavailable. <button type="button" onClick={() => void load()}>Retry Knowledge</button></p> : <>
+    {!listing && !error ? <p role="status">Loading sources…</p> : !listing ? <p>Knowledge is unavailable. <button type="button" onClick={() => void load()}>Retry Knowledge</button></p> : <>
       <p className="revision">Available in your current workspace. Only reviewed versions inform new requests.</p>
       <div className="knowledge-layout">
         <section aria-labelledby={`${ids}-records`}>
           <h2 id={`${ids}-records`}>Sources and guidance</h2>
-          <button type="button" disabled={readOnly} onClick={() => {
+          {!listing.records.length && <p>{listing.can_edit
+            ? "Start with a product note, such as who your product helps. Save a proposal, then review its wording before using it in new requests."
+            : "No sources yet. A workspace editor can add product notes and brand guidance."}</p>}
+          {listing.can_edit && <button type="button" disabled={readOnly} onClick={() => {
             if (dirty && !window.confirm('Discard unsaved Knowledge edits?')) return;
             epoch.current++;
             setSelected(null); setValues(blank); setVersions([]); setEditing(true); setNotice(''); setError('');
-          }}>Add product or brand material</button>
-          {listing.records.length === 0 && <p>Add a product note, claim, preference or reference to use in campaign work.</p>}
+          }}>Add product or brand material</button>}
           <ul className="knowledge-list">{listing.records.map(record => <li key={record.id}>
             <button type="button" aria-pressed={selected?.id === record.id} disabled={busy || Boolean(pending)} onClick={() => void inspect(record)}>{record.title}</button>
             <small>{knowledgeKinds[record.kind]} · version {record.version} · {record.status === 'effective' ? 'Reviewed' : record.status === 'proposed' ? 'Needs review' : 'Retired'}</small>
@@ -167,7 +171,7 @@ export function KnowledgeBase({store, disabled, request, onBlocked}: {store: str
           {!listing.can_edit && <p>Current access permits inspection only.</p>}
           <button type="button" disabled={busy || blocked} onClick={() => void load()}>Refresh Knowledge list</button>
         </section>
-        <section aria-labelledby={`${ids}-detail`}>
+        {(editing || selected || listing.records.length > 0) && <section aria-labelledby={`${ids}-detail`}>
           <h2 id={`${ids}-detail`}>{editing ? selected ? 'Revise Knowledge' : 'Add Knowledge' : selected?.title ?? 'Choose or add material'}</h2>
           {editing ? <form aria-labelledby={`${ids}-detail`} method="post" action="/api/knowledge"
             onInvalid={event => {
@@ -187,7 +191,7 @@ export function KnowledgeBase({store, disabled, request, onBlocked}: {store: str
               }
             }} onSubmit={event => {event.preventDefault(); command('save');}}>
             <label htmlFor={`${ids}-title`}>Title (required)</label>
-            <input id={`${ids}-title`} name="title" aria-invalid="false" required maxLength={120} value={values.title} onChange={e => acceptValue('title',e.currentTarget.value,e.currentTarget)} disabled={readOnly} />
+            <input id={`${ids}-title`} name="title" autoFocus aria-invalid="false" required maxLength={120} value={values.title} onChange={e => acceptValue('title',e.currentTarget.value,e.currentTarget)} disabled={readOnly} />
             <label htmlFor={`${ids}-kind`}>Type</label>
             <select id={`${ids}-kind`} name="kind" value={values.kind} onChange={e => acceptValue('kind',e.currentTarget.value as Values['kind'],e.currentTarget)} disabled={readOnly}>
               {Object.entries(knowledgeKinds).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
@@ -214,7 +218,7 @@ export function KnowledgeBase({store, disabled, request, onBlocked}: {store: str
               <ol>{versions.map(version => <li key={version.version}><strong>Version {version.version} · {version.status}</strong><p>{version.title}</p><p className="knowledge-text">{version.text}</p><p>{version.source_url || 'No source URL'} · {version.actor_id}</p></li>)}</ol>
             </details>}
           </>}
-        </section>
+        </section>}
       </div>
     </>}
   </div>;
