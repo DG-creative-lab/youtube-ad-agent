@@ -13,9 +13,31 @@
   --muted-on-dark: #b5b4b0;
   --dark-rule: #373733;
   --dark-surface: #171717;
+  --action: var(--black);
+  --on-action: var(--on-dark);
+  --control: #85847e;
+  --radius: 7px;
+  --success: #32633e;
+  --warning: #855207;
   --error: #882b25;
   --focus: #4f6d43;
   --sans: Arial, Helvetica, sans-serif;
+}
+html[data-appearance="dark"] {
+  color-scheme: dark;
+  --paper: #181a1b;
+  --ink: #f4f3ed;
+  --muted: #b9b6ae;
+  --line: #4b4c4b;
+  --surface: #2c3031;
+  --panel: #202425;
+  --action: var(--ink);
+  --on-action: var(--paper);
+  --control: #92958f;
+  --success: #a5d8ad;
+  --warning: #f2c47e;
+  --error: #ffaaa3;
+  --focus: #b3ce8a;
 }
 .brand-identity { display: flex; align-items: center; gap: 12px; color: var(--on-dark); text-decoration: none; min-height: 44px; }
 .brand-identity img { display: block; width: 44px; height: 44px; flex-shrink: 0; aspect-ratio: 1; }
@@ -33,4 +55,81 @@
 .skip-link:focus { transform: translateY(0); outline: 2px solid var(--focus); }
 @media (forced-colors: active) {
   .rail nav a[aria-current="page"], .surface-masthead nav a[aria-current="page"] { border-color: Highlight; outline: 1px solid Highlight; }
+}
+
+/* Workspace controls and rail are also used when the planner is not built. */
+.app :where(button, select, textarea, input:not([type="checkbox"], [type="radio"]), dialog, [popover]) {
+  border-radius: var(--radius);
+  max-width: 100%;
+  min-width: 0;
+}
+.app :where(button, select, input:not([type="checkbox"], [type="radio"], [type="hidden"])) { min-height: 44px; }
+.app :where(button) { white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
+.app :where(button:disabled, select:disabled, input:disabled) { cursor: not-allowed; }
+.app :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.app .rail :focus-visible:not(.openrouter-account *) { outline-color: var(--on-dark); }
+.app .navigation-toggle:hover { background: var(--dark-surface); border-color: var(--muted-on-dark); }
+.app .success { color: var(--success); }
+.app .warning { color: var(--warning); }
+.app .error { color: var(--error); }
+.app main button:disabled {
+  background: var(--surface); border-color: var(--line); color: var(--muted); opacity: 1; cursor: not-allowed;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app *, .app *::before, .app *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+.app { min-height: 100dvh; display: grid; grid-template-columns: clamp(244px, 15.25rem, 336px) minmax(0, 1fr); }
+.app > main { min-width: 0; overflow-wrap: anywhere; }
+.rail { min-width: 0; overflow-wrap: anywhere; position: sticky; top: 0; height: 100dvh; overflow-y: auto; background: var(--black); color: var(--on-dark); padding: 28px 20px 18px; display: flex; flex-direction: column; gap: 26px; }
+.rail-heading { line-height: normal; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.rail .brand-identity { gap: 8px; min-width: 0; }
+.rail .brand-identity img { width: 34px; height: 34px; }
+.rail .brand-name { font-size: .875rem; overflow-wrap: anywhere; }
+.rail .brand-name small { margin-top: 4px; font-size: .75rem; }
+.rail nav { display: grid; gap: 6px; }
+.rail-label { font-size: .75rem; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+.rail-label { color: var(--muted-on-dark); margin: 0 0 5px 9px; }
+.rail nav a { border-radius: var(--radius); overflow-wrap: anywhere; display: flex; align-items: center; gap: 12px; padding: 10px 12px; min-height: 44px; border: 1px solid transparent; font-size: .83rem; text-decoration: none; color: var(--muted-on-dark); }
+.rail nav a:hover { background: var(--dark-surface); color: var(--on-dark); }
+.rail nav a[aria-current="page"] { background: var(--dark-surface); border-color: #77746f; color: var(--on-dark); font-weight: 700; }
+.rail nav .new-request { border-color: #77746f; font-weight: 700; color: var(--on-dark); }
+.nav-icon { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.rail-footer { margin-top: auto; font-size: .75rem; color: var(--muted-on-dark); }
+.rail-environment { border-block: 1px solid var(--dark-rule); padding-block: 18px; }
+.rail-environment .rail-label { margin: 0; font-size: .72rem; }
+.rail-environment p { margin-top: 10px; font-size: .75rem; line-height: 1.5; }
+.topline { min-height: 58px; border-bottom: 1px solid var(--line); padding: 12px clamp(22px, 3vw, 44px); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; color: var(--muted); font-size: .75rem; }
+.mode { font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink); }
+.crumb-separator { padding-inline: 5px; }
+.navigation-content {display: flex; flex-direction: column; gap: 30px; flex: 1;}
+.navigation-content[hidden] {display: none;}
+.navigation-toggle { width: 44px; min-height: 44px; cursor: pointer; display: grid; place-items: center; flex: 0 0 44px; margin: 0; padding: 0; border: 1px solid var(--dark-rule); border-radius: var(--radius); background: transparent; color: var(--on-dark); }
+.navigation-toggle .nav-icon { width: 21px; height: 21px; }
+@media (width > 760px) {
+  .app.nav-collapsed { grid-template-columns: 84px minmax(0,1fr); }
+  .nav-collapsed .rail-heading { flex-direction: column; gap: 20px; }
+  .nav-collapsed .brand-name { display: none; }
+}
+.appearance-setting { padding: 12px 0; display: grid; gap: 8px; font-size: .8125rem; }
+.appearance-setting select { color-scheme: dark; width: 100%; padding: 8px; background: var(--dark-surface); color: var(--on-dark); font: inherit; border: 1px solid var(--muted-on-dark); }
+@media (max-width: 900px) {
+  .app { grid-template-columns: clamp(216px, 13.5rem, 300px) minmax(0, 1fr); }
+  .rail { padding-inline: 16px; }
+  .rail .brand-name { font-size: .8125rem; }
+  .rail-heading { margin-inline: -6px; }
+  .rail .brand-name small { font-size: .7rem; }
+}
+@media (max-width: 760px) {
+  .app { display: block; }
+  .rail { position: static; height: auto; overflow: visible; padding: 8px 20px; gap: 16px; }
+  .rail .brand-name { font-size: 1.0625rem; }
+  .rail .brand-name small { font-size: .75rem; }
+  .rail .navigation-content { gap: 18px; }
+  .rail nav { grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); }
+  .rail nav a { gap: 7px; padding-inline: 8px; overflow-wrap: anywhere; }
+  .rail-label { display: none; }
+  .rail-footer { margin: 0; }
+  .rail-environment { border-bottom: 0; padding-block: 10px 0; }
+  .rail-environment p { margin: 0; }
+  .topline { min-height: 48px; }
 }

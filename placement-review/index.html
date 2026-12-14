@@ -6,88 +6,135 @@
 <link rel="icon" type="image/svg+xml" href="/brand/mark.svg">
 <link rel="stylesheet" href="/brand/tokens.css">
 <style>
-  :root {
-    --accent: var(--black);
-    font: 15px/1.5 var(--sans);
-    background: var(--paper);
-    color: var(--ink);
-  }
+  :root { font-family: var(--sans); background: var(--paper); color: var(--ink); }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { margin: 0; }
-  header, main { max-width: 1180px; margin: auto; padding-inline: clamp(16px, 5vw, 64px); }
-  header { padding-block: 34px 22px; }
-  h1 { margin: 12px 0; font-size: clamp(1.85rem, 1.25rem + 2vw, 2.8rem); line-height: 1.05; letter-spacing: -.035em; }
-  h2 { font-size: 1.55rem; line-height: 1.2; letter-spacing: -.035em; margin: 0 0 12px; }
-  p { margin: 5px 0 14px; }
+  body, p { margin: 0; }
+  .review { max-width: 1280px; margin-inline: auto; padding: 36px clamp(22px, 4vw, 62px) 64px; line-height: 1.5; }
+  header { padding-bottom: 26px; }
+  h1, h2, h3 { margin: 0; line-height: 1.12; letter-spacing: -.035em; }
+  h1 { font-size: clamp(2rem, 1.4rem + 2vw, 3.25rem); }
+  h2 { font-size: 1.35rem; margin: 7px 0 20px; }
+  h3 { font-size: 1rem; margin-block: 16px 8px; }
+  header p, details p { margin-top: 10px; }
   small, .muted { color: var(--muted); }
-  .eyebrow { text-transform: uppercase; letter-spacing: .12em; font-size: .74rem; font-weight: 650; }
-  .topline, .actions, .video-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-  .topline { justify-content: space-between; }
-  main { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); gap: 26px; padding-bottom: 32px; }
-  section, aside { border-top: 1px solid var(--line); padding-top: 20px; min-width: 0; }
-  label { display: block; font-weight: 600; margin-bottom: 4px; }
+  small { font-size: .8125rem; }
+  .eyebrow { color: var(--muted); text-transform: uppercase; letter-spacing: .12em; font-size: .75rem; font-weight: 700; }
+  .review-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: clamp(24px, 4vw, 56px); }
+  .review-grid > * { border-top: 1px solid var(--line); padding-top: 22px; min-width: 0; }
+  .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .actions small { flex-basis: 100%; }
+  form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  label { display: block; font-weight: 600; }
+  form > div > label[for="queries"], details label { margin-block: 0 6px; }
   select, textarea, button, input { font: inherit; }
-  select, textarea { border: 1px solid var(--line); border-radius: 0; background: var(--panel); color: var(--ink); padding: 8px; max-width: 100%; }
-  textarea { display: block; width: 100%; resize: vertical; }
-  button { border: 1px solid var(--accent); border-radius: 0; color: var(--accent); background: transparent; padding: 7px 12px; cursor: pointer; }
-  button.primary { background: var(--accent); color: var(--on-dark); font-weight: 700; }
-  button, select { min-height: 44px; }
-  :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
-  button:disabled { opacity: .55; }
-  button:not(:disabled):hover { box-shadow: 0 0 0 1px var(--accent); }
-  a { color: var(--accent); }
-  form { display: grid; gap: 12px; }
-  .brand { display: inline-flex; margin: 0 0 8px; padding: 6px; background: white; }
+  main :is(select, textarea) { display: block; border: 1px solid var(--control); background: var(--panel); color: var(--ink); padding: 10px 12px; }
+  .creative-label { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 6px; }
+  #creative, textarea { width: 100%; }
+  textarea { resize: vertical; }
+  main button, input::file-selector-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--control); color: var(--ink); background: var(--panel); padding: 9px 14px; cursor: pointer; font: 600 .875rem/1.35 var(--sans); }
+  input::file-selector-button { border-radius: var(--radius); min-height: 44px; margin-right: 8px; }
+  main button:enabled:hover, input::file-selector-button:hover { background: var(--surface); border-color: var(--ink); }
+  main button.primary { background: var(--action); border-color: var(--action); color: var(--on-action); }
+  main button.primary:enabled:hover { background: color-mix(in srgb, var(--action) 88%, var(--paper)); }
+  #run { margin-left: auto; }
+  a { color: inherit; text-underline-offset: .2em; }
+  .jump { display: none; }
+  .brand { display: inline-flex; margin-bottom: 8px; padding: 6px; background: white; }
   .brand img { width: 125px; height: auto; align-self: center; }
-  details { border-top: 1px solid var(--line); padding: 9px 0; }
-  summary { font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
-  .video-row { border-bottom: 1px solid var(--line); padding: 8px 0; flex-wrap: nowrap; }
+  details { border-top: 1px solid var(--line); }
+  summary { padding-block: 14px; font-weight: 600; cursor: pointer; }
+  details[open] { padding-bottom: 14px; }
+  details > p { margin: 0 0 14px; }
+  .video-row { display: flex; gap: 12px; align-items: center; border-bottom: 1px solid var(--line); padding: 10px 0; }
   .video-row:last-child { border-bottom: 0; }
-  .video-row div { min-width: 0; overflow-wrap: anywhere; }
-  .video-row input { width: 17px; height: 17px; flex-shrink: 0; accent-color: var(--accent); }
+  .video-row div { min-width: 0; }
+  .video-row:has(button) { flex-wrap: wrap; }
+  .video-row:has(button) div { flex: 1 1 10rem; }
+  .video-row input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--action); }
   .video-row small { display: block; }
-  .video-row button { margin-left: auto; flex-shrink: 0; }
-  .error { color: #96372b; }
+  .video-row button { margin-left: auto; flex: none; }
+  #campaign-name { font-weight: 700; }
+  #campaign-revision { display: block; margin: 4px 0 16px; }
+  #count { display: block; margin-block: 18px 12px; font-weight: 600; }
+  [role="status"]:not(:empty), #session-work { padding-block: 14px; }
+  [role="status"]:is(.success, .warning, .error) { display: flex; gap: 8px; align-items: flex-start; }
+  [role="status"]:is(.success, .warning, .error)::before { content: "✓" / ""; font-weight: bold; }
+  [role="status"].warning::before { content: "△" / ""; }
+  [role="status"].error::before { content: "!" / ""; }
+  #draft-conflict { margin-bottom: 18px; }
   #proposal-results { margin-top: 12px; }
-  .viewer-preview { display: block; width: 100%; aspect-ratio: 16/9; background: var(--ink); }
-  #campaign-name { margin-bottom: 2px; overflow-wrap: anywhere; }
-  #campaign-status { min-height: 1.5em; overflow-wrap: anywhere; }
-  #conflict-videos { overflow-wrap: anywhere; }
-  @media (max-width: 720px) {
-    main { grid-template-columns: 1fr; }
-    aside { grid-row: 1; }
+  .viewer-preview { display: block; width: 100%; aspect-ratio: 16/9; background: var(--black); }
+  #plan-heading, #discovery-heading { scroll-margin-top: 18px; }
+  @media (max-width: 1040px) {
+    .review { max-width: 760px; padding-block: 24px 48px; }
+    .review-grid { grid-template-columns: minmax(0, 1fr); }
+    .jump { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; }
+    header { padding-bottom: 8px; }
+  }
+  @media (max-width: 480px) {
+    #run { width: 100%; }
   }
 </style>
 <a class="skip-link" href="#workspace-main">Skip to workspace</a>
-<div class="surface-masthead">
-  <a class="brand-identity brand-compact" href="/" aria-label="DG Creative Lab workspace">
-    <img src="/brand/mark.svg" alt="" width="34" height="34"><span class="brand-name">DG Creative Lab</span>
-  </a>
-  <nav aria-label="Workspace">
-    <a data-planner-link hidden href="/?new=1">New request</a><a data-planner-link hidden href="/campaign">Campaign</a><a href="/placements" aria-current="page">Placements</a>
-  </nav>
-</div>
-<header>
-  <div class="topline">
-    <span class="eyebrow muted">Campaign planning</span>
-    <span id="mode" class="eyebrow muted">Connecting</span>
+<div class="app" id="workspace">
+  <div class="rail">
+    <div class="rail-heading">
+      <a class="brand-identity" href="/" aria-label="DG Creative Lab workspace">
+        <img src="/brand/mark.svg" alt="" width="34" height="34">
+        <span class="brand-name">DG Creative Lab<small>By Dessi Georgieva</small></span>
+      </a>
+      <button id="toggle-navigation" type="button" class="navigation-toggle" aria-expanded="true" aria-label="Hide navigation" aria-controls="workspace-navigation">
+        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path id="toggle-arrow" d="m17 9-3 3 3 3"/>
+        </svg>
+      </button>
+    </div>
+    <div class="navigation-content" id="workspace-navigation">
+      <nav aria-label="Workspace">
+        <span class="rail-label">Workspace</span>
+        <a data-planner-link hidden class="new-request" href="/?new=1"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New request</a>
+        <a hidden id="brief-link" href="/brief"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h4"/></svg>Campaign briefs</a>
+        <a data-planner-link hidden href="/campaign"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-4 9 4-9 4ZM3 12l9 4 9-4M3 17l9 4 9-4"/></svg>Campaign</a>
+        <a hidden id="learning-link" href="/learning"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M8 15l4-5 3 2 5-7"/></svg>Learning</a>
+        <a hidden id="knowledge-link" href="/knowledge"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 3 5v14q4-2 9 1 5-3 9-1V5q-4-2-9 1v14"/></svg>Knowledge base</a>
+        <a href="/placements" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="m10 9 5 3-5 3Z"/></svg>Placements</a>
+      </nav>
+      <div class="rail-footer">
+        <div class="appearance-setting">
+          <label for="appearance">Appearance</label>
+          <select id="appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+        </div>
+      </div>
+    </div>
   </div>
+<main id="workspace-main" tabindex="-1">
+  <div class="topline">
+    <span>Workspace <span class="crumb-separator" aria-hidden="true">›</span> Placements</span>
+    <span id="mode" class="mode">Connecting</span>
+  </div>
+<div class="review">
+<header>
   <h1>Placement review</h1>
-  <p class="muted">Find videos for each creative, save a campaign draft and export selections.</p>
+  <p class="muted">Find videos for each creative, save your draft and export selected placements.</p>
+  <a class="jump" href="#plan-heading">Go to placement draft <span aria-hidden="true">↓</span></a>
   <p data-planner-required hidden class="muted">Standalone placement review. Enable the campaign planner with
     <code>pnpm --dir web/planner install --frozen-lockfile</code>, then <code>pnpm --dir web/planner build</code>.
     Reopen this page after building.</p>
 </header>
-<main id="workspace-main" tabindex="-1">
+<div class="review-grid">
   <section aria-labelledby="discovery-heading">
-    <h2 id="discovery-heading">Find candidates</h2>
+    <span class="eyebrow">01 / Search</span>
+    <h2 id="discovery-heading" tabindex="-1">Find candidates</h2>
     <form id="search">
       <div>
-        <label for="creative">Creative</label>
-        <select id="creative">
-          <option value="video-editing">Video editing · Voiceover timing</option>
-          <option value="audiobook">Audiobook production · Narrator delivery</option>
+        <div class="creative-label">
+          <label for="creative">Creative</label>
+          <small id="creative-focus"></small>
+        </div>
+        <select id="creative" aria-describedby="creative-focus">
+          <option value="video-editing" data-focus="Voiceover timing">Video editing</option>
+          <option value="audiobook" data-focus="Narrator delivery">Audiobook</option>
         </select>
       </div>
       <div>
@@ -97,7 +144,7 @@
       <div class="actions">
         <label for="pages">Pages per phrase</label>
         <select id="pages"><option>1</option><option selected>2</option><option>3</option></select>
-        <button id="run" type="submit" class="primary" disabled>Find videos</button>
+        <button id="run" type="submit" class="primary" disabled><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>Find videos</button>
         <small>Up to 50 results per page · UK search, English preferred</small>
       </div>
     </form>
@@ -108,14 +155,15 @@
     <div id="results" aria-label="Video search results"></div>
   </section>
   <aside aria-labelledby="plan-heading">
-    <h2 id="plan-heading">Placement draft</h2>
+    <span class="eyebrow">02 / Review</span>
+    <h2 id="plan-heading" tabindex="-1">Placement draft</h2>
     <p id="campaign-name" hidden></p>
     <small id="campaign-revision"></small>
-    <p class="muted">Verify each selection in Google Ads before launch. A search result only establishes that the video matched a phrase.</p>
+    <p class="muted">Search results show phrase matches. Verify selections in Google Ads before launch.</p>
+    <span id="count" aria-live="polite">0 selected</span>
     <div class="actions">
-      <button id="save" type="button" class="primary" disabled>Save to campaign</button>
-      <button id="export" type="button" disabled>Export selected videos</button>
-      <span id="count" aria-live="polite">0 selected</span>
+      <button id="save" type="button" class="primary" disabled aria-describedby="campaign-status">Save to campaign</button>
+      <button id="export" type="button" disabled aria-describedby="count"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Export selected videos</button>
     </div>
     <p id="campaign-status" role="status" tabindex="-1"></p>
     <p id="session-work" class="muted" hidden>Search results and imported proposals stay on this page until you leave.
@@ -155,8 +203,12 @@
       </video>
       <p><a href="VIEWER_ORIGIN_PLACEHOLDER/viewer?ad=audiobook-reading-v1">Compare the audiobook takes</a></p>
     </details>
+    <a class="jump" href="#discovery-heading">Back to search <span aria-hidden="true">↑</span></a>
   </aside>
+</div>
+</div>
 </main>
+</div>
 <script>
 "use strict";
 const drafts = {
@@ -164,6 +216,48 @@ const drafts = {
   audiobook: ["audiobook narration tutorial", "audiobook production tutorial", "fiction narrator performance tutorial", "audiobook character voices tutorial"]
 };
 const byId = (id) => document.getElementById(id);
+const toggle = byId("toggle-navigation");
+const compact = matchMedia("(max-width: 760px)");
+function collapseNavigation(collapsed) {
+  byId("workspace").classList.toggle("nav-collapsed", collapsed);
+  byId("workspace-navigation").hidden = collapsed;
+  toggle.setAttribute("aria-expanded", String(!collapsed));
+  toggle.setAttribute("aria-label", collapsed ? "Show navigation" : "Hide navigation");
+  byId("toggle-arrow").setAttribute("d", collapsed ? "m14 9 3 3-3 3" : "m17 9-3 3 3 3");
+}
+collapseNavigation(compact.matches);
+compact.addEventListener("change", () => collapseNavigation(compact.matches));
+toggle.addEventListener("click", () => collapseNavigation(!byId("workspace-navigation").hidden));
+byId("workspace-navigation").addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    collapseNavigation(true);
+    toggle.focus();
+  }
+});
+
+const appearance = byId("appearance");
+const appearanceKey = "campaign-workspace:appearance-v1";
+const darkMode = matchMedia("(prefers-color-scheme: dark)");
+function applyAppearance() {
+  const dark = appearance.value === "system" ? darkMode.matches : appearance.value === "dark";
+  document.documentElement.dataset.appearance = dark ? "dark" : "light";
+}
+function restoreAppearance() {
+  try {
+    const value = localStorage.getItem(appearanceKey);
+    appearance.value = value === "light" || value === "dark" ? value : "system";
+  } catch { /* Use the current choice if storage is unavailable. */ }
+  applyAppearance();
+}
+restoreAppearance();
+darkMode.addEventListener("change", applyAppearance);
+window.addEventListener("pageshow", event => { if (event.persisted) restoreAppearance(); });
+window.addEventListener("storage", event => { if (event.key === appearanceKey || event.key === null) restoreAppearance(); });
+appearance.addEventListener("change", () => {
+  applyAppearance();
+  try { localStorage.setItem(appearanceKey, appearance.value); } catch { /* Keep the active choice. */ }
+});
+
 const operatorStorage = "placement-review:operator";
 const operator = new URLSearchParams(location.hash.slice(1)).get("operator");
 if (operator) {
@@ -313,19 +407,22 @@ function updateCampaign() {
   updateNavigationGuard(changed);
   const limit = limits && draftLimitError(rows);
   button.disabled = !campaign || !changed || sessionOnly || unregistered || Boolean(limit) || saving || Boolean(latestCampaign);
-  status.className = saveError || limit ? "error" : "";
+  function show(message, state = "") {
+    status.className = state;
+    status.textContent = message;
+  }
   if (campaign) {
     byId("campaign-revision").textContent = "Draft revision " + campaign.revision + " · brief revision " + campaign.brief.revision;
   }
-  if (saveError) status.textContent = saveError;
-  else if (saving) status.textContent = "Saving draft…";
-  else if (latestCampaign) status.textContent = "Another tab saved first. Review the newer draft below.";
-  else if (limit) status.textContent = limit + " Remove placements before saving.";
-  else if (sessionOnly) status.textContent = "Live search selections can be exported. Remove them to save independently supplied placements.";
-  else if (unregistered) status.textContent = "Register the independent catalog before saving these placements. Unregistered selections can still be exported.";
-  else if (changed) status.textContent = "Unsaved changes across placement groups.";
-  else if (campaign?.revision > 1) status.textContent = "Campaign draft saved.";
-  else status.textContent = "";
+  if (saveError) show(saveError, "error");
+  else if (saving) show("Saving draft…");
+  else if (latestCampaign) show("Another tab saved first. Review the newer draft below.", "warning");
+  else if (limit) show(limit + " Remove placements before saving.", "error");
+  else if (sessionOnly) show("Live search selections can be exported. Remove them to save independently supplied placements.", "warning");
+  else if (unregistered) show("Register the independent catalog before saving these placements. Unregistered selections can still be exported.", "warning");
+  else if (changed) show("Unsaved changes across placement groups.", "warning");
+  else if (campaign?.revision > 1) show("Campaign draft saved.", "success");
+  else show("Select a video to save a draft or export placements.");
   renderConflict();
 }
 
@@ -336,6 +433,7 @@ function removeSelection(id) {
 }
 
 function updateSelection() {
+  byId("creative-focus").textContent = creative.selectedOptions[0].dataset.focus;
   const chosen = [...selections.values()].filter((row) => row.creative === active);
   const context = campaign?.brief.contexts[active].title;
   byId("count").textContent = chosen.length + " selected" + (context ? " · " + context : "");
@@ -430,6 +528,7 @@ creative.addEventListener("change", () => {
   drafts[active] = queries.value.split("\n");
   active = creative.value;
   queries.value = drafts[active].join("\n");
+  byId("status").className = "";
   byId("status").textContent = "";
   renderResults();
   renderProposals();
@@ -473,7 +572,11 @@ byId("search").addEventListener("submit", async (event) => {
       }
     }
     const ids = new Set(batches.flatMap(({items}) => items.map((item) => item.id?.videoId).filter(Boolean)));
-    status.textContent = ids.size + " unique candidates across " + batches.length + " searches. Review before selecting.";
+    status.className = ids.size ? "success" : "warning";
+    const candidates = ids.size === 1 ? "1 unique candidate" : ids.size + " unique candidates";
+    const searches = batches.length === 1 ? "1 search" : batches.length + " searches";
+    status.textContent = ids.size ? candidates + " across " + searches + ". Review before selecting."
+      : "No matches. Try another search phrase.";
   } catch (error) {
     status.className = "error";
     status.textContent = error.message || "Search stopped. Review any results already returned.";
@@ -505,8 +608,8 @@ byId("proposals").addEventListener("change", async (event) => {
       throw new Error("Use a unique proposal file from this workspace with sources matching the current mode.");
     }
     imported = rows;
-    status.className = "";
-    status.textContent = rows.length + " proposals loaded.";
+    status.className = "success";
+    status.textContent = rows.length === 1 ? "1 proposal loaded." : rows.length + " proposals loaded.";
     renderProposals();
   } catch (error) {
     status.className = "error";
@@ -560,6 +663,11 @@ fetch("/api/mode", {headers: operatorHeaders}).then((response) => {
   if (!response.ok) throw new Error();
   return response.json();
 }).then(async (mode) => {
+  if (document.querySelector("[data-planner-link]:not([hidden])")) {
+    byId("brief-link").hidden = !mode.intakeAvailable;
+    byId("learning-link").hidden = !mode.learningAvailable;
+    byId("knowledge-link").hidden = !mode.knowledgeAvailable;
+  }
   live = mode.live;
   limits = mode;
   byId("mode").textContent = live ? "Live YouTube search" : "Sample data";
@@ -584,6 +692,7 @@ fetch("/api/mode", {headers: operatorHeaders}).then((response) => {
   byId("run").disabled = false;
 }).catch((error) => {
   byId("mode").textContent = "Planner locked";
+  byId("status").className = "error";
   byId("status").textContent = error.message || "Start the placement review server and reopen the planner link.";
 });
 </script>
