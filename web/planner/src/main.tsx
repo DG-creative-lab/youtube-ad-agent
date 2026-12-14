@@ -72,7 +72,12 @@ const runKey = "campaign-planner:last-run";
 const pendingStartKey = "campaign-planner:pending-start";
 const operatorKey = "placement-review:operator";
 type Page = "/" | "/brief" | "/campaign" | "/knowledge" | "/learning";
-const currentPage = (): Page => location.pathname === "/brief" ? "/brief" : location.pathname === "/learning" ? "/learning" : location.pathname === "/knowledge" ? "/knowledge" : location.pathname === "/campaign" ? "/campaign" : "/";
+type Destination = Page | "/campaign#results";
+function currentPage(): Destination {
+  const path = location.pathname;
+  if (path === "/campaign" && location.hash === "#results") return "/campaign#results";
+  return path === "/brief" || path === "/learning" || path === "/knowledge" || path === "/campaign" ? path : "/";
+}
 const token = new URLSearchParams(location.hash.slice(1)).get("operator");
 if (token) {
   sessionStorage.setItem(operatorKey, token);
@@ -89,7 +94,8 @@ function App() {
   const account = useSyncExternalStore(openrouter.subscribe, openrouter.snapshot);
   const viewEpoch = useRef(0);
   const pendingProviderStart = useRef<{path: string; body: Record<string, unknown>; uncertain: boolean} | null>(null);
-  const [page, setPage] = useState(currentPage);
+  const [route, setPage] = useState(currentPage);
+  const page = route === "/campaign#results" ? "/campaign" : route;
   const [learningFinding, setLearningFinding] = useState(() => new URLSearchParams(location.search).get("finding_id") ?? "");
   const pageLocationRef = useRef(location.pathname + location.search);
   pageLocationRef.current = location.pathname + location.search;
@@ -109,7 +115,10 @@ function App() {
   const [conversationId, setConversationId] = useState(() => sessionStorage.getItem("campaign-planner:conversation") || crypto.randomUUID().replaceAll("-", ""));
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
-  const [messageText, setMessageText] = useState("");
+  const [message, setMessage] = useState({text: "", placementPrompt: false});
+  function setMessageText(text: string, placementPrompt = false) {
+    setMessage({text, placementPrompt});
+  }
   const [draftPermission, setDraftPermission] = useState<DraftPermission>("none");
   const [draft, setDraft] = useState<Draft>();
   const [run, setRun] = useState<Run | null>(null);
@@ -154,7 +163,7 @@ function App() {
   useEffect(() => {
     if (compactNavigation.matches) setNavCollapsed(true);
     document.title = `${page === "/brief" ? "Campaign brief" : page === "/learning" ? "Learning" : page === "/knowledge" ? "Knowledge base" : page === "/" ? "New request" : "Campaign workspace"} · DG Creative Lab`;
-    document.getElementById("page-heading")?.focus();
+    document.getElementById(page === "/brief" ? "brief-heading" : "page-heading")?.focus();
   }, [page]);
 
   useEffect(() => {
@@ -237,7 +246,7 @@ function App() {
             }
           }
           const restore = chats.find(item => item.id === savedConversation)
-            ?? (currentPage() === "/campaign" && !savedConversation && !pendingStart ? chats[0] : undefined);
+            ?? (location.pathname === "/campaign" && !savedConversation && !pendingStart ? chats[0] : undefined);
           if (!workspace.live && restore) {
             await openConversation(restore.id, false);
             setMode(workspace);
@@ -283,6 +292,16 @@ function App() {
 
   const activePackage = packageReview?.package.revision === draftRevision ? packageReview : undefined;
   const needsLatest = packageChanged || Boolean(activePackage && activePackage.current_revision !== draftRevision);
+
+  const campaignHref = sampleMode && !mode.liveInference ? "/campaign#results" : "/campaign";
+  const resultsRequested = route === "/campaign#results" && campaignHref === route;
+  const packageLoaded = Boolean(activePackage || packageError);
+  useEffect(() => {
+    if (!resultsRequested || !packageLoaded) return;
+    const target = document.getElementById("performance-heading") ?? document.getElementById("draft-heading");
+    target?.focus();
+    target?.scrollIntoView({block: "start"});
+  }, [resultsRequested, packageLoaded]);
 
   async function loadLatest() {
     if (packageAction || busy) return;
@@ -534,14 +553,20 @@ function App() {
   const remoteModel = !["simulated", "simulated-inspect", ""].includes(mainModel);
   const inheritedModel = remoteModel
     ? {mode: "openrouter" as const, model: mainModel, budget: account.selection?.max_run_cost_usd} : {mode: "offline" as const};
-  const capabilityScope = JSON.stringify([mode?.previewScope, mode?.workspace?.actor, mode?.workspace?.client_id,
+  const capabilityScope = JSON.stringify([mode?.commandStore, mode?.previewScope, mode?.workspace?.actor, mode?.workspace?.client_id,
     mode?.workspace?.brand_id, mode?.workspace?.id, draft?.campaign_id]);
   const providerAvailable = Boolean(mode?.openrouterAvailable);
   const composer = mode?.agentPlanner && draft && <AgentComposer preview={Boolean(mode.previewScope)} capabilityScope={capabilityScope} options={mode.agentPlanner} model={mainModel}
     providerSelection={account.selection} providerConnected={openrouter.canUse(account.selection ?? undefined)} providerAvailable={providerAvailable}
     catalogId={placementCatalog} onCatalogId={id => {setPlacementCatalog(id); sessionStorage.setItem("campaign-planner:catalog", id);}}
-    offlineExample={page === "/" && !mode.live && !mode.liveInference && !remoteModel ? mode.demoRequest : undefined}
-    followup={Boolean(conversation?.messages.length)} text={messageText} onText={setMessageText}
+    starters={page === "/" && !mode.live ? {
+      brief: mode.intakeAvailable ? event => follow(event, "/brief") : undefined,
+      results: campaignHref === "/campaign#results" ? event => follow(event, campaignHref) : undefined,
+      offline: !mode.liveInference && !remoteModel,
+      example: mode.demoRequest,
+    } : undefined}
+    placementPrompt={message.placementPrompt}
+    followup={Boolean(conversation?.messages.length)} text={message.text} onText={setMessageText}
     draftPermission={draftPermission} onDraftPermission={setDraftPermission}
     onModel={chooseModel} onSubmit={startPlacement} busy={busy || !!packageAction || reviewBlocked} request={request}
     onCatalogs={catalogs => setMode(current => current?.agentPlanner
@@ -567,16 +592,16 @@ function App() {
   const loading = phase === "history" ? "Opening conversation…" : phase === "refresh" ? "Updating conversation…" : undefined;
   const home = page === "/";
 
-  function navigate(destination: Page, findingId?: string) {
+  function navigate(destination: Destination, findingId?: string) {
     const target = destination + (findingId ? `?finding_id=${encodeURIComponent(findingId)}` : "");
-    if (target !== location.pathname + location.search) {
+    if (target !== location.pathname + location.search + location.hash) {
       history.pushState(null, "", target);
       setLearningFinding(findingId ?? "");
       setPage(destination);
     }
   }
 
-  function follow(event: MouseEvent<HTMLAnchorElement>, destination: Page, findingId?: string) {
+  function follow(event: MouseEvent<HTMLAnchorElement>, destination: Destination, findingId?: string) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     navigate(destination, findingId);
@@ -631,7 +656,7 @@ function App() {
         <div className="rail-footer">
           <div className="rail-environment"><span className="rail-label">{mode?.previewScope ? "Protected preview" : mode?.workspace ? "Staff access fixture" : mode?.live ? "Live catalog" : "Local workspace"}</span>
             <p>{mode?.googleAdsReporting ? "Google Ads reporting enabled. Check each report's coverage."
-              : mode?.live ? "Check source labels when reviewing evidence." : mode?.previewScope ? "Activity stays in this invite." : "Authored delivery fixtures. Local viewer activity."}</p>
+              : mode?.live ? "Check source labels when reviewing evidence." : mode?.previewScope ? "Activity stays in this invite." : "Sample ad delivery and local viewer activity."}</p>
           </div>
           {mode && <WorkspaceAccount name={mode.previewScope ? "Demo reviewer" : mode.workspace?.actor ?? "Local operator"}
             initials={mode.previewScope ? "DP" : mode.workspace ? "SF" : "LO"}
@@ -648,11 +673,13 @@ function App() {
           <span>Workspace <span className="crumb-separator" aria-hidden="true">›</span> {page === "/brief" ? "Campaign brief" : page === "/learning" ? "Learning" : page === "/knowledge" ? "Knowledge base" : home ? "New request" : "Campaign"}</span>
           {mode && <span className="mode">{mode.previewScope ? "Protected demo" : mode.workspace ? "Offline access fixture" : mode.live ? "Live catalog" : mode.googleAdsReporting ? "Local workspace" : "Local demo"}</span>}
         </div>
-        {page === "/brief" ? (mode?.intakeAvailable ? <CampaignIntakeChat key={mode.commandStore} sourceStore={mode.commandStore} request={request} /> : <p>{mode ? "Working-brief intake is unavailable in this mode." : "Loading the working-brief conversation…"}</p>) : page === "/learning" ? (mode?.learningAvailable ? <CampaignLearning key={`${mode.commandStore}:${learningFinding}`} store={mode.commandStore} disabled={busy || !!packageAction || storeMismatch} request={request} onBlocked={reviewGuard} onRefresh={loadLatest} initialFinding={learningFinding || undefined} /> : <div className="knowledge-page"><h1 id="page-heading" tabIndex={-1}>Learning</h1><p>{mode ? "Learning is unavailable in this mode." : "Loading the workspace…"}</p></div>) : page === "/knowledge" ? (mode && mode.knowledgeAvailable ? <KnowledgeBase key={mode.commandStore} store={mode.commandStore} disabled={busy || !!packageAction || storeMismatch} request={request} onBlocked={reviewGuard} /> : <div className="knowledge-page"><h1 id="page-heading" tabIndex={-1}>Knowledge base</h1><p>{mode ? "Knowledge is unavailable in this mode." : "Loading the workspace…"}</p></div>) : home ? (
+        {page === "/brief" ? (mode?.intakeAvailable ? <CampaignIntakeChat key={mode.commandStore} sourceStore={mode.commandStore} request={request} /> : <p>{mode ? "Working-brief intake is unavailable in this mode." : "Loading the working-brief conversation…"}</p>) : page === "/learning" ? (mode?.learningAvailable ? <CampaignLearning key={`${mode.commandStore}:${learningFinding}`} store={mode.commandStore} disabled={busy || !!packageAction || storeMismatch} request={request} onBlocked={reviewGuard} onRefresh={loadLatest} initialFinding={learningFinding || undefined}
+          campaignHref={campaignHref}
+          onCampaign={event => follow(event, campaignHref)} /> : <div className="knowledge-page"><h1 id="page-heading" tabIndex={-1}>Learning</h1><p>{mode ? "Learning is unavailable in this mode." : "Loading the workspace…"}</p></div>) : page === "/knowledge" ? (mode && mode.knowledgeAvailable ? <KnowledgeBase key={mode.commandStore} store={mode.commandStore} disabled={busy || !!packageAction || storeMismatch} request={request} onBlocked={reviewGuard} /> : <div className="knowledge-page"><h1 id="page-heading" tabIndex={-1}>Knowledge base</h1><p>{mode ? "Knowledge is unavailable in this mode." : "Loading the workspace…"}</p></div>) : home ? (
           <div className="home">
             <section className="intake" aria-labelledby="page-heading">
-              <h1 id="page-heading" tabIndex={-1}>What would you like to prepare?</h1>
-              <p className="intake-intro">Ask about your campaign or allow the agent to prepare a draft for review.</p>
+              <h1 id="page-heading" tabIndex={-1}>What would you like to do?</h1>
+              <p className="intake-intro">Ask about your campaign. You decide what the agent can change.</p>
               {composer}
               {error && mode && <p className="error" role="alert">{error}</p>}
               {mode?.live && <p className="intake-message">Open the <a href="/placements">placement workspace</a> to work with your catalog.</p>}
@@ -683,6 +710,8 @@ function App() {
                 <section aria-labelledby="draft-heading" className="draft">
                   <span className="label">02 / Review</span>
                   <h2 id="draft-heading" tabIndex={-1}>Campaign draft</h2>
+                  {resultsRequested && activePackage && !activePackage.approval && !needsLatest &&
+                    <p className="results-guide">To review results, check the campaign package below and approve it when ready. Results separate sample ad delivery from local viewer activity.</p>}
                   {draft && <p className="revision">Revision {draft.revision} · {draft.placements.length} placements</p>}
                   {draft && activePackage && !needsLatest && <BriefLearning<Draft>
                     key={`brief:${activePackage.fingerprint}:${deliveryRefresh}:${reviewRefresh}`}

@@ -153,7 +153,7 @@ export function PerformanceReview({campaignId, revision, fingerprint, groups, re
   return (
     <section className="performance" aria-labelledby="performance-heading">
       <span className="label">03 / Learn</span>
-      <h2 id="performance-heading">Performance review</h2>
+      <h2 id="performance-heading" tabIndex={-1}>Performance review</h2>
       <p className="revision">Review sample delivery alongside observed local viewer activity for revision {revision}.</p>
       <div className="performance-controls">
         <label>Sample delivery scenario

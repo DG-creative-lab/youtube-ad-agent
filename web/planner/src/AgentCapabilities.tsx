@@ -9,8 +9,7 @@ type Capability = {
 };
 type Catalogue = {schema_version: number; capabilities: Capability[]};
 type Props = {
-  scope: string;
-  request: <T>(path: string, body?: Record<string, unknown>) => Promise<T>;
+  access: ReturnType<typeof useAgentCapabilities>;
   onExample: (text: string) => void;
   disabled: boolean;
 };
@@ -33,7 +32,7 @@ const labels: Record<string, string> = {
 };
 const label = (value: string) => labels[value] ?? value.replaceAll("_", " ");
 // Examples are composer wording, never dispatch definitions or authority.
-const examples: Record<string, string> = {
+export const examples: Record<string, string> = {
   read_campaign: "What have we saved in this campaign?",
   propose_knowledge: "Remember use clear, concise sentences.",
   classify_catalog: "Find placements for the saved campaign.",
@@ -48,11 +47,12 @@ const examples: Record<string, string> = {
   recommend_delivery_next_test: "Recommend the next test from the saved delivery report.",
 };
 
-export function AgentCapabilities({scope, request, onExample, disabled}: Props) {
+export function useAgentCapabilities(scope: string, request: <T>(path: string) => Promise<T>, enabled: boolean) {
   const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState<{scope: string; generation: number; catalogue: Catalogue}>();
   const [error, setError] = useState("");
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
     setResult(undefined);
     setError("");
@@ -63,13 +63,28 @@ export function AgentCapabilities({scope, request, onExample, disabled}: Props) 
       if (active) setError("Could not load current capabilities. Refresh to try again.");
     });
     return () => {active = false;};
-  }, [scope, refresh, request]);
+  }, [scope, refresh, request, enabled]);
   const catalogue = result?.scope === scope && result.generation === refresh ? result.catalogue : undefined;
+  const find = (id: string) => catalogue?.capabilities.find(item => item.id === id);
+  function available(id: string) {
+    const item = find(id);
+    return item?.state === "available" || item?.state === "offline_only";
+  }
+  const save = find("save_placement_draft");
+  const canRequestPlacements = available("classify_catalog") && save?.required_draft_permission === "placements"
+    && save.state === "blocked" && save.reason_codes.includes("request_draft_permission_required")
+    && save.reason_codes.every(reason => reason === "request_draft_permission_required" || reason === "offline_implementation");
+  return {catalogue, error, canRequestPlacements, canReview: available("review_performance"),
+    reload: () => {setError(""); setRefresh(value => value + 1);}};
+}
+
+export function AgentCapabilities({access, onExample, disabled}: Props) {
+  const {catalogue, error, reload} = access;
   return <div className="capability-catalogue">
     <div className="capability-heading"><h3>What the agent can help with</h3>
-      <button type="button" className="quiet" onClick={() => {setResult(undefined); setError(""); setRefresh(value => value + 1);}}>Refresh capabilities</button>
+      <button type="button" className="quiet" onClick={reload}>Refresh capabilities</button>
     </div>
-    <p>Current access and configuration only. Requirements are checked again when an action runs. Examples fill your message; sending it and choosing allowed Changes are separate steps.</p>
+    <p>Current access and configuration only. Requirements are checked again when an action runs. Examples fill an empty message. Choose allowed changes and send when ready.</p>
     <p>Approval, export and launch remain separate workspace actions.</p>
     {!catalogue && !error && <p role="status">Loading current capabilities…</p>}
     {error && <p role="alert" className="error">{error}</p>}

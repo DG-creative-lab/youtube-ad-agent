@@ -52,6 +52,7 @@ export function LearningLinks({store,refresh,request,follow}:{store:string;refre
   const [failed,setFailed]=useState(false);
   const [retry,setRetry]=useState(0);
   useEffect(()=>{let active=true;setData(undefined);setFailed(false);request<Listing>(path).then(v=>{if(active)setData(v);}).catch(()=>{if(active)setFailed(true);});return()=>{active=false;};},[store,refresh,request,retry]);
+  if (data && !data.findings.length && !data.experiments.length && !data.truncated) return null;
   return <details className="chat-evidence"><summary>Current campaign Learning</summary>
     <p>Saved campaign findings, separate from the context supplied to earlier messages.</p>
     {failed ? <p>Learning could not be loaded. <button onClick={()=>setRetry(v=>v+1)}>Retry Learning links</button></p> : !data ? <p>Loading findings…</p> : data.findings.length ? <ul>{data.findings.map(f=><li key={f.finding.id}><a href={`/learning?finding_id=${f.finding.id}`} onClick={e=>follow(e,f.finding.id)}>{f.finding.context_title} · {labels[f.status]}</a></li>)}</ul> : <p>No saved findings for this campaign.</p>}
@@ -59,7 +60,8 @@ export function LearningLinks({store,refresh,request,follow}:{store:string;refre
   </details>;
 }
 
-export function CampaignLearning({store,disabled,request,onBlocked,onRefresh,initialFinding}:{store:string;disabled:boolean;request:<T>(path:string,body?:Record<string,unknown>)=>Promise<T>;onBlocked:(value:boolean)=>void;onRefresh:()=>Promise<unknown>;initialFinding?:string}) {
+export function CampaignLearning({store,disabled,request,onBlocked,onRefresh,initialFinding,campaignHref,onCampaign}:{
+  campaignHref:string;onCampaign:(event:MouseEvent<HTMLAnchorElement>)=>void;store:string;disabled:boolean;request:<T>(path:string,body?:Record<string,unknown>)=>Promise<T>;onBlocked:(value:boolean)=>void;onRefresh:()=>Promise<unknown>;initialFinding?:string}) {
   const id=useId();
   const [listing,setListing]=useState<Listing>();
   const [selected,setSelected]=useState(initialFinding ?? '');
@@ -120,19 +122,21 @@ export function CampaignLearning({store,disabled,request,onBlocked,onRefresh,ini
     {pending && <section className="command-recovery" aria-label="Learning request recovery"><p>{pending.store!==store?'This request belongs to another store or workspace. Recovery is blocked.':'An original Learning request is retained. Recover its result before making another decision.'}</p>
       <button disabled={busy||disabled||pending.store!==store} onClick={()=>void send(pending)}>Recover original Learning request</button>
       <button disabled={busy} onClick={()=>{sessionStorage.removeItem(pendingKey);setPending(null);setListing(undefined);void load();}}>Discard retained Learning request</button></section>}
-    {!listing ? <p>Learning is unavailable. <button disabled={busy} onClick={()=>void load()}>Retry Learning</button></p> : <>
+    {!listing && !error && !notice && <p role="status">Loading findings…</p>}
+    {!listing && error && <p>Learning is unavailable. <button disabled={busy} onClick={()=>void load()}>Retry Learning</button></p>}
+    {listing && <>
       <p className="revision">Campaign {listing.campaign_id} · {listing.target?`Current target revision ${listing.target.revision}`:'No campaign draft yet'}</p>
       {listing.truncated && <p>Showing the 100 most recent findings and experiments. Exact finding links remain available.</p>}
       <div className="knowledge-layout"><section aria-labelledby={`${id}-findings`}><h2 id={`${id}-findings`}>Saved findings</h2>
-        {!listing.findings.length && <p>No saved findings. Review campaign results and explicitly save supported findings before reuse.</p>}
+        {!listing.findings.length && <p>No saved findings. After an instruction test, review the evidence in Campaign. Choose “Save reuse finding” when the results support a change.</p>}
         <ul className="knowledge-list">{listing.findings.map(f=><li key={f.finding.id}><button disabled={busy||Boolean(pending)||invalid} aria-pressed={selected===f.finding.id} onClick={()=>{
           if(reason && !window.confirm('Discard the unsaved Learning reason?'))return;
           epoch.current++;setSelected(f.finding.id);setReason('');setNotice('');setError('');
           history.replaceState(null,'',`/learning?finding_id=${f.finding.id}`);
         }}>{f.finding.context_title}</button><small>{labels[f.status]}</small></li>)}</ul>
         <button disabled={locked||Boolean(reason)} onClick={()=>void load()}>Refresh Learning</button>
-        <p><a href="/campaign">Open campaign results</a></p>
-      </section><section aria-labelledby={`${id}-detail`}><h2 id={`${id}-detail`}>{finding?'Inspect finding':'Choose a finding'}</h2>
+        <p><a href={campaignHref} onClick={onCampaign}>{campaignHref.endsWith("#results") ? "Open campaign results" : "Open campaign"}</a></p>
+      </section>{listing.findings.length > 0 && <section aria-labelledby={`${id}-detail`}><h2 id={`${id}-detail`}>{finding?'Inspect finding':'Choose a finding'}</h2>
         {finding && <><p><strong>{labels[finding.status]}</strong> · {finding.explanation}</p>
           <dl className="setup-details"><div><dt>Tested baseline</dt><dd>{finding.finding.before}</dd></div><div><dt>Proposed wording</dt><dd>{finding.finding.after}</dd></div></dl>
           <EvidenceView value={finding.evidence}/>
@@ -153,11 +157,10 @@ export function CampaignLearning({store,disabled,request,onBlocked,onRefresh,ini
             {!finding.history.length && <p>No buyer decisions recorded.</p>}
             <ol>{finding.history.map(v=><li key={v.id}>{v.action} · target revision {v.target.revision} · source revision {v.source.revision}<p>{v.reason||'No reason supplied.'}</p><p className="revision">{v.actor_id} · {new Date(v.decided_at).toLocaleString()} · source snapshot {v.source.snapshot_id}</p></li>)}</ol></details>
         </>}
-      </section></div>
-      <section aria-labelledby={`${id}-experiments`}><h2 id={`${id}-experiments`}>Evidence awaiting a saved finding</h2>
-        {!listing.experiments.length && <p>No other experiment evidence is available in this campaign.</p>}
+      </section>}</div>
+      {listing.experiments.length > 0 && <section aria-labelledby={`${id}-experiments`}><h2 id={`${id}-experiments`}>Evidence awaiting a saved finding</h2>
         {listing.experiments.map(e=><details key={e.test_id}><summary>{e.creative_version} · revision {e.source_revision} · {e.decision?.action.replaceAll('_',' ')??'No saved snapshot'}</summary><EvidenceView value={e}/><p>Use campaign results to review and save a current supported finding. Learning does not collect evidence or save findings when opened.</p></details>)}
-      </section>
+      </section>}
     </>}
   </div>;
 }
