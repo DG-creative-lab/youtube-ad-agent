@@ -83,6 +83,8 @@ function review(run: Run | null): RunResult | null {
   return run && run.status !== "running" ? run.result ?? run.steps.at(-1)?.result as RunResult : null;
 }
 
+const compactNavigation = window.matchMedia("(max-width: 760px)");
+
 function App() {
   const account = useSyncExternalStore(openrouter.subscribe, openrouter.snapshot);
   const viewEpoch = useRef(0);
@@ -91,7 +93,13 @@ function App() {
   const [learningFinding, setLearningFinding] = useState(() => new URLSearchParams(location.search).get("finding_id") ?? "");
   const pageLocationRef = useRef(location.pathname + location.search);
   pageLocationRef.current = location.pathname + location.search;
-  const [navCollapsed, setNavCollapsed] = useState(false);
+  const [navCollapsed, setNavCollapsed] = useState(compactNavigation.matches);
+  const navToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const resize = () => setNavCollapsed(compactNavigation.matches);
+    compactNavigation.addEventListener("change", resize);
+    return () => compactNavigation.removeEventListener("change", resize);
+  }, []);
   const [reviewBlocked, setReviewBlocked] = useState(false);
   const reviewBlockedRef = useRef(false);
   const [storeMismatch, setStoreMismatch] = useState(false);
@@ -107,7 +115,8 @@ function App() {
   const [run, setRun] = useState<Run | null>(null);
   const [runFailure, setRunFailure] = useState<{code: string; message: string} | null>(null);
   const [pendingId, setPendingId] = useState(() => sessionStorage.getItem(runKey));
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<"history" | "starting" | "running" | "refresh" | null>(null);
+  const busy = phase !== null;
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
   const [packageReview, setPackageReview] = useState<PackageReview>();
@@ -143,6 +152,7 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (compactNavigation.matches) setNavCollapsed(true);
     document.title = `${page === "/brief" ? "Campaign brief" : page === "/learning" ? "Learning" : page === "/knowledge" ? "Knowledge base" : page === "/" ? "New request" : "Campaign workspace"} · DG Creative Lab`;
     document.getElementById("page-heading")?.focus();
   }, [page]);
@@ -306,7 +316,7 @@ function App() {
     const providerEpoch = openrouter.snapshot().epoch;
     const guard = () => {openrouter.assertCurrent(providerEpoch); if (epoch !== viewEpoch.current) throw new RequestError("The conversation changed. Open its saved history to continue.", 409, "client_context_changed");};
     const id = !source && pendingId ? pendingId : crypto.randomUUID().replaceAll("-", "");
-    setBusy(true); setError(""); setRunFailure(null); setStale(false);
+    setPhase("starting"); setError(""); setRunFailure(null); setStale(false);
     const originalSettings = run?.planner?.settings ?? run?.inference?.settings;
     const attempt: RunAttempt = {kind: originalSettings?.mode === "openrouter" ? "provider" : originalSettings ? "offline" : "unknown",
       phase: "read", acknowledged: run?.run_id === id};
@@ -376,6 +386,7 @@ function App() {
       setPendingId(current.run_id); sessionStorage.setItem(runKey, current.run_id);
       if (current.planner) chatId = current.planner.session_id;
       setRun(current);
+      setPhase("running");
       for (let step = 0; current.status === "running" && step < 12; step++) {
         const settings = current.planner?.settings ?? current.inference?.settings;
         try {
@@ -388,10 +399,12 @@ function App() {
         }
         guard(); setRun(current);
       }
+      setPhase("refresh");
       if (review(current)) {const latest = await request<Draft>("/api/campaign"); guard(); setDraft(latest);}
       setRun(current); return true;
     } catch (failure) {
       if (epoch !== viewEpoch.current || failure instanceof RequestError && failure.code === "client_context_changed") return false;
+      setPhase("refresh");
       // A definitive denied offline start has no saved run to resume. Saved/provider/uncertain operations keep their original identity.
       if (forgetFailedOfflineRun(failure, attempt)) {
         sessionStorage.removeItem(pendingStartKey); sessionStorage.removeItem(runKey);
@@ -414,8 +427,8 @@ function App() {
     } finally {
       if (epoch === viewEpoch.current) {
         if (chatId) {try {await refreshConversation(chatId, epoch);} catch { /* The original operation remains available through explicit history reads. */ }}
-        setBusy(false);
-      } else setBusy(false);
+      }
+      setPhase(null);
     }
   }
 
@@ -454,7 +467,7 @@ function App() {
   async function openConversation(id: string, navigateToWorkspace = true) {
     if (busy || packageAction) return;
     const epoch = ++viewEpoch.current;
-    setBusy(true);
+    setPhase("history");
     setError("");
     try {
       const [chat, currentDraft] = await Promise.all([
@@ -494,7 +507,7 @@ function App() {
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not open the conversation.");
     } finally {
-      setBusy(false);
+      setPhase(null);
     }
   }
 
@@ -527,6 +540,7 @@ function App() {
   const composer = mode?.agentPlanner && draft && <AgentComposer preview={Boolean(mode.previewScope)} capabilityScope={capabilityScope} options={mode.agentPlanner} model={mainModel}
     providerSelection={account.selection} providerConnected={openrouter.canUse(account.selection ?? undefined)} providerAvailable={providerAvailable}
     catalogId={placementCatalog} onCatalogId={id => {setPlacementCatalog(id); sessionStorage.setItem("campaign-planner:catalog", id);}}
+    offlineExample={page === "/" && !mode.live && !mode.liveInference && !remoteModel ? mode.demoRequest : undefined}
     followup={Boolean(conversation?.messages.length)} text={messageText} onText={setMessageText}
     draftPermission={draftPermission} onDraftPermission={setDraftPermission}
     onModel={chooseModel} onSubmit={startPlacement} busy={busy || !!packageAction || reviewBlocked} request={request}
@@ -545,13 +559,13 @@ function App() {
     : result ? (reviewingTest ? "Test assessment saved"
       : result.revision === draftRevision && !needsLatest ? (draftApproved === undefined ? "Draft saved" : draftApproved ? "Draft approved" : "Draft ready for review")
       : `Prepared revision ${result.revision}`)
-    : busy || run?.status === "running" ? "Preparing the campaign"
+    : run?.status === "running" ? "Preparation paused"
     : pendingId && !stale ? "Preparation can be resumed" : "Waiting for a request");
   const evidenceMessage = conversation?.messages.find(message =>
     message.run_id === run?.run_id && (message.review || message.experiment_review));
-  const action = busy ? "Preparing draft…" : !stale && pendingId && !result ? "Resume preparation" : "Prepare draft";
+  const activeRun = phase === "running" && run?.status === "running" ? run : undefined;
+  const loading = phase === "history" ? "Opening conversation…" : phase === "refresh" ? "Updating conversation…" : undefined;
   const home = page === "/";
-  const exampleAction = "Use the offline example";
 
   function navigate(destination: Page, findingId?: string) {
     const target = destination + (findingId ? `?finding_id=${encodeURIComponent(findingId)}` : "");
@@ -568,21 +582,29 @@ function App() {
     navigate(destination, findingId);
   }
 
-  function openExample() {
-    if (!mode || busy || reviewBlockedRef.current) return;
-    setMessageText(mode.demoRequest); setDraftPermission("none");
-    document.querySelector<HTMLTextAreaElement>(".agent-composer textarea")?.focus();
-  }
-
   return (
     <div className={`app${page === "/brief" ? " intake-app" : ""}${navCollapsed ? " nav-collapsed" : ""}`}>
       <a className="skip-link" href="#workspace-main">Skip to workspace</a>
-      <aside className="rail">
-        <a className="brand-identity" href="/" onClick={event => follow(event, "/")} aria-label="DG Creative Lab by Dessi Georgieva">
-          <img src="/brand/mark.svg" alt="" width="44" height="44" />
-          <span className="brand-name">DG Creative Lab<small>By Dessi Georgieva</small></span>
-        </a>
-        <button type="button" className="navigation-toggle" aria-expanded={!navCollapsed} aria-controls="workspace-navigation" onClick={() => setNavCollapsed(value => !value)}>{navCollapsed ? "Show navigation" : "Hide navigation"}</button>
+      <aside className="rail" onKeyDown={event => {
+        if (event.key === "Escape" && !navCollapsed && !event.currentTarget.querySelector(":popover-open, dialog[open]")) {
+          setNavCollapsed(true);
+          navToggle.current?.focus();
+        }
+      }}>
+        <div className="rail-heading">
+          <a className="brand-identity" href="/" onClick={event => follow(event, "/")} aria-label="DG Creative Lab by Dessi Georgieva">
+            <img src="/brand/mark.svg" alt="" width="44" height="44" />
+            <span className="brand-name">DG Creative Lab<small>By Dessi Georgieva</small></span>
+          </a>
+          <button type="button" ref={navToggle} className="navigation-toggle" aria-expanded={!navCollapsed}
+            aria-label={navCollapsed ? "Show navigation" : "Hide navigation"} aria-controls="workspace-navigation"
+            onClick={() => setNavCollapsed(value => !value)}>
+            <svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" />
+              <path d={navCollapsed ? "m14 9 3 3-3 3" : "m17 9-3 3 3 3"} />
+            </svg>
+          </button>
+        </div>
         <div id="workspace-navigation" hidden={navCollapsed} className="navigation-content">
         <nav aria-label="Workspace">
           <span className="rail-label">Workspace</span>
@@ -592,11 +614,11 @@ function App() {
             if (!busy && !packageAction) {newConversation(); navigate("/");}
           }}
              aria-current={home ? "page" : undefined}><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> New request</a>
-          {mode?.intakeAvailable && <a href="/brief" onClick={event => follow(event, "/brief")} aria-current={page === "/brief" ? "page" : undefined}>Campaign briefs</a>}
+          {mode?.intakeAvailable && <a href="/brief" onClick={event => follow(event, "/brief")} aria-current={page === "/brief" ? "page" : undefined}><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h4" /></svg>Campaign briefs</a>}
           <a href="/campaign" onClick={event => follow(event, "/campaign")}
              aria-current={page === "/campaign" ? "page" : undefined}><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-4 9 4-9 4ZM3 12l9 4 9-4M3 17l9 4 9-4" /></svg>Campaign</a>
-          {mode?.learningAvailable && <a href="/learning" onClick={event => follow(event, "/learning")} aria-current={page === "/learning" ? "page" : undefined}>Learning</a>}
-          {mode?.knowledgeAvailable && <a href="/knowledge" onClick={event => follow(event, "/knowledge")} aria-current={page === "/knowledge" ? "page" : undefined}>Knowledge base</a>}
+          {mode?.learningAvailable && <a href="/learning" onClick={event => follow(event, "/learning")} aria-current={page === "/learning" ? "page" : undefined}><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M8 15l4-5 3 2 5-7" /></svg>Learning</a>}
+          {mode?.knowledgeAvailable && <a href="/knowledge" onClick={event => follow(event, "/knowledge")} aria-current={page === "/knowledge" ? "page" : undefined}><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 3 5v14q4-2 9 1 5-3 9-1V5q-4-2-9 1v14" /></svg>Knowledge base</a>}
           {!mode?.workspace && !mode?.liveInference && <a href="/placements"><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1" /><path d="m10 9 5 3-5 3Z" /></svg>Placements <span aria-hidden="true">↗</span></a>}
         </nav>
         {conversations.length > 0 && <label className="saved-conversations">Saved conversations
@@ -630,17 +652,9 @@ function App() {
           <div className="home">
             <section className="intake" aria-labelledby="page-heading">
               <h1 id="page-heading" tabIndex={-1}>What would you like to prepare?</h1>
-              <p className="intake-intro">Describe the campaign task. Your agent chooses tools and prepares a draft for review.</p>
+              <p className="intake-intro">Ask about your campaign or allow the agent to prepare a draft for review.</p>
               {composer}
               {error && mode && <p className="error" role="alert">{error}</p>}
-              {mode && !mode.live && !mode.liveInference && (
-                <>
-                  <button className="example-action" onClick={openExample}>
-                    {exampleAction} <span aria-hidden="true">↗</span>
-                  </button>
-                  <p className="sample-note">Fictional placements · Recorded model decisions</p>
-                </>
-              )}
               {mode?.live && <p className="intake-message">Open the <a href="/placements">placement workspace</a> to work with your catalog.</p>}
               {!mode && !error && <p className="intake-message" role="status">Loading the workspace…</p>}
               {error && !mode && <p className="intake-message error" role="alert">{error}</p>}
@@ -657,13 +671,13 @@ function App() {
                 <section className="request" aria-labelledby="request-heading">
                   <span className="label">01 / Prepare</span>
                   <h2 id="request-heading">Conversation</h2>
-                  <CampaignChat conversation={conversation} busy={busy} draftRevision={needsLatest ? undefined : draftRevision} />
+                  <CampaignChat conversation={conversation} busy={busy} activeRun={activeRun} loading={loading} draftRevision={needsLatest ? undefined : draftRevision} />
                   {mode?.learningAvailable && <LearningLinks store={mode.commandStore} refresh={`${conversation?.messages.length}:${draft?.revision}:${reviewRefresh}`} request={request} follow={(event,id) => follow(event,"/learning",id)} />}
                   {composer}
-                  {mode && !mode.live && !mode.liveInference && pendingId && !result && <button onClick={() => void prepare()} disabled={busy || !!packageAction || reviewBlocked}>{action}</button>}
-                  {waiting && <p role="status" className="revision">Waiting for more evidence. {result?.message}</p>}
-                  {Boolean(run?.steps.length) && <a className="compact-activity" href="#activity-heading">View agent activity</a>}
-                  {!mode && !error && <p role="status">Loading the workspace…</p>}
+                  {mode && !mode.live && !mode.liveInference && pendingId && !result && !busy && <button onClick={() => void prepare()} disabled={!!packageAction || reviewBlocked}>{stale ? "Prepare draft" : "Resume preparation"}</button>}
+                  {!busy && waiting && <p role="status" className="revision">Waiting for more evidence. {result?.message}</p>}
+                  {!busy && Boolean(run?.steps.length) && <a className="compact-activity" href="#activity-heading">View agent activity</a>}
+                  {!busy && !mode && !error && <p role="status">Loading the workspace…</p>}
                   {error && <p className="error" role="alert">{error}</p>}
                 </section>
                 <section aria-labelledby="draft-heading" className="draft">
@@ -805,7 +819,7 @@ function App() {
                     }} />
                 )}
               </div>
-              <AgentActivity run={run} result={result} status={runStatus} draftRevision={needsLatest ? undefined : draftRevision} draftApproved={draftApproved}
+              <AgentActivity run={busy ? activeRun ?? null : run} result={busy ? null : result} status={busy ? "" : runStatus} draftRevision={needsLatest ? undefined : draftRevision} draftApproved={draftApproved}
                 evidenceMessageId={evidenceMessage?.id}
                 deliveryRevision={mode && activePackage?.approval && !needsLatest && !busy ? draftRevision : undefined} />
             </div>
