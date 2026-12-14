@@ -12,7 +12,12 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
 #page-heading:focus { outline: none; }
 .app { min-height: 100dvh; display: grid; grid-template-columns: 244px minmax(0, 1fr); }
 .app > main { min-width: 0; }
-.rail { position: sticky; top: 0; height: 100dvh; overflow-y: auto; background: var(--black); color: var(--on-dark); padding: 28px 20px 18px; display: flex; flex-direction: column; gap: 38px; }
+.rail { position: sticky; top: 0; height: 100dvh; overflow-y: auto; background: var(--black); color: var(--on-dark); padding: 28px 20px 18px; display: flex; flex-direction: column; gap: 26px; }
+.rail-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.rail .brand-identity { gap: 9px; min-width: 0; }
+.rail .brand-identity img { width: 34px; height: 34px; }
+.rail .brand-name { font-size: 15px; overflow-wrap: anywhere; }
+.rail .brand-name small { margin-top: 4px; }
 .rail :focus-visible { outline-color: var(--on-dark); }
 .rail nav { display: grid; gap: 6px; }
 .label, .rail-label { font-size: .68rem; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
@@ -117,19 +122,19 @@ details li + li { margin-top: 8px; }
 @media (max-width: 900px) {
   .app { grid-template-columns: 216px minmax(0, 1fr); }
   .rail { padding-inline: 16px; }
-  .rail .brand-name { font-size: 17px; }
+  .rail .brand-name { font-size: 14px; }
+  .rail-heading { margin-inline: -6px; }
   .columns { grid-template-columns: minmax(0, 1fr); gap: 15px; }
   .activity { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); }
   .compact-activity { display: inline-block; margin-block: 12px; }
 }
-@media (max-width: 590px) {
+@media (max-width: 760px) {
   .app { display: block; }
-  .rail { position: static; height: auto; overflow: visible; padding: 16px 20px; gap: 16px; }
-  .rail .brand-identity img { width: 34px; height: 34px; }
+  .rail { position: static; height: auto; overflow: visible; padding: 8px 20px; gap: 16px; }
   .rail .brand-name { font-size: 17px; }
-  .rail .brand-name small { margin-top: 4px; }
-  .rail nav { display: flex; flex-wrap: wrap; gap: 6px; }
-  .rail nav a { gap: 7px; padding-inline: 10px; }
+  .rail .navigation-content { gap: 18px; }
+  .rail nav { grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); }
+  .rail nav a { gap: 7px; padding-inline: 8px; overflow-wrap: anywhere; }
   .rail-label { display: none; }
   .operator-trigger { width: fit-content; }
   .operator-caret { margin-left: 12px; }
@@ -137,7 +142,7 @@ details li + li { margin-top: 8px; }
   .rail-environment { border-bottom: 0; padding-block: 10px 0; }
   .rail-environment p { margin: 0; }
   .topline { min-height: 48px; }
-  .home { min-height: 0; padding-block: clamp(54px, 13svh, 108px) 48px; }
+  .home { min-height: 0; padding-block: clamp(32px, 7svh, 64px) 36px; }
   .workspace { padding-top: 24px; }
   .placements li { grid-template-columns: 1fr; gap: 2px; }
 }
@@ -182,7 +187,7 @@ details li + li { margin-top: 8px; }
 @keyframes composer-reveal { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .composer-input { transition: none; } .model-menu, .composer-panel { animation: none; } }
 .saved-conversations { display: grid; gap: 10px; font-size: .75rem; color: #b2afa7; min-width: 0; }
-.saved-conversations select { width: 100%; min-height: 44px; padding: 8px; color: var(--on-dark); background: var(--ink); border: 1px solid #77746f; font: inherit; }
+.saved-conversations select { width: 100%; min-height: 44px; padding: 8px; color: var(--on-dark); background: var(--dark-surface); color-scheme: dark; border: 1px solid #77746f; font: inherit; }
 .campaign-chat { margin-top: 22px; }
 .campaign-chat ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 20px; max-height: 460px; overflow-y: auto; overscroll-behavior: contain; }
 .campaign-chat ol:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
@@ -269,10 +274,13 @@ textarea:focus-visible, select:focus-visible, input:focus-visible { outline: 2px
 
 .navigation-content {display: flex; flex-direction: column; gap: 30px; flex: 1;}
 .navigation-content[hidden] {display: none;}
-.navigation-toggle {min-height: 44px; padding: 8px; border: 1px solid var(--dark-rule); border-radius: 6px; background: transparent; color: var(--on-dark); font: inherit; font-size: .75rem;}
-.app.nav-collapsed {grid-template-columns: 112px minmax(0,1fr);}
-.nav-collapsed .brand-name {display: none;}
-.nav-collapsed .navigation-toggle {overflow-wrap: anywhere;}
+.navigation-toggle { display: grid; place-items: center; flex: 0 0 44px; margin: 0; padding: 0; border: 1px solid var(--dark-rule); border-radius: 6px; background: transparent; color: var(--on-dark); }
+.navigation-toggle .nav-icon { width: 21px; height: 21px; }
+@media (width > 760px) {
+  .app.nav-collapsed { grid-template-columns: 84px minmax(0,1fr); }
+  .nav-collapsed .rail-heading { flex-direction: column; gap: 20px; }
+  .nav-collapsed .brand-name { display: none; }
+}
 .knowledge-page {padding: clamp(22px,3vw,44px); max-width: 1300px;}
 .knowledge-page .campaign {padding: 0 0 24px;}
 .knowledge-layout {display: grid; grid-template-columns: minmax(210px,.8fr) minmax(0,1.6fr); gap: clamp(24px,4vw,60px); margin-block-start: 24px;}
@@ -306,8 +314,6 @@ html[data-appearance="dark"] main button {background:var(--panel); color:var(--i
 .appearance-setting select {min-height:44px; padding:8px; background:var(--dark-surface); color:var(--on-dark); font:inherit; border:1px solid var(--muted-on-dark); border-radius:6px;}
 @media (max-width: 760px) {
   .knowledge-layout {grid-template-columns: minmax(0,1fr);}
-  .app.nav-collapsed {grid-template-columns: minmax(0,1fr);}
-  .rail .navigation-content {gap: 18px;}
   .knowledge-page .package-buttons {flex-wrap: wrap;}
 }
 
@@ -343,9 +349,9 @@ html[data-appearance="dark"] main button {background:var(--panel); color:var(--i
 .brief-composer textarea { width: 100%; min-height: 54px; max-height: 100px; resize: vertical; border: 1px solid var(--line); padding: 10px; }
 .brief-composer textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .brief-composer button { min-height: 44px; margin-top: 6px; }
-@media (max-width: 700px) {
+@media (max-width: 760px) {
   .intake-app { display: flex; flex-direction: column; }
-  .intake-app .rail { flex: none; height: auto; max-height: 22dvh; overflow: auto; padding: 8px 14px; gap: 8px; }
+  .intake-app .rail { flex: none; height: auto; max-height: 65dvh; overflow: auto; padding: 8px 14px; gap: 8px; }
   .intake-app main { flex: 1; padding: 10px 14px 0; }
   .intake-app .topline { display: none; }
   .intake-page { margin-inline: 0; width: 100%; }

@@ -1,3 +1,4 @@
+import {showNavigation} from './navigation';
 import {test,expect} from '@playwright/test';
 const headers={'X-Local-Operator':'authored-browser-operator'};
 async function state(request:any){return (await request.get('/__test/state',{headers})).json();}
@@ -18,6 +19,7 @@ test('add → review → use exact context; edits change later requests and pres
   expect((await state(request)).counts.agent_runs).toBe(0);
   await page.getByRole('button',{name:'Review and use version 1'}).click();
   await expect(page.getByText('Reviewed version is available to new requests.')).toBeVisible();
+  await showNavigation(page);
   await page.getByRole('link',{name:'Campaign',exact:true}).click();
   await page.getByRole('textbox',{name:'Campaign request',exact:true}).fill('Summarise this campaign.');
   await page.getByRole('button',{name:'Send request',exact:true}).click();
@@ -26,6 +28,7 @@ test('add → review → use exact context; edits change later requests and pres
   await expect(page.locator('.knowledge-context')).toContainText('version 2');
   await expect(page.locator('.knowledge-context')).toContainText('Use concise, factual sentences.');
   await expect(page.getByRole('button',{name:'Send follow-up',exact:true})).toBeVisible();
+  await showNavigation(page);
   await page.getByRole('link',{name:'Knowledge base',exact:true}).click();
   await page.getByRole('button',{name:'Product voice guide',exact:true}).click();
   await page.getByRole('button',{name:'Revise Knowledge',exact:true}).click();
@@ -34,6 +37,7 @@ test('add → review → use exact context; edits change later requests and pres
   await expect(page.getByRole('button',{name:'Review and use version 3'})).toBeVisible();
   await page.getByRole('button',{name:'Review and use version 3'}).click();
   await expect(page.getByText('Reviewed version is available to new requests.')).toBeVisible();
+  await showNavigation(page);
   await page.getByRole('link',{name:'Campaign',exact:true}).click();
   await page.getByRole('textbox',{name:'Your message',exact:true}).fill('Summarise this campaign again.');
   await page.getByRole('button',{name:'Send follow-up',exact:true}).click();
@@ -85,12 +89,14 @@ test('failed reads retry without resetting records or starting an agent',async({
   const current=await state(request);expect(current.counts.agent_runs).toBe(0);expect(current.counts.workspace_knowledge).toBe(1);
 });
 test('chat proposes a preference and human review makes the same record effective',async({page,request})=>{
+  await showNavigation(page);
   await page.getByRole('link',{name:'Campaign',exact:true}).click();
   await page.getByRole('button',{name:'Changes · Review only',exact:true}).click();
   await page.getByLabel('Allowed draft changes',{exact:true}).selectOption('knowledge');
   await page.getByRole('textbox',{name:'Campaign request',exact:true}).fill('Remember use plain language.');
   await page.getByRole('button',{name:'Send request',exact:true}).click();
   await expect(page.getByText('Knowledge proposal saved. Review its exact text in Knowledge base before using it.',{exact:true})).toBeVisible();
+  await showNavigation(page);
   await page.getByRole('link',{name:'Knowledge base',exact:true}).click();
   await page.getByRole('button',{name:'Remembered preference',exact:true}).click();
   await expect(page.locator('.knowledge-layout > section > .knowledge-text')).toHaveText('use plain language.');
@@ -107,18 +113,21 @@ test('keyboard editing, cancellation, retirement, appearance and collapsed navig
   await page.keyboard.press('Tab'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Tab');
   await page.keyboard.type('A product claim needs explicit review.');
   page.once('dialog',dialog=>dialog.dismiss());
+  await showNavigation(page);
   await page.getByRole('link',{name:'Campaign',exact:true}).click();
   await expect(title).toHaveValue('A long title '.repeat(9));
   await page.getByRole('button',{name:'Save proposal',exact:true}).focus(); await page.keyboard.press('Enter');
   await expect(page.getByRole('button',{name:'Review and use version 1'})).toBeEnabled();
   await page.getByRole('button',{name:'Review and use version 1'}).focus(); await page.keyboard.press('Space');
   await expect(page.getByText('Reviewed version is available to new requests.')).toBeVisible();
+  await showNavigation(page);
   await page.getByRole('button',{name:'Local operator account',exact:true}).click();
   await page.getByLabel('Appearance',{exact:true}).selectOption('dark');
   await expect(page.locator('html')).toHaveAttribute('data-appearance','dark');
   await page.keyboard.press('Escape');
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:`test-results/knowledge-dark-${info.project.name}.png`,fullPage:true});
+  await showNavigation(page);
   await page.getByRole('button',{name:'Local operator account',exact:true}).click();
   await page.getByLabel('Appearance',{exact:true}).selectOption('light');await page.keyboard.press('Escape');
   await expect(page.locator('html')).toHaveAttribute('data-appearance','light');
@@ -158,6 +167,7 @@ async function authoredProvider(page:any) {
   });
 }
 async function account(page:any) {
+  await showNavigation(page);
   await page.getByRole('button',{name:'Local operator account',exact:true}).click();
   await page.getByRole('button',{name:/^OpenRouter /}).click();
 }

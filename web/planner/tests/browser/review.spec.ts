@@ -1,3 +1,4 @@
+import {showNavigation} from './navigation';
 import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 const headers={'X-Local-Operator':'authored-browser-operator'};
@@ -92,6 +93,7 @@ test('revocation, deliberate reapproval and expiry expose current lifecycle',asy
 test('unsaved work survives cancelled navigation; examples never send or grant changes',async({page,request})=>{
   await page.getByLabel('Campaign title',{exact:true}).fill('An unsaved buyer title');
   page.once('dialog',dialog=>dialog.dismiss());
+  await showNavigation(page);
   await page.getByRole('link',{name:'New request',exact:true}).click();
   await expect(page.getByLabel('Campaign title',{exact:true})).toHaveValue('An unsaved buyer title');
   expect((await state(request)).draft.revision).toBe(2);
@@ -101,6 +103,7 @@ test('unsaved work survives cancelled navigation; examples never send or grant c
   page.once('dialog',dialog=>dialog.accept());
   await page.getByRole('button',{name:'Discard edits',exact:true}).click();
   await expect(page.getByText('Unsaved changes — approval, export and other campaign actions are blocked.')).toHaveCount(0);
+  await showNavigation(page);
   await page.getByRole('link',{name:'New request',exact:true}).click();
   await page.getByRole('button',{name:'Use the offline example'}).click();
   await expect(page.getByRole('button',{name:'Changes · Review only'})).toBeVisible();

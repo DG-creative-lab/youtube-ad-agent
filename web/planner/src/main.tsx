@@ -83,6 +83,8 @@ function review(run: Run | null): RunResult | null {
   return run && run.status !== "running" ? run.result ?? run.steps.at(-1)?.result as RunResult : null;
 }
 
+const compactNavigation = window.matchMedia("(max-width: 760px)");
+
 function App() {
   const account = useSyncExternalStore(openrouter.subscribe, openrouter.snapshot);
   const viewEpoch = useRef(0);
@@ -91,7 +93,13 @@ function App() {
   const [learningFinding, setLearningFinding] = useState(() => new URLSearchParams(location.search).get("finding_id") ?? "");
   const pageLocationRef = useRef(location.pathname + location.search);
   pageLocationRef.current = location.pathname + location.search;
-  const [navCollapsed, setNavCollapsed] = useState(false);
+  const [navCollapsed, setNavCollapsed] = useState(compactNavigation.matches);
+  const navToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const resize = () => setNavCollapsed(compactNavigation.matches);
+    compactNavigation.addEventListener("change", resize);
+    return () => compactNavigation.removeEventListener("change", resize);
+  }, []);
   const [reviewBlocked, setReviewBlocked] = useState(false);
   const reviewBlockedRef = useRef(false);
   const [storeMismatch, setStoreMismatch] = useState(false);
@@ -143,6 +151,7 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (compactNavigation.matches) setNavCollapsed(true);
     document.title = `${page === "/brief" ? "Campaign brief" : page === "/learning" ? "Learning" : page === "/knowledge" ? "Knowledge base" : page === "/" ? "New request" : "Campaign workspace"} · DG Creative Lab`;
     document.getElementById("page-heading")?.focus();
   }, [page]);
@@ -577,12 +586,26 @@ function App() {
   return (
     <div className={`app${page === "/brief" ? " intake-app" : ""}${navCollapsed ? " nav-collapsed" : ""}`}>
       <a className="skip-link" href="#workspace-main">Skip to workspace</a>
-      <aside className="rail">
-        <a className="brand-identity" href="/" onClick={event => follow(event, "/")} aria-label="DG Creative Lab by Dessi Georgieva">
-          <img src="/brand/mark.svg" alt="" width="44" height="44" />
-          <span className="brand-name">DG Creative Lab<small>By Dessi Georgieva</small></span>
-        </a>
-        <button type="button" className="navigation-toggle" aria-expanded={!navCollapsed} aria-controls="workspace-navigation" onClick={() => setNavCollapsed(value => !value)}>{navCollapsed ? "Show navigation" : "Hide navigation"}</button>
+      <aside className="rail" onKeyDown={event => {
+        if (event.key === "Escape" && !navCollapsed && !event.currentTarget.querySelector(":popover-open, dialog[open]")) {
+          setNavCollapsed(true);
+          navToggle.current?.focus();
+        }
+      }}>
+        <div className="rail-heading">
+          <a className="brand-identity" href="/" onClick={event => follow(event, "/")} aria-label="DG Creative Lab by Dessi Georgieva">
+            <img src="/brand/mark.svg" alt="" width="44" height="44" />
+            <span className="brand-name">DG Creative Lab<small>By Dessi Georgieva</small></span>
+          </a>
+          <button type="button" ref={navToggle} className="navigation-toggle" aria-expanded={!navCollapsed}
+            aria-label={navCollapsed ? "Show navigation" : "Hide navigation"} aria-controls="workspace-navigation"
+            onClick={() => setNavCollapsed(value => !value)}>
+            <svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" />
+              <path d={navCollapsed ? "m14 9 3 3-3 3" : "m17 9-3 3 3 3"} />
+            </svg>
+          </button>
+        </div>
         <div id="workspace-navigation" hidden={navCollapsed} className="navigation-content">
         <nav aria-label="Workspace">
           <span className="rail-label">Workspace</span>
@@ -592,11 +615,11 @@ function App() {
             if (!busy && !packageAction) {newConversation(); navigate("/");}
           }}
              aria-current={home ? "page" : undefined}><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> New request</a>
-          {mode?.intakeAvailable && <a href="/brief" onClick={event => follow(event, "/brief")} aria-current={page === "/brief" ? "page" : undefined}>Campaign briefs</a>}
+          {mode?.intakeAvailable && <a href="/brief" onClick={event => follow(event, "/brief")} aria-current={page === "/brief" ? "page" : undefined}><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h4" /></svg>Campaign briefs</a>}
           <a href="/campaign" onClick={event => follow(event, "/campaign")}
              aria-current={page === "/campaign" ? "page" : undefined}><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-4 9 4-9 4ZM3 12l9 4 9-4M3 17l9 4 9-4" /></svg>Campaign</a>
-          {mode?.learningAvailable && <a href="/learning" onClick={event => follow(event, "/learning")} aria-current={page === "/learning" ? "page" : undefined}>Learning</a>}
-          {mode?.knowledgeAvailable && <a href="/knowledge" onClick={event => follow(event, "/knowledge")} aria-current={page === "/knowledge" ? "page" : undefined}>Knowledge base</a>}
+          {mode?.learningAvailable && <a href="/learning" onClick={event => follow(event, "/learning")} aria-current={page === "/learning" ? "page" : undefined}><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M8 15l4-5 3 2 5-7" /></svg>Learning</a>}
+          {mode?.knowledgeAvailable && <a href="/knowledge" onClick={event => follow(event, "/knowledge")} aria-current={page === "/knowledge" ? "page" : undefined}><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 3 5v14q4-2 9 1 5-3 9-1V5q-4-2-9 1v14" /></svg>Knowledge base</a>}
           {!mode?.workspace && !mode?.liveInference && <a href="/placements"><svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1" /><path d="m10 9 5 3-5 3Z" /></svg>Placements <span aria-hidden="true">↗</span></a>}
         </nav>
         {conversations.length > 0 && <label className="saved-conversations">Saved conversations
