@@ -206,7 +206,21 @@ details li + li { margin-top: 8px; }
 .chat-evidence ul { display: grid; gap: 8px; padding-left: 18px; }
 .request .chat-evidence p { font-size: .78rem; color: var(--muted); }
 .review-reference { overflow-wrap: anywhere; }
-.chat-progress { border-top: 1px solid var(--line); padding-top: 12px; }
+.chat-progress { margin-top: 14px; font-size: .9rem; line-height: 1.5; overflow-wrap: anywhere; }
+.chat-progress [role="status"] { display: flex; gap: 12px; align-items: flex-start; }
+.chat-progress small { display: block; color: var(--muted); font-size: .8rem; }
+.chat-progress details { border: 0; margin: 0 0 0 34px; color: var(--muted); }
+.chat-progress summary { padding-block: 10px; }
+.chat-progress ul { margin: 0; }
+.progress-mark, .progress-mark span { border: 1.5px solid currentColor; border-radius: 26%; }
+.progress-mark { flex: none; width: 22px; height: 22px; display: grid; place-items: center; }
+.progress-mark span { grid-area: 1 / 1; width: 16px; height: 16px; transform: rotate(8deg); }
+.progress-mark span:nth-child(2) { width: 11px; height: 11px; transform: rotate(16deg); animation-delay: .12s; }
+.progress-mark span:last-child { width: 6px; height: 6px; transform: rotate(24deg); animation-delay: .24s; }
+@keyframes agent-pulse { 50% { scale: .8; opacity: .48; } }
+@media (prefers-reduced-motion: no-preference) {
+  .progress-mark span { animation: agent-pulse 1.6s ease-in-out infinite; }
+}
 textarea:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 @media (max-width: 590px) {
   .saved-conversations { padding-bottom: 12px; }

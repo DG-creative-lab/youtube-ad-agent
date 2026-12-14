@@ -115,7 +115,8 @@ function App() {
   const [run, setRun] = useState<Run | null>(null);
   const [runFailure, setRunFailure] = useState<{code: string; message: string} | null>(null);
   const [pendingId, setPendingId] = useState(() => sessionStorage.getItem(runKey));
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<"history" | "starting" | "running" | "refresh" | null>(null);
+  const busy = phase !== null;
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
   const [packageReview, setPackageReview] = useState<PackageReview>();
@@ -315,7 +316,7 @@ function App() {
     const providerEpoch = openrouter.snapshot().epoch;
     const guard = () => {openrouter.assertCurrent(providerEpoch); if (epoch !== viewEpoch.current) throw new RequestError("The conversation changed. Open its saved history to continue.", 409, "client_context_changed");};
     const id = !source && pendingId ? pendingId : crypto.randomUUID().replaceAll("-", "");
-    setBusy(true); setError(""); setRunFailure(null); setStale(false);
+    setPhase("starting"); setError(""); setRunFailure(null); setStale(false);
     const originalSettings = run?.planner?.settings ?? run?.inference?.settings;
     const attempt: RunAttempt = {kind: originalSettings?.mode === "openrouter" ? "provider" : originalSettings ? "offline" : "unknown",
       phase: "read", acknowledged: run?.run_id === id};
@@ -385,6 +386,7 @@ function App() {
       setPendingId(current.run_id); sessionStorage.setItem(runKey, current.run_id);
       if (current.planner) chatId = current.planner.session_id;
       setRun(current);
+      setPhase("running");
       for (let step = 0; current.status === "running" && step < 12; step++) {
         const settings = current.planner?.settings ?? current.inference?.settings;
         try {
@@ -397,10 +399,12 @@ function App() {
         }
         guard(); setRun(current);
       }
+      setPhase("refresh");
       if (review(current)) {const latest = await request<Draft>("/api/campaign"); guard(); setDraft(latest);}
       setRun(current); return true;
     } catch (failure) {
       if (epoch !== viewEpoch.current || failure instanceof RequestError && failure.code === "client_context_changed") return false;
+      setPhase("refresh");
       // A definitive denied offline start has no saved run to resume. Saved/provider/uncertain operations keep their original identity.
       if (forgetFailedOfflineRun(failure, attempt)) {
         sessionStorage.removeItem(pendingStartKey); sessionStorage.removeItem(runKey);
@@ -423,8 +427,8 @@ function App() {
     } finally {
       if (epoch === viewEpoch.current) {
         if (chatId) {try {await refreshConversation(chatId, epoch);} catch { /* The original operation remains available through explicit history reads. */ }}
-        setBusy(false);
-      } else setBusy(false);
+      }
+      setPhase(null);
     }
   }
 
@@ -463,7 +467,7 @@ function App() {
   async function openConversation(id: string, navigateToWorkspace = true) {
     if (busy || packageAction) return;
     const epoch = ++viewEpoch.current;
-    setBusy(true);
+    setPhase("history");
     setError("");
     try {
       const [chat, currentDraft] = await Promise.all([
@@ -503,7 +507,7 @@ function App() {
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not open the conversation.");
     } finally {
-      setBusy(false);
+      setPhase(null);
     }
   }
 
@@ -555,11 +559,12 @@ function App() {
     : result ? (reviewingTest ? "Test assessment saved"
       : result.revision === draftRevision && !needsLatest ? (draftApproved === undefined ? "Draft saved" : draftApproved ? "Draft approved" : "Draft ready for review")
       : `Prepared revision ${result.revision}`)
-    : busy || run?.status === "running" ? "Preparing the campaign"
+    : run?.status === "running" ? "Preparation paused"
     : pendingId && !stale ? "Preparation can be resumed" : "Waiting for a request");
   const evidenceMessage = conversation?.messages.find(message =>
     message.run_id === run?.run_id && (message.review || message.experiment_review));
-  const action = busy ? "Preparing draft…" : !stale && pendingId && !result ? "Resume preparation" : "Prepare draft";
+  const activeRun = phase === "running" && run?.status === "running" ? run : undefined;
+  const loading = phase === "history" ? "Opening conversation…" : phase === "refresh" ? "Updating conversation…" : undefined;
   const home = page === "/";
 
   function navigate(destination: Page, findingId?: string) {
@@ -666,13 +671,13 @@ function App() {
                 <section className="request" aria-labelledby="request-heading">
                   <span className="label">01 / Prepare</span>
                   <h2 id="request-heading">Conversation</h2>
-                  <CampaignChat conversation={conversation} busy={busy} draftRevision={needsLatest ? undefined : draftRevision} />
+                  <CampaignChat conversation={conversation} busy={busy} activeRun={activeRun} loading={loading} draftRevision={needsLatest ? undefined : draftRevision} />
                   {mode?.learningAvailable && <LearningLinks store={mode.commandStore} refresh={`${conversation?.messages.length}:${draft?.revision}:${reviewRefresh}`} request={request} follow={(event,id) => follow(event,"/learning",id)} />}
                   {composer}
-                  {mode && !mode.live && !mode.liveInference && pendingId && !result && <button onClick={() => void prepare()} disabled={busy || !!packageAction || reviewBlocked}>{action}</button>}
-                  {waiting && <p role="status" className="revision">Waiting for more evidence. {result?.message}</p>}
-                  {Boolean(run?.steps.length) && <a className="compact-activity" href="#activity-heading">View agent activity</a>}
-                  {!mode && !error && <p role="status">Loading the workspace…</p>}
+                  {mode && !mode.live && !mode.liveInference && pendingId && !result && !busy && <button onClick={() => void prepare()} disabled={!!packageAction || reviewBlocked}>{stale ? "Prepare draft" : "Resume preparation"}</button>}
+                  {!busy && waiting && <p role="status" className="revision">Waiting for more evidence. {result?.message}</p>}
+                  {!busy && Boolean(run?.steps.length) && <a className="compact-activity" href="#activity-heading">View agent activity</a>}
+                  {!busy && !mode && !error && <p role="status">Loading the workspace…</p>}
                   {error && <p className="error" role="alert">{error}</p>}
                 </section>
                 <section aria-labelledby="draft-heading" className="draft">
@@ -814,7 +819,7 @@ function App() {
                     }} />
                 )}
               </div>
-              <AgentActivity run={run} result={result} status={runStatus} draftRevision={needsLatest ? undefined : draftRevision} draftApproved={draftApproved}
+              <AgentActivity run={busy ? activeRun ?? null : run} result={busy ? null : result} status={busy ? "" : runStatus} draftRevision={needsLatest ? undefined : draftRevision} draftApproved={draftApproved}
                 evidenceMessageId={evidenceMessage?.id}
                 deliveryRevision={mode && activePackage?.approval && !needsLatest && !busy ? draftRevision : undefined} />
             </div>
