@@ -536,6 +536,7 @@ function App() {
   const composer = mode?.agentPlanner && draft && <AgentComposer preview={Boolean(mode.previewScope)} capabilityScope={capabilityScope} options={mode.agentPlanner} model={mainModel}
     providerSelection={account.selection} providerConnected={openrouter.canUse(account.selection ?? undefined)} providerAvailable={providerAvailable}
     catalogId={placementCatalog} onCatalogId={id => {setPlacementCatalog(id); sessionStorage.setItem("campaign-planner:catalog", id);}}
+    offlineExample={page === "/" && !mode.live && !mode.liveInference && !remoteModel ? mode.demoRequest : undefined}
     followup={Boolean(conversation?.messages.length)} text={messageText} onText={setMessageText}
     draftPermission={draftPermission} onDraftPermission={setDraftPermission}
     onModel={chooseModel} onSubmit={startPlacement} busy={busy || !!packageAction || reviewBlocked} request={request}
@@ -560,7 +561,6 @@ function App() {
     message.run_id === run?.run_id && (message.review || message.experiment_review));
   const action = busy ? "Preparing draft…" : !stale && pendingId && !result ? "Resume preparation" : "Prepare draft";
   const home = page === "/";
-  const exampleAction = "Use the offline example";
 
   function navigate(destination: Page, findingId?: string) {
     const target = destination + (findingId ? `?finding_id=${encodeURIComponent(findingId)}` : "");
@@ -575,12 +575,6 @@ function App() {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     navigate(destination, findingId);
-  }
-
-  function openExample() {
-    if (!mode || busy || reviewBlockedRef.current) return;
-    setMessageText(mode.demoRequest); setDraftPermission("none");
-    document.querySelector<HTMLTextAreaElement>(".agent-composer textarea")?.focus();
   }
 
   return (
@@ -653,17 +647,9 @@ function App() {
           <div className="home">
             <section className="intake" aria-labelledby="page-heading">
               <h1 id="page-heading" tabIndex={-1}>What would you like to prepare?</h1>
-              <p className="intake-intro">Describe the campaign task. Your agent chooses tools and prepares a draft for review.</p>
+              <p className="intake-intro">Ask about your campaign or allow the agent to prepare a draft for review.</p>
               {composer}
               {error && mode && <p className="error" role="alert">{error}</p>}
-              {mode && !mode.live && !mode.liveInference && (
-                <>
-                  <button className="example-action" onClick={openExample}>
-                    {exampleAction} <span aria-hidden="true">↗</span>
-                  </button>
-                  <p className="sample-note">Fictional placements · Recorded model decisions</p>
-                </>
-              )}
               {mode?.live && <p className="intake-message">Open the <a href="/placements">placement workspace</a> to work with your catalog.</p>}
               {!mode && !error && <p className="intake-message" role="status">Loading the workspace…</p>}
               {error && !mode && <p className="intake-message error" role="alert">{error}</p>}

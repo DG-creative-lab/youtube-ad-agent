@@ -34,6 +34,7 @@ type Props = {
   onCatalogId: (id: string) => void;
   busy: boolean;
   followup: boolean;
+  offlineExample?: string;
   text: string;
   onText: (text: string) => void;
   draftPermission: DraftPermission;
@@ -41,14 +42,14 @@ type Props = {
   request: <T>(path: string, body?: Record<string, unknown>) => Promise<T>;
 };
 
-export function AgentComposer({preview, options, model, onModel, onSubmit, onCatalogs, catalogId, onCatalogId, busy, followup, text, onText,
+export function AgentComposer({preview, options, model, onModel, onSubmit, onCatalogs, catalogId, onCatalogId, busy, followup, offlineExample, text, onText,
   draftPermission, onDraftPermission, request, capabilityScope, providerSelection, providerConnected, providerAvailable}: Props) {
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState("");
   const [panel, setPanel] = useState<"model" | "catalog" | "import" | "permission" | "capabilities" | null>(null);
   const panelId = useId();
   const modelButton = useRef<HTMLButtonElement>(null);
-  const capabilityButton = useRef<HTMLButtonElement>(null);
+  const [exampleLoaded, setExampleLoaded] = useState(false);
   const messageInput = useRef<HTMLTextAreaElement>(null);
   const chosen = catalogId || options.catalogs[0]?.id || "";
   const remote = !["simulated", "simulated-inspect", ""].includes(model);
@@ -58,6 +59,16 @@ export function AgentComposer({preview, options, model, onModel, onSubmit, onCat
   const providerReady = !remote || providerAvailable && providerConnected && providerSelection?.model === model;
   const selectedCatalog = options.catalogs.find(item => item.id === chosen);
   const disabled = busy || importing;
+  const showingExample = exampleLoaded && offlineExample && text === offlineExample;
+  const needsChoice = Boolean(showingExample && draftPermission !== "placements");
+
+  function setExample(message: string, permission: DraftPermission) {
+    setPanel(null);
+    setExampleLoaded(message === offlineExample);
+    onText(message);
+    onDraftPermission(permission);
+    messageInput.current?.focus();
+  }
   async function importCatalog(file?: File) {
     if (!file) return;
     setError("");
@@ -79,20 +90,29 @@ export function AgentComposer({preview, options, model, onModel, onSubmit, onCat
   }
   return <form className="agent-composer" onKeyDown={event => {
     if (event.key === "Escape" && panel) {
-      const trigger = panel === "capabilities" ? capabilityButton : modelButton;
-      setPanel(null); trigger.current?.focus();
+      const trigger = event.currentTarget.querySelector<HTMLButtonElement>('button[aria-expanded="true"]');
+      setPanel(null);
+      trigger?.focus();
     }
   }} onBlur={event => {
     if (panel === "model" && !event.currentTarget.contains(event.relatedTarget)) setPanel(null);
   }} onSubmit={event => {
     event.preventDefault();
+    if (needsChoice) return;
     void onSubmit(text, chosen, draftPermission).then(sent => {if (sent) {onText(""); onDraftPermission("none");}});
   }}>
     <div className="composer-input">
       <label className="sr-only" htmlFor={`${panelId}-message`}>{followup ? "Your message" : "Campaign request"}</label>
-      <textarea ref={messageInput} id={`${panelId}-message`} value={text} onChange={event => {try {openrouter.assertSafe(event.target.value); onText(event.target.value);} catch {event.target.value = ""; onText(""); setError("Keep the provider key only in the account field. This content was not saved.");}}} maxLength={1500} rows={3}
+      <textarea ref={messageInput} aria-describedby={needsChoice ? panelId+"-example" : undefined} id={`${panelId}-message`} value={text} onChange={event => {try {openrouter.assertSafe(event.target.value); onText(event.target.value);} catch {event.target.value = ""; onText(""); setError("Keep the provider key only in the account field. This content was not saved.");}}} maxLength={1500} rows={3}
         placeholder={followup ? "Answer the agent or refine this campaign…" : "Describe what you would like to prepare…"}
         disabled={disabled} required />
+      {needsChoice && <div className="example-choice">
+        <p id={panelId+"-example"}>This example saves a placement draft for review. Nothing will be approved or launched.</p>
+        <div>
+          <button type="button" disabled={disabled} onClick={() => setExample(text, "placements")}>Allow placement draft</button>
+          <button type="button" disabled={disabled} onClick={() => setExample("Summarise this campaign.", "none")}>Use summary instead</button>
+        </div>
+      </div>}
       <div className="composer-toolbar">
         <div className="composer-actions">
           {providerAvailable ? <span className="composer-current-model">{model ? displayModel : "Set up OpenRouter in your account"}</span> : <button ref={modelButton} type="button" className="model-trigger" aria-label={`Model: ${displayModel}`}
@@ -103,7 +123,7 @@ export function AgentComposer({preview, options, model, onModel, onSubmit, onCat
           </button>}
           <button className="composer-send" aria-label={busy ? "Working" : followup ? "Send follow-up" : "Send request"}
             title={followup ? "Send follow-up" : "Send request"}
-            disabled={disabled || !chosen || !model || !text.trim() || !selectedModel || !providerReady}>
+            disabled={disabled || needsChoice || !chosen || !model || !text.trim() || !selectedModel || !providerReady}>
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
               <path d="M12 19V5m-6 6 6-6 6 6" />
             </svg>
@@ -135,7 +155,7 @@ export function AgentComposer({preview, options, model, onModel, onSubmit, onCat
         aria-controls={`${panelId}-import`} onClick={() => setPanel(panel === "import" ? null : "import")}>
         <span aria-hidden="true">+</span> Import
       </button>}
-      <button ref={capabilityButton} type="button" className="composer-pill" aria-expanded={panel === "capabilities"}
+      <button type="button" className="composer-pill" aria-expanded={panel === "capabilities"}
         aria-controls={`${panelId}-capabilities`} onClick={() => setPanel(panel === "capabilities" ? null : "capabilities")}>
         Capabilities
       </button>
@@ -166,6 +186,12 @@ export function AgentComposer({preview, options, model, onModel, onSubmit, onCat
         onChange={event => {void importCatalog(event.target.files?.[0]); event.target.value = "";}} /></label>
       <p>Up to 200 permitted descriptions with video_id, description, source and source_reference. Use creator_supplied, licensed or synthetic sources.</p>
     </section>}
+    {offlineExample && !showingExample && <div className="example-starter">
+      <button type="button" className="example-action" disabled={disabled} onClick={() => setExample(offlineExample, "none")}>
+        Use the offline example <span aria-hidden="true">↗</span>
+      </button>
+      <p className="sample-note">Fictional placements · Recorded model decisions</p>
+    </div>}
     {providerAvailable && !model && <p className="composer-note">Choose your model and budget in OpenRouter account settings.</p>}
     {remote && !providerReady && <p className="revision" role="status">{providerAvailable ? "Open OpenRouter account settings to reconnect or choose a model for a new conversation." : "This saved model is unavailable here. Choose Offline demo to start a new conversation."}</p>}
     {followup && <p className="composer-note">A follow-up stops any unfinished request in this conversation.</p>}
