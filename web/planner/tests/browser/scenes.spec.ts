@@ -327,6 +327,9 @@ test('concurrent production saves preserve the local draft until its own save or
   await matches('E');await expect(prepare).toBeEnabled();await exported('E');
   // A removed asset's delayed fingerprint must not recreate a draft after our save is acknowledged.
   await openProduction(page);
+  // The download starts before the conversation refresh replaces the disabled asset inputs.
+  const assetFile=page.getByLabel('Fingerprint asset file 1 · stays on this device',{exact:true});
+  await expect(assetFile).toBeEnabled();
   await page.evaluate(()=>{
     const digest=crypto.subtle.digest.bind(crypto.subtle);
     crypto.subtle.digest=(...args)=>{
@@ -334,7 +337,7 @@ test('concurrent production saves preserve the local draft until its own save or
       return new Promise<ArrayBuffer>((resolve,reject)=>{(window as any).releaseSceneHash=()=>result.then(resolve,reject);});
     };
   });
-  await page.getByLabel('Fingerprint asset file 1 · stays on this device',{exact:true}).setInputFiles('../../examples/scene-tutorial/tutorial.mp4');
+  await assetFile.setInputFiles('../../examples/scene-tutorial/tutorial.mp4');
   await expect.poll(()=>page.evaluate(()=>(window as any).sceneHashWaiting)).toBe(true);
   await page.getByRole('button',{name:'Remove asset reference 1',exact:true}).click();
   await page.getByRole('button',{name:'Save production references',exact:true}).click();
