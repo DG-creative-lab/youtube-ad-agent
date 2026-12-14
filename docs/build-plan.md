@@ -1,6 +1,19 @@
 # Campaign agent build plan
 
-## Agent-led video discovery · #171 · current increment
+## Bounded shortlist analysis · #172 · current increment
+
+Build on human-merged PR #174 (`1a0df4b0b8b977135fd7e2620a6efcbd47bae04c`).
+The [batch contract](scene-analysis-batches.md) pins one saved shortlist and up to
+three eligible public videos. Inspect source/population and total conservative
+allowance, authorize the fixed set, then run original single-scan children through
+the existing Gemini route. Cancellation, original-operation recovery and honest
+partial coverage retain existing source/account/spend boundaries. The quote
+includes the original discovery-planning ceiling; no new discovery starts here.
+Build and verify offline without subagents. #172 stays open for multi-query
+exploration and independent provider/quality acceptance; #173 remains optional
+campaign-video context. No paid execution or deployment is authorized by this build.
+
+## Agent-led video discovery · #171 · accepted increment
 
 Build on human-merged PR #170 (`8642c1b5ae188b1852f251d01608008dbc393b58`).
 The [discovery contract](agent-led-discovery.md) lets the existing qualified campaign

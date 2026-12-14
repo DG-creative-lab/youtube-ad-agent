@@ -1,5 +1,15 @@
 # Source-code map
 
+[Bounded shortlist analysis](scene-analysis-batches.md) uses `domain/scene_batches.py`
+for exact mandate commands, money and child identities; `application/scene_batches.py`
+for population/allowance authorization, cancellation, original-child admission and
+read-only progress. `bootstrap/intake.py` composes the existing scene, shortlist and
+runner commands; `agent/planner.py` checks the mandate at job creation, dispatch
+and result commit. The local `analysis` route shares the existing provider transport.
+`SceneAnalysisBatch.tsx` offers the collapsed plan/authorize/run/recover/review
+journey. `test_scene_batches.py` exercises real native receipts and configured API
+fixtures; `analysis-batch.spec.ts` checks both widths and exact handoff bytes.
+
 [Agent-led discovery](agent-led-discovery.md) uses `domain/agent_discovery.py` for
 the strict proposal/scope and evidence contract, `agent/discovery_skill.py` for
 reviewed model guidance, and `application/agent_discovery.py` for atomic plan saving

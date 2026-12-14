@@ -254,3 +254,11 @@ canonical release, contract and selected-base architecture checks. Use authored
 adapters; no real model or metadata request is needed. Inspect both viewport
 screenshots and distinguish proposal saving from a completed shortlist. See the
 [capability and recovery contract](agent-led-discovery.md).
+
+For bounded shortlist analysis #172, run `test_scene_batches.py` and
+`analysis-batch.spec.ts` before the full native/browser/client/build checks and
+canonical demo, selected-base architecture and contract gates. Inspect desktop
+and narrow screenshots. Verify original population counts, the planning-plus-scan
+allowance, cancellation during transport, alternate-route denial and received or
+unknown receipt recovery. All adapters are authored; live/provider and independent
+quality evidence remain separate. See [the batch contract](scene-analysis-batches.md).

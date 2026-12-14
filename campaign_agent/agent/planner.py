@@ -149,6 +149,8 @@ class PlacementAgent:
             current = self.drafts._read(db)
             if current['brief'].get('schema') != 'campaign-brief/v1':
                 self.catalogs.read(SQLitePlannerStore(db).catalogs, catalog_id)
+            if scene_binding and hasattr(self.owner,'scene_batches'):
+                self.owner.scene_batches.check_run(SQLitePlannerStore(db).placement_repositories.drafts,run_id,settings,scene_binding)
             if expected_revision is not None and (type(expected_revision) is not int or current['revision'] != expected_revision):
                 raise PackageConflict('The campaign changed. Reload before sending the request.')
             if scene_binding and scene_binding.get('contract')=='youtube-url-scene-assessment/v1':
@@ -225,6 +227,9 @@ class PlacementAgent:
                 source.pop('measurement_capabilities', None)
         if source.get('discovery_binding'):
             source['discovery_goal']=current['brief']
+        if source.get('scene_binding') and hasattr(self.owner,'scene_batches'):
+            self.owner.scene_batches.check_run(SQLitePlannerStore(db).placement_repositories.drafts,run_id,
+                source['settings'],source['scene_binding'])
         if 'knowledge_context' in source:
             self.owner.knowledge.validate(SQLitePlannerStore(db).placement_repositories, source['knowledge_context'])
         return source

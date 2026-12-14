@@ -33,7 +33,7 @@ const prefix = "campaign-openrouter:";
 const keyPaths = new Set(["/api/openrouter/connect", "/api/openrouter/models", "/api/openrouter/select",
   "/api/openrouter/status",
   "/api/openrouter/reconcile", "/api/agent/placements", "/api/agent/next-test", "/api/agent/instruction-review",
-  "/api/agent/experiment-next-test", "/api/agent/run"]);
+  "/api/agent/experiment-next-test", "/api/agent/run", "/api/agent/analysis"]);
 const nullableReads = new Set([
   "/api/campaign/setup", "/api/campaign/instruction-test", "/api/campaign/instruction-finding",
 ]);

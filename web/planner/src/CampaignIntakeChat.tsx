@@ -9,6 +9,8 @@ import {VideoShortlist} from "./VideoShortlist";
 import type {ShortlistArtifact} from "./VideoShortlist";
 import {assertCredentialFreeText,hasSuppliedVideoSources,readRetainedIntakeCommand,serializeIntakeCommand} from "./intake-input";
 import {SceneAssessment} from './SceneAssessment';
+import {SceneAnalysisBatch} from './SceneAnalysisBatch';
+import type {AnalysisBatch} from './SceneAnalysisBatch';
 import type {SceneArtifact} from './SceneAssessment';
 
 type Summary = {campaign_id: string; session_id: string; title: string; revision: number};
@@ -16,7 +18,7 @@ type MetadataCapability = {state: string; preferred: "authored_fixture" | "youtu
   project_reference?: string; remaining_units?: number; max_units_24h?: number; max_requests?: number; expires_at?: number; search_enabled?: boolean; remaining_searches?: number};
 type DiscoveryOptions = {query: string | null; country: string | null; language: string | null};
 type AgentDiscoveryPlan = {id:string;kind:"discovery_plan";status:string;source:string;proposal:{query:string;context:string;reason:string;evidence:{source:string;quote:string}[]}};
-type View = {agent_discovery?: {plan_id:string;shortlist_id:string;state:string};discovery_defaults?: {query: string; country: string | null; language: string | null}; initial_session_id: string; metadata_capability?: MetadataCapability; conversations: {id: string; title: string; model: string}[]; mode?: string; model?: string; context_changed?: boolean; draft: {campaign_id: string; revision: number; brief: {title: string; task: string; constraints: Record<string,unknown>}; preparation_drafts: {id: string; title: string; status: string}[]}; conversation: Conversation | null; campaigns: Summary[]; store_id: string; run?: {run_id: string; status: string} | null; initial_request?: {request: string; run_id: string} | null};
+type View = {analysis_batches?:AnalysisBatch[];agent_discovery?: {plan_id:string;shortlist_id:string;state:string};discovery_defaults?: {query: string; country: string | null; language: string | null}; initial_session_id: string; metadata_capability?: MetadataCapability; conversations: {id: string; title: string; model: string}[]; mode?: string; model?: string; context_changed?: boolean; draft: {campaign_id: string; revision: number; brief: {title: string; task: string; constraints: Record<string,unknown>}; preparation_drafts: {id: string; title: string; status: string}[]}; conversation: Conversation | null; campaigns: Summary[]; store_id: string; run?: {run_id: string; status: string} | null; initial_request?: {request: string; run_id: string} | null};
 type Pending = {sourceStore: string; campaign: string; body: Record<string,unknown>; provider?: boolean; kind?: "shortlist" | "forget_metadata" | "scene" | "video"; preserveText?: boolean; download?:boolean};
 const pendingKey = "campaign-intake:pending-v1";
 const discoveryIntent = /^(?:(?:please|can you|could you|would you|help me)\s+)*(?:find|discover|search(?: for)?)\s+(?:(?:some|relevant|suitable|appropriate)\s+)*videos?\b/i;
@@ -364,7 +366,7 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
         <select id={id+"-preparation"} value={preparation} disabled={busy || Boolean(pending)} onChange={event => setPreparation(event.target.value)}>
           <option value="simulated">Keyless text baseline</option><option value="provider">Campaign-scoped model</option>
         </select><p>The model path first saves this campaign, then requires its own qualified account, model and budget.</p></details>}
-      {(view?.model === "provider" || sceneOpen) && session && <OpenRouterAccount key={campaign+sourceStore+(credentialConversation ?? "original")} session={session}
+      {(view?.model === "provider" || sceneOpen || shortlists.length>0) && session && <OpenRouterAccount key={campaign+sourceStore+(credentialConversation ?? "original")} session={session}
         showModelPicker={view?.model==='provider'} connectionPurpose={view?.model!=='provider'?'Connect your OpenRouter account for Gemini public YouTube URL analysis. Your brief stays on its current preparation path.':undefined}
         ready={!busy} selectionBusy={busy || Boolean(view?.conversation) && !freshConversation} defaultBudget="0"
         settingsDescription="Model and budget bind this conversation. Start a new conversation in the same campaign to qualify a fresh connection or model."
@@ -408,6 +410,11 @@ export function CampaignIntakeChat({sourceStore, request}: {sourceStore: string;
         onRefresh={() => metadataCommand(shortlists.at(-1)!.request,shortlists.at(-1)!.result.source === "youtube_api" ? "youtube_api" : "authored_fixture",true,true,shortlists.at(-1)!.discovery_options)}
         onForget={() => forgetMetadata(true)}
         onScene={videoId=>{setSceneCandidate({shortlist_id:shortlists.at(-1)!.id,video_id:videoId,authored:shortlists.at(-1)!.result.source==='authored_fixture'});setSceneOpen(true);}} />}
+      {view&&(shortlists.length>0||Boolean(view.analysis_batches?.length))&&<SceneAnalysisBatch key={view.store_id+campaign} view={view}
+        shortlistId={shortlists.at(-1)?.status==='current'?shortlists.at(-1)!.id:undefined} session={session??null} request={request} disabled={busy||Boolean(pending)}
+        onChange={result=>{setView(previous=>previous&&previous.store_id===result.store_id&&previous.draft.campaign_id===result.draft.campaign_id&&previous.draft.revision<=result.draft.revision
+          ? {...result,conversation:previous.conversation,run:previous.run}:previous);setCampaigns(result.campaigns);}}
+        onReview={(shortlist,video)=>{setSceneCandidate({shortlist_id:shortlist,video_id:video,authored:false});setSceneOpen(true);}} />}
       {sceneOpen&&view&&<SceneAssessment key={sourceStore+campaign+conversationId+(freshConversation??'')+(sceneCandidate?.shortlist_id??'')+(sceneCandidate?.video_id??'')} campaign={campaign}
         artifacts={view.draft.preparation_drafts.filter(x=>'kind' in x&&['scene_evidence','scene_inspection','scene_assessment','scene_review','creative_spec','creative_handoff'].includes(String(x.kind))) as SceneArtifact[]}
         candidate={sceneCandidate} busy={busy||Boolean(pending)} model={view.model==='provider'} claims={'approved_claims' in view.draft.brief ? view.draft.brief.approved_claims as string[] : []} onCommand={sceneCommand} onModel={(id,inspection)=>sceneModel(id,true,inspection)} onYoutube={id=>void youtubeScan(id)} onError={setError} />}

@@ -23,6 +23,9 @@ from campaign_agent.adapters.video_metadata import MemoryMetadataCache
 from campaign_agent.ports.live_metadata import MetadataAccessError
 from campaign_agent.domain.discovery_plans import plan as discovery_plan
 from campaign_agent.application.scenes import CampaignScenes
+from campaign_agent.application.scene_batches import CampaignSceneBatches
+from campaign_agent.domain import scene_batches
+from campaign_agent.ports.intake import BRIEF_MODEL_PROMPT
 from campaign_agent.adapters.scene_evidence import FileSceneEvidence
 from campaign_agent.agent.brief_models import brief_request_body
 
@@ -49,6 +52,56 @@ class LocalCampaignIntake:
                 or manifest.get('media_sha256') != hashlib.sha256(media).hexdigest()):
             raise ValueError('The original tutorial pairing changed. Regenerate it before loading the example.')
         return json.loads(evidence), media
+
+    def shortlist_result(self, runtime, key):
+        draft=runtime.drafts.read()
+        artifact=next((x for x in draft['preparation_drafts'] if x['id']==key and x.get('kind')=='video_shortlist'),None)
+        if artifact is None or artifact['status']!='current':raise LookupError('The current shortlist is unavailable.')
+        result=artifact['result']
+        if result.get('schema')=='video-shortlist-reference/v1':
+            if self.live_metadata is None:raise LookupError('The original metadata capture is unavailable.')
+            projection=self.live_metadata.read(runtime.drafts.command_store(),runtime.drafts.campaign_id,result)
+            if projection['availability']!='available':raise LookupError('The original metadata capture expired or is unavailable. Refresh and plan again.')
+            result=projection['result']
+        return result
+
+    def analysis(self, campaign, data, *, foreground=None):
+        scene_batches.command(data)
+        runtime,_=self.runtime(campaign)
+        if foreground is not None:
+            c=foreground.context
+            if (c.campaign_id!=campaign or c.actor_id!=runtime.operator.id or c.native!=runtime.drafts.context
+                    or foreground.path!=runtime.drafts.path):raise PermissionError('Use the original campaign and provider context.')
+            foreground.guard_data(data);foreground.attach(runtime)
+        service=runtime.scene_batches;action=data['action']
+        if action=='plan':service.plan(data)
+        elif action=='cancel':service.cancel(data)
+        else:
+            if foreground is None:raise ProviderError('waiting_for_credentials')
+            if action=='authorize':
+                settings=foreground.settings(data['provider_selection_id'],scene_batches.MODEL,'youtube_video',BRIEF_MODEL_PROMPT)
+                service.authorize(data,settings)
+            else:
+                with runtime.drafts._storage.read() as records:
+                    runtime.drafts.require('youtube:campaign.read');runtime.drafts._require_store(records,data['store_id'])
+                    current=runtime.drafts.read_from(records);batch=service.find(current,data['batch_id'])
+                    entry=next((e for e in batch['entries'] if e['evidence_id']==data['entry_id']),None)
+                    if entry is None or entry['run_id']!=data['operation_id']:raise PackageConflict('Use the exact original batch child.')
+                existing=runtime.planner.owns(entry['run_id'])
+                if existing:
+                    foreground.use_run(entry['run_id']);settings=foreground.settings_bound
+                    if service.completed(current,batch,entry,settings):return self.read(campaign)
+                else:settings=foreground.settings(batch['selection_id'],scene_batches.MODEL,'youtube_video',BRIEF_MODEL_PROMPT)
+                service.prepare_entry(data,settings)
+                foreground.policy.refresh()  # Our admitted source attachment committed a native revision.
+                if existing:
+                    self.message(campaign,{'run_id':entry['run_id'],'store_id':data['store_id']},foreground=foreground)
+                else:
+                    self.message(campaign,{'request':'Analyse this public YouTube video for the saved product task.',
+                        'operation_id':entry['run_id'],'revision':runtime.drafts.read()['revision'],'after_message':0,
+                        'store_id':data['store_id'],'scene_id':entry['evidence_id'],
+                        'model':settings['model'],'provider_selection_id':settings['selection_id']},foreground=foreground)
+        return self.read(campaign)
 
     def scene_service(self, runtime):
         def candidates(key):
@@ -127,6 +180,11 @@ class LocalCampaignIntake:
         sources=lambda: {(r['id'],r['version']) for r in knowledge_context(runtime.knowledge.read()['records'])['sources']}
         runtime.agent_discovery=AgentDiscovery(CampaignShortlists(runtime.drafts,self.video_discovery,sources,live=self.live_metadata))
         runtime.scenes = self.scene_service(runtime)
+        def batch_run(key):
+            if not runtime.planner.owns(key):raise LookupError('The original child has not started.')
+            return runtime.planner.read(key)
+        runtime.scene_batches=CampaignSceneBatches(runtime.drafts,runtime.scenes,batch_run,
+            lambda key:self.shortlist_result(runtime,key),time)
         runtime.planner.remote.scene_service = runtime.scenes
         runtime.planner.remote.request_body = lambda c, h, s: brief_request_body(c, h, s, scene_loader=runtime.scenes.model_evidence)
         return runtime, item
@@ -194,7 +252,7 @@ class LocalCampaignIntake:
             metadata_capability = self.live_metadata.capability(campaign) if self.live_metadata else None
         except MetadataAccessError as error:
             metadata_capability = {'state':'unavailable','preferred':'youtube_api','reason':error.code}
-        return {'draft': draft, 'conversation': conversation, 'conversations': conversations,
+        return {'draft': draft, 'analysis_batches':runtime.scene_batches.project(draft), 'conversation': conversation, 'conversations': conversations,
                 **({'discovery_defaults':discovery_plan(draft['brief'],dict(query=None,country=None,language=None))} if draft['brief'].get('task') else {}),
                 **({'metadata_capability':metadata_capability} if metadata_capability is not None else {}),
                 'initial_session_id': item['session_id'], 'run': run, 'context_changed': context_changed,

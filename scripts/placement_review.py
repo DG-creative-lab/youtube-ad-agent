@@ -287,8 +287,8 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
         def post_intake(self):
             if not self.check_operator():
                 return
-            scoped = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})(?:/(run|scene|shortlist(?:/forget)?|openrouter/[a-z]+))?', self.path)
-            credential_route = scoped is not None and (scoped[2] == 'run' or (scoped[2] or '').startswith('openrouter/'))
+            scoped = re.fullmatch('/api/campaign/intake/(campaign-[0-9a-f]{32})(?:/(run|analysis|scene|shortlist(?:/forget)?|openrouter/[a-z]+))?', self.path)
+            credential_route = scoped is not None and (scoped[2] in {'run','analysis'} or (scoped[2] or '').startswith('openrouter/'))
             if (self.headers.get('Origin') != self.request_origin or self.headers.get('X-Placement-Review') != 'campaign'
                     or (self.headers.get('X-OpenRouter-Key') is not None or self.headers.get('X-OpenRouter-Handle') is not None) and not credential_route):
                 self.send(403, {'error': 'Use the local working-brief conversation without credential headers.'})
@@ -315,6 +315,8 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                         result = intake.forget_metadata(campaign,data)
                     elif action == 'scene':
                         result = intake.scene(campaign, data)
+                    elif action == 'analysis' and data.get('action') in {'plan','cancel'}:
+                        result = intake.analysis(campaign,data)
                     else:
                         runtime, _ = intake.runtime(campaign)
                         values = self.headers.get_all('X-OpenRouter-Key', [])
@@ -330,7 +332,8 @@ def build_handler(live, draft_path, *, operator_token, openrouter_review_models=
                             foreground = ForegroundInference(providers, context, runtime.drafts.access, values,
                                                              completion_transport=provider_completion_transport, handle_values=handles)
                             try:
-                                result = intake.message(campaign, data, foreground=foreground)
+                                result = (intake.analysis(campaign,data,foreground=foreground) if action=='analysis' else
+                                          intake.message(campaign, data, foreground=foreground))
                             finally:
                                 foreground.close()
             except MetadataAccessError as error:
