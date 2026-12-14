@@ -200,6 +200,8 @@
     "campaign_agent/application/agent_discovery.py": "application",
     "campaign_agent/agent/discovery_skill.py": "application",
     "campaign_agent/application/scene_batches.py": "application",
-    "campaign_agent/domain/scene_batches.py": "domain"
+    "campaign_agent/domain/scene_batches.py": "domain",
+    "campaign_agent/domain/scene_rubric.py": "domain",
+    "scripts/evaluate_scene_rubric.py": "support"
   }
 }

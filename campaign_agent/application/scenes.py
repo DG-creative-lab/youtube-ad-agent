@@ -5,7 +5,7 @@ import json
 import re
 
 from campaign_agent.domain import scenes
-from campaign_agent.domain import youtube_scenes
+from campaign_agent.domain import youtube_scenes, scene_rubric
 from campaign_agent.domain.briefs import SCHEMA
 from campaign_agent.domain.errors import PackageConflict
 from campaign_agent.domain.fingerprints import package_fingerprint as digest
@@ -131,7 +131,8 @@ class CampaignScenes:
             result['frames'] = self.frames(binding['inspection_id'], model=True)
         return result
 
-    def assess_from(self, records, binding, operation, proposal, *, mode):
+    def assess_from(self, records, binding, operation, proposal, *, mode, rubric=None):
+        if rubric is not None:scene_rubric.validate(rubric)
         current = self.current(records, self.drafts._store_from(records))
         item, value = self.source(current, binding['evidence_id'], model=mode == 'model_proposal')
         if self._binding(current, item, value, binding.get('inspection_id')) != binding:
@@ -152,6 +153,7 @@ class CampaignScenes:
                 'brief_revision': current['brief']['revision'], 'mode': mode, 'result': result,
                 **({'scan_id':operation,'provider_evidence':{'input_mode':'youtube_url','requested_processing':'static',
                     'actual_processing':'unverified','temporal_coverage':'unknown'}} if public else {})}
+            if rubric is not None:artifact['analysis_rubric']=scene_rubric.validate(rubric)
             saved['preparation_drafts'].append(artifact)
         self.append(records, saved)
         return {'revision': saved['revision'], 'message': 'Scene assessment saved. Review its timed evidence and preview before selecting a moment.',
@@ -375,6 +377,8 @@ class CampaignScenes:
                 if reviewed['binding'].get('inspection_id'):
                     artifact['handoff']['scene']['frame_ids'] = assessed['result']['frame_ids']
                     artifact['handoff']['sampled_evidence'] = deepcopy(self.find(current, reviewed['binding']['inspection_id'])['inspection'])
+                if assessed.get('analysis_rubric') is not None:
+                    artifact['handoff']['analysis_rubric']=scene_rubric.validate(assessed['analysis_rubric'])
                 if value.get('source_kind')=='youtube_url':
                     artifact['handoff'].pop('media_sha256',None)
                     artifact['handoff'].update(source_url=value['url'],source_version=value['source_version'],

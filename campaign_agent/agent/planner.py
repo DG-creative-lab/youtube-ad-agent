@@ -1,4 +1,5 @@
 """Durable, bounded main-model loop over campaign application commands."""
+from campaign_agent.domain import scene_rubric
 from contextlib import closing, nullcontext
 import json
 import re
@@ -179,6 +180,9 @@ class PlacementAgent:
                 context.update(scene_binding=scene_binding, scene_goal={
                     'task': current['brief']['task'], 'constraints': current['brief']['constraints'],
                     'first_use_goal': current['brief']['first_use_goal']})
+                if scene_binding.get('contract')=='youtube-url-scene-assessment/v1':
+                    rubric=(self.owner.scene_batches.rubric_for(current,scene_binding) if hasattr(self.owner,'scene_batches') else scene_rubric.reference())
+                    if rubric is not None:context['scene_rubric']=scene_rubric.validate(rubric)
             if settings.get('mode') != 'openrouter' or settings.get('prompt_version') in ('campaign-planner-v10', BRIEF_MODEL_PROMPT):
                 context['knowledge_context'] = self.owner.knowledge.pin(SQLitePlannerStore(db).placement_repositories)
             request_text = ' '.join(request.split())
@@ -227,6 +231,7 @@ class PlacementAgent:
                 source.pop('measurement_capabilities', None)
         if source.get('discovery_binding'):
             source['discovery_goal']=current['brief']
+        if source.get('scene_rubric') is not None:scene_rubric.validate(source['scene_rubric'])
         if source.get('scene_binding') and hasattr(self.owner,'scene_batches'):
             self.owner.scene_batches.check_run(SQLitePlannerStore(db).placement_repositories.drafts,run_id,
                 source['settings'],source['scene_binding'])
@@ -526,7 +531,8 @@ class PlacementAgent:
             if name != 'save_scene_assessment' or set(args) != {'proposal'} or not permits(source, name):
                 raise ValueError('Only a scene assessment proposal is available in this run.')
             return self.owner.scenes.assess_from(SQLitePlannerStore(db).placement_repositories.drafts,
-                source['scene_binding'], run_id, args['proposal'], mode='model_proposal')
+                source['scene_binding'], run_id, args['proposal'], mode='model_proposal',
+                **({'rubric':source['scene_rubric']} if source.get('scene_rubric') is not None else {}))
         if source.get('discovery_binding') and name not in {'read_campaign', 'discover_videos', 'ask_brief_question'}:
             raise ValueError('Only the scoped discovery tools are available in this run.')
         if source.get('brief_intake') and name not in {

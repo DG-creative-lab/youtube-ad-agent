@@ -262,3 +262,11 @@ and narrow screenshots. Verify original population counts, the planning-plus-sca
 allowance, cancellation during transport, alternate-route denial and received or
 unknown receipt recovery. All adapters are authored; live/provider and independent
 quality evidence remain separate. See [the batch contract](scene-analysis-batches.md).
+
+For scene-suitability #183, run `test_scene_rubric.py`,
+`test_scene_quality_pack.py` and the affected `analysis-batch.spec.ts` path before
+full native/browser/client/build, demo, contract and selected-base architecture
+gates. Preserve legacy request bytes and received-receipt recovery. Challenge
+missing positives, coordinated omissions, duplicates, invalid output, one-to-one
+localization and false selectable proposals. Prepare/compare a private blank-label
+pack and verify it remains quality-pending. See [rubric/evaluation contract](scene-suitability-rubric.md).

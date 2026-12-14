@@ -1,6 +1,6 @@
 """One saved shortlist, a fixed aggregate mandate, and original single-scan children."""
 from copy import deepcopy
-from campaign_agent.domain import scene_batches as rules, youtube_scenes
+from campaign_agent.domain import scene_batches as rules, youtube_scenes, scene_rubric
 from campaign_agent.domain.errors import PackageConflict
 from campaign_agent.domain.fingerprints import package_fingerprint as digest
 from campaign_agent.application.youtube_video_policy import PROFILE
@@ -17,6 +17,7 @@ class CampaignSceneBatches:
     def find(self,current,key):return self.scenes.find(current,key,'analysis_batch')
 
     def valid(self,current,batch):
+        if batch.get('analysis_rubric') is not None:scene_rubric.validate(batch['analysis_rubric'])
         if batch['actor_id']!=self.drafts.operator.id:raise PermissionError('Use your original analysis mandate.')
         if (batch['status']!='current' or batch['brief_fingerprint']!=digest(current['brief'])
                 or self.scenes.find(current,batch['shortlist_id'],'video_shortlist')['status']!='current'):
@@ -71,6 +72,7 @@ class CampaignSceneBatches:
                     manifest_written=True
                     batch={'id':key,'kind':'analysis_batch','title':'Bounded Gemini analysis plan','status':'current','state':'planned',
                         'actor_id':self.drafts.operator.id,'input_hash':digest(command),'contract':rules.CONTRACT,
+                        'analysis_rubric':scene_rubric.reference(),
                         'shortlist_id':shortlist['id'],'brief_fingerprint':digest(current['brief']),
                         'discovery_coverage':result.get('coverage','partial'),'manifest_hash':digest(manifest),'expires_at':int(self.clock())+3600,'entries':entries,
                         'planning_allowance_cents':planning,'required_total_cents':planning+100*len(entries),
@@ -146,6 +148,13 @@ class CampaignSceneBatches:
                 return
             saved=deepcopy(current);saved['revision']+=1;self.find(saved,batch['id']).update(state='cancelled',cancel_hash=digest(command))
             self.scenes.append(unit.drafts,saved);unit.commit()
+
+    def rubric_for(self,current,binding):
+        for batch in current['preparation_drafts']:
+            if batch.get('kind')=='analysis_batch' and any(e['evidence_id']==binding.get('evidence_id') for e in batch['entries']):
+                value=batch.get('analysis_rubric')
+                return scene_rubric.validate(value) if value is not None else None
+        return scene_rubric.reference()
 
     def check_run(self,records,run_id,settings,binding,*,require_source=True):
         if not binding:return
