@@ -9,6 +9,17 @@ export function AppearanceSettings() {
   const id = useId();
   const [appearance,setAppearance] = useState(saved);
   useEffect(() => {
+    const restore = () => setAppearance(saved());
+    const show = (event: PageTransitionEvent) => { if (event.persisted) restore(); };
+    const sync = (event: StorageEvent) => { if (event.key === key || event.key === null) restore(); };
+    window.addEventListener('pageshow', show);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener('pageshow', show);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+  useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {document.documentElement.dataset.appearance = appearance === 'system' ? media.matches ? 'dark' : 'light' : appearance;};
     apply(); media.addEventListener('change',apply);

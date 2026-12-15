@@ -119,12 +119,12 @@ export function CampaignReview<D extends EditableDraft>({draft, review, store, d
   return <section className="campaign-review" aria-labelledby="edit-heading">
     <h3 id="edit-heading">Edit and inspect</h3>
     <p className="revision">Save changes before approving or exporting. Saved revision {draft.revision}.</p>
-    {(pending || retainedError) && <div className="command-recovery" role="status">
+    {(pending || retainedError) && <div className="command-recovery warning" role="status">
       <p>{retainedError || `The ${pending!.action} request is retained. Recover its original inputs; no replacement is sent automatically.`}</p>
       {pending && <><p className="review-reference">Operation {String(pending.body.operation_id)} · revision {String(pending.body.revision)}</p>
         <button type="button" disabled={busy || disabled || pending.store !== store} onClick={() => void execute(pending)}>Recover original request</button>
         {pending.store !== store && <p>This request belongs to a different store or workspace. Recovery is blocked.</p>}</>}
-      <button type="button" disabled={busy} onClick={() => {
+      <button className="secondary" type="button" disabled={busy} onClick={() => {
         if (!window.confirm("Discard this local recovery record? This does not undo a command that already completed.")) return;
         sessionStorage.removeItem(pendingReviewKey); setPending(null); setRetainedError("");
       }}>Discard recovery record</button>
@@ -148,38 +148,41 @@ export function CampaignReview<D extends EditableDraft>({draft, review, store, d
           </div>)}
           {!values.placements.length && <p>No placements selected. Use the placement workspace or prepare a draft to add candidates.</p>}
         </fieldset>
-        <div className="package-buttons"><button type="submit" disabled={conflict}>Save changes</button>
+        <div className="package-buttons"><button className={dirty ? undefined : "secondary"} type="submit" disabled={conflict}>Save changes</button>
           <button className="secondary" type="button" disabled={!dirty && !conflict} onClick={() => {
             if (window.confirm("Discard these unsaved edits and use the saved campaign fields?")) {setBase(draft); setValues(editValues(draft));}
           }}>Discard edits</button></div>
       </fieldset>
     </form>
-    {dirty && <p className="revision" role="status">Unsaved changes — approval, export and other campaign actions are blocked.</p>}
+    {dirty && <p className="revision warning" role="status">Unsaved changes — approval, export and other campaign actions are blocked.</p>}
     {conflict && <p role="alert" className="error">A newer revision arrived. Your edits are retained. Discard them to inspect the latest package.</p>}
-    {notice && <p role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}
+    {notice && <p className={error ? "warning" : "success"} role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}
     {review && <>
       <details className="exact-package"><summary>Exact saved package and fingerprint · revision {review.package.revision}</summary>
         <p className="review-reference">Fingerprint {review.fingerprint}</p>
         <pre data-testid="reviewed-package">{JSON.stringify(review.package, null, 2)}</pre>
       </details>
-      <p role="status" className="approval-status">Approval: {state.replaceAll("_", " ")}</p>
+      <p role="status" className={`approval-status ${state === "approved" ? "success" : "warning"}`}>
+        <svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/>
+          <path d={state === "approved" ? "m8 12 3 3 5-6" : "M12 7v5m0 4v.1"}/></svg>
+        Approval: {state.replaceAll("_", " ")}</p>
       {review.approval && <p>Approved by {review.approval.actor_id}. Expires <time dateTime={review.approval.expires_at}>{new Date(review.approval.expires_at).toLocaleString()}</time>.</p>}
       {!!review.blockers.length && <ul className="revision">{review.blockers.map(b => <li key={b}>{b}</li>)}</ul>}
       <div className="package-buttons">
         {!review.approval && <button type="button" disabled={blocked || !!review.blockers.length}
           onClick={() => start("approve")}>{review.approval_state.head_id ? "Re-approve package" : "Approve package"}</button>}
         <button type="button" disabled={blocked || !review.approval || expired} onClick={() => start("export")}>Export setup</button>
-        <button type="button" disabled={frozen || dirty} onClick={onReload}>Refresh approval status</button>
+        <button className="secondary" type="button" disabled={frozen || dirty} onClick={onReload}>Refresh approval status</button>
       </div>
       {review.approval && <form aria-label="Revoke approval" onSubmit={e => {e.preventDefault(); start("revoke");}}>
         <label>Revocation reason (optional)<input name="reason" maxLength={500} value={reason} disabled={frozen} onChange={e => setReason(e.target.value)} /></label>
-        <button type="submit" disabled={blocked}>Revoke approval</button>
+        <button className="secondary" type="submit" disabled={blocked}>Revoke approval</button>
       </form>}
       {!!review.approval_state.grants.length && <details><summary>Approval generations and revocations</summary>
         {review.approval_state.grants.map(grant => <div key={grant.id}>
           <p className="review-reference">{grant.id} · {grant.actor_id} · {new Date(grant.approved_at).toLocaleString()} → {new Date(grant.expires_at).toLocaleString()}</p>
           {review.approval_state.revocations.filter(r => r.approval_id === grant.id).map(r => <p key={r.approval_id}>Revoked by {r.actor_id}{r.reason ? `: ${r.reason}` : "."}</p>)}
-          <button type="button" onClick={() => void request<unknown>(`/api/campaign/package?revision=${review.package.revision}&approval=${review.fingerprint}&approval_id=${grant.id}`)
+          <button className="secondary" type="button" onClick={() => void request<unknown>(`/api/campaign/package?revision=${review.package.revision}&approval=${review.fingerprint}&approval_id=${grant.id}`)
             .then(setHistorical).catch(e => setError(String(e)))}>Inspect historical approval {grant.id.slice(0,8)}</button>
         </div>)}
         {historical !== undefined && <pre className="approval-snapshot">{JSON.stringify(historical, null, 2)}</pre>}
