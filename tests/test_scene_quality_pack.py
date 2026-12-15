@@ -144,6 +144,48 @@ class SceneQualityPackTests(unittest.TestCase):
         self.assertEqual(report['comparison_status'],'labels_pending');self.assertIsNone(report['metrics'])
         self.assertEqual((self.folder/'report/report.json').stat().st_mode&0o777,0o600)
 
+    def test_cli_checks_every_copied_review_clip_before_accepting_comparison(self):
+        pack=self.folder/'pack';plan=quality.prepare(pack)
+        human=quality.load(pack/'human-labels.json');model=quality.load(pack/'model-results.json')
+        human.update(reviewer_id='authored-media-binding-oracle',independent_of_model_outputs=True)
+        model['execution_provenance']='authored_fixture'
+        for row in human['cases']:
+            row.update(result={'status':'no_match','scenes':[]},playback_reviewed=True,
+                evidence_note='Authored transport fixture; not an actual quality label.')
+        for row in model['cases']:row['result']={'status':'no_match','scenes':[]}
+        (pack/'human-labels.json').write_text(json.dumps(human))
+        (pack/'model-results.json').write_text(json.dumps(model))
+        copies=[pack/'review-media'/(case['id']+'.mp4') for case in plan['cases']]
+        originals=[copy.read_bytes() for copy in copies]
+        with offline_guard() as attempts:
+            with redirect_stdout(StringIO()):
+                self.assertEqual(quality.main(['compare','--pack',str(pack),'--output-dir',str(self.folder/'intact')]),0)
+            report=quality.load(self.folder/'intact/report.json')
+            self.assertEqual(report['comparison_status'],'complete')
+            self.assertEqual(report['metrics']['case_status'],{'agree':6,'expected':6})
+            for index,copy in enumerate(copies):
+                for change in ('replaced','missing','empty','symlink'):
+                    with self.subTest(case=plan['cases'][index]['id'],change=change):
+                        output=self.folder/(str(index)+'-'+change);stdout=StringIO()
+                        try:
+                            if change=='replaced':copy.write_bytes(originals[(index+1)%len(copies)])
+                            elif change=='empty':copy.write_bytes(b'')
+                            else:
+                                copy.unlink()
+                                if change=='symlink':copy.symlink_to(plan['cases'][index]['source']['path'])
+                            # The authored originals still match: only the reviewer-facing copy changed.
+                            source=plan['cases'][index]['source']
+                            self.assertEqual(sha256(Path(source['path']).read_bytes()).hexdigest(),source['sha256'])
+                            with redirect_stdout(stdout):
+                                code=quality.main(['compare','--pack',str(pack),'--output-dir',str(output)])
+                            self.assertEqual(code,2)
+                            self.assertEqual(json.loads(stdout.getvalue()),{'error':'changed_pack_review_media','quality_acceptance':'withheld'})
+                            self.assertFalse(output.exists())
+                        finally:
+                            if copy.exists() or copy.is_symlink():copy.unlink()
+                            copy.write_bytes(originals[index])
+        self.assertFalse(any(attempts.values()))
+
     def test_duplicate_json_keys_do_not_silently_replace_original_rosters(self):
         path=self.folder/'duplicate.json';path.write_text('{"cases":[],"cases":[1]}')
         with self.assertRaisesRegex(ValueError,'duplicate_json_key'):quality.load(path)

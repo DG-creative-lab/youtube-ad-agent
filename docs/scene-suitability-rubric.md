@@ -67,7 +67,9 @@ For a genuinely new roster, fill the intake template and run `prepare --cases
 .local/new-roster.json --output-dir .local/new-quality-pack`. Declare new families,
 the exact saved task/constraints/first-use goal, bounded duration and explicit
 source-use reference. Known calibration families and owned-media hashes cannot be
-renamed into held-out cases. Owned sources are checked by hash; public URLs carry
+renamed into held-out cases. Owned sources and every exported `review-media/<id>.mp4` copy are checked
+against the frozen source hash before comparison. Missing, changed or symlinked
+review copies withhold comparison and produce no report. Public URLs carry
 canonical identity only, without invented media-byte hashes. This intake is a
 user assertion, not evidence of media rights, independent sampling or live access.
 No source is fetched and no model is run by this tool.

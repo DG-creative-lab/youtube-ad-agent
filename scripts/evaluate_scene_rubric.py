@@ -183,6 +183,11 @@ def read_pack(directory):
     if not directory.is_relative_to(ROOT/'.local') or directory==ROOT/'.local':raise ValueError('use_private_pack_below_repo_dot_local')
     value=validate_plan(load(directory/'plan.json'))
     if sha256((directory/'rubric.md').read_bytes()).hexdigest()!=value['analysis_rubric']['sha256']:raise ValueError('changed_pack_rubric')
+    for case in value['cases']:
+        if case['source']['kind']=='owned_media':
+            media=directory/'review-media'/(case['id']+'.mp4')
+            if (media.is_symlink() or not media.is_file() or not 0<media.stat().st_size<=3_000_000
+                    or sha256(media.read_bytes()).hexdigest()!=case['source']['sha256']):raise ValueError('changed_pack_review_media')
     return value
 
 
