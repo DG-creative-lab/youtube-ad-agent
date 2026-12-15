@@ -1,5 +1,16 @@
 # Source-code map
 
+[Scene-suitability rubric](scene-suitability-rubric.md) uses `domain/scene_rubric.py`
+for immutable guidance and version/hash references. `agent/planner.py` pins new
+scan context; `application/scene_batches.py` binds new batch plans and preserves
+legacy policy. `agent/scene_models.py` renders the exact selected guidance and
+`application/scenes.py` retains provenance on assessments/handoffs. `SceneRubric.tsx`
+exposes criteria in plan and result inspection. `scripts/evaluate_scene_rubric.py`
+prepares private review packs and compares against independently supplied labels
+with a frozen roster; it never runs providers or certifies quality. Companions are
+`test_scene_rubric.py`, `test_scene_quality_pack.py` and the enhanced batch browser
+journey. The historical six-case corpus and old evaluator remain unchanged.
+
 [Bounded shortlist analysis](scene-analysis-batches.md) uses `domain/scene_batches.py`
 for exact mandate commands, money and child identities; `application/scene_batches.py`
 for population/allowance authorization, cancellation, original-child admission and

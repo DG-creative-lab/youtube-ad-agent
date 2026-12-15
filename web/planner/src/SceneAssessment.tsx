@@ -2,9 +2,11 @@ import {useEffect,useId,useRef,useState} from 'react';
 import {assertCredentialFreeText,serializeIntakeCommand} from './intake-input';
 import {cueVtt,parseSceneVtt,rightsExpiry} from './scene-input';
 import type {Cue} from './scene-input';
+import {SceneRubric} from './SceneRubric';
+import type {RubricReference} from './SceneRubric';
 import {SceneProduction} from './SceneProduction';
 import type {CreativeSpec,ProductionForm} from './SceneProduction';
-export type SceneArtifact={id:string;kind:string;title:string;status:string;availability:string;evidence_id?:string;shortlist_id?:string;assessment_id?:string;review_id?:string;decision?:string;mode?:string;
+export type SceneArtifact={analysis_rubric?:RubricReference;id:string;kind:string;title:string;status:string;availability:string;evidence_id?:string;shortlist_id?:string;assessment_id?:string;review_id?:string;decision?:string;mode?:string;
   source?:{title:string;duration_ms:number;cues:Cue[];rights:{basis:string;reference:string;model_processing:boolean;handoff:boolean;expires_at:number|null};authored_example:boolean;video_id:string;source_kind?:string;url?:string;coverage?:string};
   result?:{task_fit:string;interruption:string;currency:string;reason:string;cue_ids:string[];frame_ids?:string[];start_ms:number|null;end_ms:number|null;selectable:boolean;note:string};
   inspection?:{cue_ids:string[];coverage:string;frames:{id:string;at_ms:number;sha256:string}[]};specification?:CreativeSpec;
@@ -145,6 +147,7 @@ export function SceneAssessment({campaign,artifacts,candidate,busy,model,claims,
     {sources.length>0&&<><label htmlFor={id+'-source'}>Saved scene evidence</label><select id={id+'-source'} value={source?.id??''} disabled={disabled} onChange={e=>setChosen(e.target.value)}>{sources.map(s=><option key={s.id} value={s.id}>{s.source?.title??s.title} · {s.status}</option>)}</select></>}
     {source&&!available&&<p role="status">This scene evidence is stale or unavailable. Attach a new version against the current brief and shortlist.</p>}
     {source?.source&&available&&<>
+      {assessment&&<SceneRubric rubric={assessment.analysis_rubric} />}
       {publicVideo?<><p>Public publisher video · {source.source.coverage}</p>
         <p>One Gemini AI Studio scan. Maximum reservation: US$1 from your OpenRouter account; actual usage may be lower. Full model input capacity is reserved. Playback and exact timing remain subject to review.</p>
         <button type="button" disabled={disabled||assessments.length>0} onClick={()=>onYoutube(source.id)}>Analyse YouTube URL with Gemini</button>

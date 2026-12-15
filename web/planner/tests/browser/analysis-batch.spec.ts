@@ -32,6 +32,8 @@ async function authorize(batch:any){
 test('shortlist → inspect fixed population → authorize aggregate allowance → scan → review and exact handoff',async({page,request},info)=>{
   const batch=await setup(page,request);expect((await state(request)).provider_calls).toBe(0);
   await expect(batch).toContainText('Retrieved 2 · eligible 2 · selected 2');await expect(batch).toContainText('Conservative total: US$2.00');
+  const criteria=batch.getByLabel('Scene suitability criteria',{exact:true});await criteria.locator('summary').click();
+  await expect(criteria).toContainText('youtube-scene-suitability/v1');await expect(criteria).toContainText('Unknown currency remains visible');
   await authorize(batch);expect((await state(request)).provider_calls).toBe(0);
   await batch.getByRole('button',{name:'Run remaining approved videos',exact:true}).click();
   await expect(batch.getByText('Analysis plan · complete',{exact:true})).toBeVisible();
@@ -47,6 +49,7 @@ test('shortlist → inspect fixed population → authorize aggregate allowance �
   const download=page.waitForEvent('download');await page.getByRole('button',{name:'Download creative brief',exact:true}).click();
   const exported=JSON.parse(await readFile((await(await download).path())!,'utf8'));
   expect(exported.source_url).toBe('https://www.youtube.com/watch?v=demoEdit001');expect(exported.scene).toMatchObject({start_ms:4000,end_ms:16000});
+  expect(exported.analysis_rubric.version).toBe('youtube-scene-suitability/v1');expect(exported.analysis_rubric.sha256).toMatch(/^[a-f0-9]{64}$/);
   expect(exported.approval).toBe('unapproved_production_brief');expect((await state(request)).provider_calls).toBe(2);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });

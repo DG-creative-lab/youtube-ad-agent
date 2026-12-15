@@ -1,9 +1,11 @@
 import {useEffect,useId,useRef,useState} from 'react';
+import {SceneRubric} from './SceneRubric';
+import type {RubricReference} from './SceneRubric';
 import {openrouter} from './openrouter-session';
 import type {OpenRouterSession} from './openrouter-session';
 import {assertCredentialFreeText,readRetainedIntakeCommand,serializeIntakeCommand} from './intake-input';
 
-export type AnalysisBatch={id:string;shortlist_id:string;state:string;status:string;expires_at:number;required_total_usd:string;
+export type AnalysisBatch={analysis_rubric?:RubricReference;id:string;shortlist_id:string;state:string;status:string;expires_at:number;required_total_usd:string;
   discovery_coverage:string;planning_allowance_cents:number;required_total_cents:number;max_total_cents?:number;
   population:{retrieved:number;eligible:number;selected:number;ineligible:number;deferred:number;upstream_exclusions:number;analyzed:number;not_evaluated:number};
   entries:{evidence_id:string;run_id:string;state:string;video_id?:string}[]};
@@ -80,6 +82,7 @@ export function SceneAnalysisBatch<T extends BatchView>({view,shortlistId,sessio
     <button type="button" disabled={!shortlistId||busy||disabled||Boolean(pending)||batch?.state==='authorized'} onClick={plan}>Prepare analysis plan</button>
     {batch&&<>
       <p role="status">Analysis plan · {batch.state}</p>
+      <SceneRubric rubric={batch.analysis_rubric} />
       <p>Retrieved {batch.population.retrieved} · eligible {batch.population.eligible} · selected {batch.population.selected} · outside this batch {batch.population.deferred} · ineligible {batch.population.ineligible}</p>
       <p>Discovery coverage: {batch.discovery_coverage==='partial'?'partial':'complete for the bounded inputs'} · source exclusions {batch.population.upstream_exclusions}. This does not establish exhaustive YouTube coverage.</p>
       <p>Analyzed {batch.population.analyzed} · selected videos not evaluated {batch.population.not_evaluated}</p>

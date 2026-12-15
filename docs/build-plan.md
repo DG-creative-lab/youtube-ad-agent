@@ -1,6 +1,20 @@
 # Campaign agent build plan
 
-## Bounded shortlist analysis · #172 · current increment
+## Scene-suitability rubric and evaluation pack · #183 · current increment
+
+Build on human-merged PR #175 (`956a7696b9b910032d216067065f90b04264ec6b`).
+A fresh merge check passed all 944 native tests, 132 browser cases, 39 client checks,
+the build and repository gates; its evidence stays separate from this build.
+The [rubric contract](scene-suitability-rubric.md) makes task fit, interruption,
+currency and uncertainty explicit, pins exact guidance on new plans/scans and
+retains policy provenance in assessments/handoffs. Legacy runs and batches retain
+their original behavior. The private offline evaluation pack separates known
+calibration material, independent labels, imported results and fixed denominators.
+No real quality improvement is claimed from authored checks. Work without
+subagents or paid calls. Multi-query exploration remains #172; optional creative
+context remains #173. Real provider/quality acceptance needs separate authorization.
+
+## Bounded shortlist analysis · #172 · accepted increment
 
 Build on human-merged PR #174 (`1a0df4b0b8b977135fd7e2620a6efcbd47bae04c`).
 The [batch contract](scene-analysis-batches.md) pins one saved shortlist and up to
